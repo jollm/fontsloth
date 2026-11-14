@@ -178,6 +178,71 @@
   (should-error
    (bindat-unpack fontsloth-otf-kern-spec (unibyte-string 0 0 0 0))))
 
-(provide 'fontsloth-otf-kern-test)
+(defun fontsloth-otf-kern-test--format2-data ()
+  "Return a format 2 subtable payload with one kerned class pair."
+  (append (fontsloth-otf-kern-test--u16 2) ; row width
+          (fontsloth-otf-kern-test--u16 8) ; left class table
+          (fontsloth-otf-kern-test--u16 16) ; right class table
+          (fontsloth-otf-kern-test--u16 24) ; array
+          (fontsloth-otf-kern-test--u16 0) ; left first glyph
+          (fontsloth-otf-kern-test--u16 2) ; left glyph count
+          (fontsloth-otf-kern-test--u16 0)
+          (fontsloth-otf-kern-test--u16 1)
+          (fontsloth-otf-kern-test--u16 0) ; right first glyph
+          (fontsloth-otf-kern-test--u16 2) ; right glyph count
+          (fontsloth-otf-kern-test--u16 0)
+          (fontsloth-otf-kern-test--u16 1)
+          (fontsloth-otf-kern-test--u16 0) ; array values
+          (fontsloth-otf-kern-test--u16 0)
+          (fontsloth-otf-kern-test--u16 0)
+          (fontsloth-otf-kern-test--u16 10)))
 
+(ert-deftest fontsloth-otf-kern-test-format2 ()
+  "Check format 2 class-table mapping."
+  (let ((mappings (fontsloth-otf-kern--format2-mappings
+                   (fontsloth-otf-kern-test--bytes
+                    (fontsloth-otf-kern-test--format2-data)))))
+    (should (= 10 (gethash (logior (ash 1 16) 1) mappings)))
+    (should (= 1 (hash-table-count mappings)))))
+
+(ert-deftest fontsloth-otf-kern-test-parse-all-subtables ()
+  "Check that every supported subtable is parsed and merged."
+  (let* ((format0 (fontsloth-otf-kern-test--format0-data))
+         (format3 (fontsloth-otf-kern-test--format3-data))
+         (sub0 (append (fontsloth-otf-kern-test--u16 0)
+                       (fontsloth-otf-kern-test--u16 (+ 6 (length format0)))
+                       '(0 0)))
+         (sub3 (append (fontsloth-otf-kern-test--u16 0)
+                       (fontsloth-otf-kern-test--u16 (+ 6 (length format3)))
+                       '(3 0)))
+         (table (fontsloth-otf-kern--parse
+                 (fontsloth-otf-kern-test--bytes
+                  (fontsloth-otf-kern-test--u16 0)
+                  (fontsloth-otf-kern-test--u16 2)
+                  sub0 format0 sub3 format3)))
+         (subtables (alist-get 'sub-tables table))
+         (mappings (alist-get 'mappings table)))
+    (should (= 2 (length subtables)))
+    (should (= 2 (alist-get 'num-sub-tables table)))
+    (should (= 3 (hash-table-count mappings)))
+    (should (= -50 (gethash (logior (ash 1 16) 2) mappings)))
+    (should (= 10 (gethash (logior (ash 1 16) 1) mappings)))))
+
+(ert-deftest fontsloth-otf-kern-test-parse-unsupported-subtable ()
+  "Check that an unsupported subtable contributes raw bytes only."
+  (let* ((raw '(1 2 3))
+         (sub (append (fontsloth-otf-kern-test--u16 0)
+                      (fontsloth-otf-kern-test--u16 (+ 6 (length raw)))
+                      '(1 0))) ; format 1, coverage 0
+         (table (fontsloth-otf-kern--parse
+                 (fontsloth-otf-kern-test--bytes
+                  (fontsloth-otf-kern-test--u16 0)
+                  (fontsloth-otf-kern-test--u16 1)
+                  sub raw)))
+         (subtable (aref (alist-get 'sub-tables table) 0)))
+    (should (= 1 (alist-get 'format subtable)))
+    (should (equal (alist-get 'raw subtable) (unibyte-string 1 2 3)))
+    (should (= 0 (hash-table-count (alist-get 'mappings table))))))
+
+(provide 'fontsloth-otf-kern-test)
 ;;; fontsloth-otf-kern-test.el ends here

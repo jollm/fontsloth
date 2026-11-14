@@ -932,7 +932,11 @@ COLL-INDEX selects a face when BYTES is a font collection."
               (t (error "Fontsloth-otf: no CFF/CFF2 table"))))
             (t (error "Fontsloth-otf: Unknown sfnt-ver %s" sfnt-ver)))
       (when (gethash "kern" props)
-        (put-table "kern" (unpack-table "kern" fontsloth-otf-kern-spec)))
+        (put-table
+         "kern"
+         (fontsloth-otf-kern--parse
+          (fontsloth-otf--table-data
+           "kern" props fontsloth-otf--current-font-bytes))))
       ;; (when (gethash "GDEF" props)
       ;;   (put-table "GDEF" (unpack-table "GDEF" fontsloth-otf-typo-gdef-spec)))
       (when (gethash "GPOS" props)
