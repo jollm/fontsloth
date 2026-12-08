@@ -32,6 +32,10 @@
 - Raster keys use `fontsloth-font-identity` instead of the source-only
   font hash.  Distinct TTC faces, variation settings, and scales no
   longer share raster cache entries.
+- **Breaking:** `fontsloth-layout-glyph-raster-config` replaces its
+  `font-hash` slot with `font-identity`.  Callers that construct this
+  struct directly or read `font-hash` must update.  The known consumer
+  does neither, so this is an accepted pre-1.0 break.
 - Wrapped lines now use the primary font's ascent and new-line size.
 
 ** Fixed
