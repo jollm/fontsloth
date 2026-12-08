@@ -203,6 +203,22 @@ EUSER-DATA expected user data"
     (should (equal '(1 2 0)
                    (fontsloth-layout-text-style-fallback-font-indices styled)))))
 
+(ert-deftest fontsloth-layout-test-missing-glyph-linebreak ()
+  "A missing glyph must still advance the linebreak state."
+  (skip-unless (f-exists-p fontsloth-layout-test--font))
+  (let ((font (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+        (layout (fontsloth-layout-create)))
+    (should-not (fontsloth-font-glyph-id font ?\n))
+    (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+    (fontsloth-layout-append layout `(,font)
+                             (fontsloth-layout-text-style-create
+                              :text "A\nB" :px 35.0 :font-index 0))
+    (should (= 2 (fontsloth-layout-lines layout)))
+    (let ((output (fontsloth-layout-finalize layout)))
+      (should (= 2 (length output)))
+      (should (< (fontsloth-layout-glyph-position-y (elt output 1))
+                 (fontsloth-layout-glyph-position-y (elt output 0)))))))
+
 (provide 'fontsloth-layout-test)
 
 ;;; fontsloth-layout-test.el ends here

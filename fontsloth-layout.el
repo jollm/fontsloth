@@ -206,7 +206,7 @@
   "Append text in STYLE to LAYOUT using FONTS."
   ;; TODO: rewrite this because, well, just look
   (pcase-let* (((cl-struct fontsloth-layout
-                           flip max-width glyphs wrap-mask linebreaker) layout)
+                           flip max-width wrap-mask linebreaker) layout)
                ((cl-struct fontsloth-layout-text-style
                            text px font-index user-data horizontal-kern?)
                 style)
@@ -229,59 +229,59 @@
              for line-start? = t then nil
              for glyph-id = (fontsloth-font-glyph-id font character)
              with prev-char = nil
-             ;; TODO: insert a missing char indicator instead?
-             when glyph-id do
-             (pcase-let*
-                 ((linebreak
-                   (fontsloth-layout-linebreak-data-mask
-                    (fontsloth-layout-linebreak-er-next linebreaker character)
-                    wrap-mask))
-                  (char-data
-                   (fontsloth-layout-linebreak-char-data-classify
-                    character glyph-id))
-                  ((cl-struct fontsloth-metrics
-                              width height advance-width bounds)
-                   (if (fontsloth-layout-linebreak-char-data-control-p
-                        char-data)
-                       (fontsloth-metrics-create)
-                     (fontsloth-font-metrics font glyph-id px))))
+             do
+             (pcase-let* ((linebreak
+                          (fontsloth-layout-linebreak-data-mask
+                      (fontsloth-layout-linebreak-er-next linebreaker character)
+                      wrap-mask))
+                    (char-data
+                     (fontsloth-layout-linebreak-char-data-classify
+                      character (or glyph-id 0)))
+                    ((cl-struct fontsloth-metrics
+                                width height advance-width bounds)
+                     (if (or (not glyph-id)
+                             (fontsloth-layout-linebreak-char-data-control-p
+                              char-data))
+                         (fontsloth-metrics-create)
+                       (fontsloth-font-metrics font glyph-id px)))
+                    (advance (round advance-width)))
                (when (<= (fontsloth-layout-linebreak-data-bits
                           (fontsloth-layout-linebreak-prev layout))
                          (fontsloth-layout-linebreak-data-bits linebreak))
                  (setf (fontsloth-layout-linebreak-prev layout) linebreak
                        (fontsloth-layout-linebreak-pos layout)
                        (fontsloth-layout-current-pos layout)
-                       (fontsloth-layout-linebreak-idx layout) (length glyphs)))
-               (let ((advance (round advance-width)))
-                 (when (or (fontsloth-layout-linebreak-data-hard-p linebreak)
-                           (< max-width
-                              (+ advance
-                                 (- (fontsloth-layout-current-pos layout)
-                                    (fontsloth-layout-start-pos layout)))))
-                   (setf (fontsloth-layout-linebreak-prev layout)
-                         fontsloth-layout-linebreak-none)
-                   (setq line-start? t)
-                   (when-let* ((line
-                               (car (fontsloth-layout-line-metrics layout))))
-                     (setf (fontsloth-layout-line-metrics-end-index line)
-                           (fontsloth-layout-linebreak-idx layout)
-                           (fontsloth-layout-line-metrics-padding line)
-                           (- max-width
-                              (- (fontsloth-layout-linebreak-pos layout)
-                                 (fontsloth-layout-start-pos layout)))
-                           (fontsloth-layout-height layout)
-                           (+ (fontsloth-layout-height layout)
-                              (fontsloth-layout-line-metrics-new-line-size line))))
-                   (push (fontsloth-layout-line-metrics-create
-                          :padding 0.0
-                          :ascent (fontsloth-layout-current-ascent layout)
-                          :x-start (fontsloth-layout-linebreak-pos layout)
-                          :new-line-size (fontsloth-layout-current-new-line
-                                          layout)
-                          :end-index 0)
-                         (fontsloth-layout-line-metrics layout))
-                   (setf (fontsloth-layout-start-pos layout)
-                         (fontsloth-layout-linebreak-pos layout)))
+                       (fontsloth-layout-linebreak-idx layout)
+                       (length (fontsloth-layout-glyphs layout))))
+               (when (or (fontsloth-layout-linebreak-data-hard-p linebreak)
+                         (< max-width
+                            (+ advance
+                               (- (fontsloth-layout-current-pos layout)
+                                  (fontsloth-layout-start-pos layout)))))
+                 (setf (fontsloth-layout-linebreak-prev layout)
+                       fontsloth-layout-linebreak-none)
+                 (setq line-start? t)
+                 (when-let* ((line
+                              (car (fontsloth-layout-line-metrics layout))))
+                   (setf (fontsloth-layout-line-metrics-end-index line)
+                         (fontsloth-layout-linebreak-idx layout)
+                         (fontsloth-layout-line-metrics-padding line)
+                         (- max-width
+                            (- (fontsloth-layout-linebreak-pos layout)
+                               (fontsloth-layout-start-pos layout)))
+                         (fontsloth-layout-height layout)
+                         (+ (fontsloth-layout-height layout)
+                            (fontsloth-layout-line-metrics-new-line-size line))))
+                 (push (fontsloth-layout-line-metrics-create
+                        :padding 0.0
+                        :ascent current-ascent
+                        :x-start (fontsloth-layout-linebreak-pos layout)
+                        :new-line-size current-new-line
+                        :end-index 0)
+                       (fontsloth-layout-line-metrics layout))
+                 (setf (fontsloth-layout-start-pos layout)
+                       (fontsloth-layout-linebreak-pos layout)))
+               (when glyph-id
                  (pcase-let* (((cl-struct fontsloth-glyph-outline-bounds
                                           xmin ymin (height bounds.height))
                                bounds)
@@ -342,14 +342,15 @@
                                 new-line-size) line-metrics)
         (setf y (- y (* dir ascent)))
         (let ((x (+ (- x x-start) (floor (* padding horizontal-align)))))
-          (cl-loop for idx from idx below end-index do
-                   (let ((glyph (elt glyphs idx)))
+          (cl-loop for glyph-idx from idx below end-index do
+                   (let ((glyph (elt glyphs glyph-idx)))
                      (setf (fontsloth-layout-glyph-position-x glyph)
                            (+ x (fontsloth-layout-glyph-position-x glyph))
                            (fontsloth-layout-glyph-position-y glyph)
                            (+ y (fontsloth-layout-glyph-position-y glyph)))
                      (push glyph
                            (fontsloth-layout-output layout))))
+          (setq idx end-index)
           (setf y (- y (* dir (- new-line-size ascent))))
           (setf (fontsloth-layout-current-pos layout)
                 (+ x (fontsloth-layout-current-pos layout)))))
