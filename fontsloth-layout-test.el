@@ -270,6 +270,112 @@ EUSER-DATA expected user data"
         (should-not (fontsloth-layout-linebreak-char-data-missing-p
                      (fontsloth-layout-glyph-position-char-data position)))))))
 
+(ert-deftest fontsloth-layout-test-fallback-order ()
+  "Skip fallback fonts that also lack the character."
+  (skip-unless (f-exists-p fontsloth-layout-test--font))
+  (let* ((cover-path (fontsloth-test--fixture-font "fontsloth-test.ttf"))
+         (miss-path (fontsloth-test--fixture-font "Cantarell-VF-subset.otf"))
+         (primary (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+         (miss (fontsloth-load-font miss-path :cache 'bypass))
+         (cover (fontsloth-load-font cover-path :cache 'bypass))
+         (character #x1f600)
+         (layout (fontsloth-layout-create)))
+    (skip-unless (and (f-exists-p cover-path) (f-exists-p miss-path)
+                      (not (fontsloth-font-has-glyph-p primary character))
+                      (not (fontsloth-font-has-glyph-p miss character))
+                      (fontsloth-font-has-glyph-p cover character)))
+    (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+    (fontsloth-layout-append
+     layout (list primary miss cover)
+     (fontsloth-layout-text-style-create
+      :text (string character) :px 35.0 :font-index 0
+      :fallback-font-indices '(1 2)))
+    (let ((output (fontsloth-layout-finalize layout)))
+      (should (= 1 (length output)))
+      (should (= 2 (fontsloth-layout-glyph-position-font-index
+                    (elt output 0)))))))
+
+(ert-deftest fontsloth-layout-test-primary-wins-over-fallback ()
+  "Use the primary font when it already has the glyph."
+  (skip-unless (f-exists-p fontsloth-layout-test--font))
+  (let* ((fallback-path (fontsloth-test--fixture-font "fontsloth-test.ttf"))
+         (primary (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+         (fallback (fontsloth-load-font fallback-path :cache 'bypass))
+         (layout (fontsloth-layout-create)))
+    (skip-unless (and (f-exists-p fallback-path)
+                      (fontsloth-font-has-glyph-p primary ?A)))
+    (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+    (fontsloth-layout-append
+     layout (list primary fallback)
+     (fontsloth-layout-text-style-create
+      :text "A" :px 35.0 :font-index 0 :fallback-font-indices '(1)))
+    (let* ((output (fontsloth-layout-finalize layout))
+           (position (elt output 0)))
+      (should (= 0 (fontsloth-layout-glyph-position-font-index position)))
+      (should (equal (fontsloth-font-identity primary)
+                     (fontsloth-layout-glyph-raster-config-font-identity
+                      (fontsloth-layout-glyph-position-key position)))))))
+
+(ert-deftest fontsloth-layout-test-fallback-placeholder ()
+  "Placeholder characters can themselves come from a fallback font."
+  (skip-unless (f-exists-p fontsloth-layout-test--font))
+  (let* ((fallback-path (fontsloth-test--fixture-font "fontsloth-test.ttf"))
+         (primary (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+         (fallback (fontsloth-load-font fallback-path :cache 'bypass))
+         (layout (fontsloth-layout-create))
+         (missing ?→)
+         (placeholder #x1f600))
+    (skip-unless (and (f-exists-p fallback-path)
+                      (not (fontsloth-font-has-glyph-p primary missing))
+                      (not (fontsloth-font-has-glyph-p primary placeholder))
+                      (fontsloth-font-has-glyph-p fallback placeholder)))
+    (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+    (fontsloth-layout-append
+     layout (list primary fallback)
+     (fontsloth-layout-text-style-create
+      :text (string missing) :px 35.0 :font-index 0
+      :fallback-font-indices '(1) :placeholder-character placeholder))
+    (let ((output (fontsloth-layout-finalize layout)))
+      (should (= 1 (length output)))
+      (let ((position (elt output 0)))
+        (should (= 1 (fontsloth-layout-glyph-position-font-index position)))
+        (should (= (fontsloth-font-glyph-id fallback placeholder)
+                   (fontsloth-layout-glyph-raster-config-glyph-id
+                    (fontsloth-layout-glyph-position-key position))))
+        (should (fontsloth-layout-linebreak-char-data-missing-p
+                 (fontsloth-layout-glyph-position-char-data position)))))))
+
+(ert-deftest fontsloth-layout-test-invalid-fallback-index ()
+  "Reject fallback indices that are outside FONTS."
+  (skip-unless (f-exists-p fontsloth-layout-test--font))
+  (let ((font (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+        (layout (fontsloth-layout-create)))
+    (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+    (should-error
+     (fontsloth-layout-append
+      layout (list font)
+      (fontsloth-layout-text-style-create
+       :text "A" :px 35.0 :font-index 0 :fallback-font-indices '(2))))))
+
+(ert-deftest fontsloth-layout-test-fallback-no-hit ()
+  "Do not emit a glyph when no fallback covers the character."
+  (skip-unless (f-exists-p fontsloth-layout-test--font))
+  (let* ((miss-path (fontsloth-test--fixture-font "Cantarell-VF-subset.otf"))
+         (primary (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+         (miss (fontsloth-load-font miss-path :cache 'bypass))
+         (layout (fontsloth-layout-create)))
+    (skip-unless (and (f-exists-p miss-path)
+                      (not (fontsloth-font-has-glyph-p primary ?→))
+                      (not (fontsloth-font-has-glyph-p miss ?→))))
+    (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+    (fontsloth-layout-append
+     layout (list primary miss)
+     (fontsloth-layout-text-style-create
+      :text "→" :px 35.0 :font-index 0 :fallback-font-indices '(1)))
+    (should (= 1 (fontsloth-layout-lines layout)))
+    (should-not (fontsloth-layout-finalize layout))))
+
 (provide 'fontsloth-layout-test)
+
 
 ;;; fontsloth-layout-test.el ends here
