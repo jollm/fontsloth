@@ -475,6 +475,14 @@ FONT a `fontsloth-font'
 CODE-POINT the character code point to map"
   (map-elt (fontsloth-font-char-to-glyph font) code-point))
 
+(defsubst fontsloth-font-has-glyph-p (font code-point)
+  "Return non-nil when FONT has a real glyph for CODE-POINT.
+A glyph id of 0 is .notdef and does not count as coverage.
+FONT a `fontsloth-font'
+CODE-POINT the character code point to check"
+  (let ((glyph-id (fontsloth-font-glyph-id font code-point)))
+    (and glyph-id (/= glyph-id 0))))
+
 (defsubst fontsloth-font-code-points (font)
   "Return ascendingly sorted code points covered by FONT."
   (cl-remove-if (lambda (c) (eq 0 (fontsloth-font-glyph-id font c)))

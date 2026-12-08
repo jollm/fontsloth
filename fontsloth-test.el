@@ -267,9 +267,15 @@
         (should-not (equal (fontsloth-font-identity default)
                            (fontsloth-font-identity scaled)))))))
 
+(ert-deftest fontsloth-test-font-has-glyph-p ()
+  "Check real-glyph coverage and .notdef handling."
+  (let ((font (fontsloth-load-font fontsloth-test--font :cache 'bypass)))
+    (should (fontsloth-font-has-glyph-p font ?A))
+    (should-not (fontsloth-font-has-glyph-p font ?→))
+    ;; The fixture maps U+FFFF to glyph 0, which is .notdef.
+    (should (= 0 (fontsloth-font-glyph-id font #xffff)))
+    (should-not (fontsloth-font-has-glyph-p font #xffff))))
+
 (provide 'fontsloth-test)
-
-
-
 
 ;;; fontsloth-test.el ends here
