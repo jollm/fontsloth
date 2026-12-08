@@ -85,6 +85,9 @@
   (fallback-font-indices nil :type 'list
                          :documentation
                          "Ordered fallback font indices used per character.")
+  (placeholder-character nil :type 'character
+                          :documentation
+                          "Character used for missing glyphs, or nil to omit.")
   (user-data nil)
   (horizontal-kern? t :type 'boolean))
 
@@ -208,10 +211,16 @@
   (pcase-let* (((cl-struct fontsloth-layout
                            flip max-width wrap-mask linebreaker) layout)
                ((cl-struct fontsloth-layout-text-style
-                           text px font-index user-data horizontal-kern?)
+                           text px font-index placeholder-character
+                           user-data horizontal-kern?)
                 style)
                (font (elt fonts font-index))
                (font-identity (fontsloth-font-identity font))
+               (placeholder-glyph-id
+                (when (and placeholder-character
+                           (fontsloth-font-has-glyph-p
+                            font placeholder-character))
+                  (fontsloth-font-glyph-id font placeholder-character)))
                (metrics
                 (fontsloth-scale-horizontal-line-metrics font px))
                ((cl-struct fontsloth-line-metrics ascent new-line-size) metrics)
@@ -227,7 +236,11 @@
               current-new-line)))
     (cl-loop for character across text
              for line-start? = t then nil
-             for glyph-id = (fontsloth-font-glyph-id font character)
+             for raw-glyph-id = (fontsloth-font-glyph-id font character)
+             for real-glyph? = (fontsloth-font-has-glyph-p font character)
+             for glyph-id = (if real-glyph? raw-glyph-id placeholder-glyph-id)
+             for display-character = (if real-glyph? character
+                                       (or placeholder-character character))
              with prev-char = nil
              do
              (pcase-let* ((linebreak
@@ -236,7 +249,7 @@
                       wrap-mask))
                     (char-data
                      (fontsloth-layout-linebreak-char-data-classify
-                      character (or glyph-id 0)))
+                      character (or raw-glyph-id 0)))
                     ((cl-struct fontsloth-metrics
                                 width height advance-width bounds)
                      (if (or (not glyph-id)
@@ -290,9 +303,9 @@
                                    (floor ymin)))
                               (should-kern? (and horizontal-kern?
                                                  (not line-start?) prev-char))
-                              (kern (if should-kern?
+                              (kern (if (and should-kern? real-glyph?)
                                         (fontsloth-font-horizontal-kern-by-code-point
-                                         font prev-char character px)
+                                         font prev-char display-character px)
                                       0)))
                    (when (/= 0 kern)
                      (fontsloth:verbose* fontsloth-log "kerning %s %s by %s"
@@ -314,7 +327,7 @@
                     (fontsloth-layout-glyphs layout))
                    (setf (fontsloth-layout-current-pos layout)
                          (+ kern advance (fontsloth-layout-current-pos layout))
-                         prev-char character)))))
+                         prev-char (if glyph-id display-character character))))))
     (when-let* ((line (car (fontsloth-layout-line-metrics layout))))
       (setf (fontsloth-layout-line-metrics-padding line)
             (- max-width (- (fontsloth-layout-current-pos layout)

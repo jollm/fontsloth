@@ -219,6 +219,28 @@ EUSER-DATA expected user data"
       (should (< (fontsloth-layout-glyph-position-y (elt output 1))
                  (fontsloth-layout-glyph-position-y (elt output 0)))))))
 
+(ert-deftest fontsloth-layout-test-placeholder-character ()
+  "Use the configured placeholder for missing glyphs."
+  (skip-unless (f-exists-p fontsloth-layout-test--font))
+  (let* ((font (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+         (layout (fontsloth-layout-create))
+         (placeholder-id (fontsloth-font-glyph-id font ?A)))
+    (should-not (fontsloth-font-glyph-id font ?→))
+    (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+    (fontsloth-layout-append
+     layout `(,font)
+     (fontsloth-layout-text-style-create
+      :text "→" :px 35.0 :font-index 0 :placeholder-character ?A))
+    (let ((output (fontsloth-layout-finalize layout)))
+      (should (= 1 (length output)))
+      (let ((position (elt output 0)))
+        (should (eq (fontsloth-layout-glyph-position-parent position) ?→))
+        (should (= (fontsloth-layout-glyph-raster-config-glyph-id
+                    (fontsloth-layout-glyph-position-key position))
+                   placeholder-id))
+        (should (fontsloth-layout-linebreak-char-data-missing-p
+                 (fontsloth-layout-glyph-position-char-data position)))))))
+
 (provide 'fontsloth-layout-test)
 
 ;;; fontsloth-layout-test.el ends here
