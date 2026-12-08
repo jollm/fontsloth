@@ -82,6 +82,9 @@
   (text nil :type 'string)
   (px 12.0 :type 'number)
   (font-index 0 :type 'fixed)
+  (fallback-font-indices nil :type 'list
+                         :documentation
+                         "Ordered fallback font indices used per character.")
   (user-data nil)
   (horizontal-kern? t :type 'boolean))
 

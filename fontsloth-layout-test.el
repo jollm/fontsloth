@@ -194,6 +194,15 @@ EUSER-DATA expected user data"
                   (elt (elt positions 0) 1))
                kern))))
 
+(ert-deftest fontsloth-layout-test-text-style-fallback-indices ()
+  "Check that text styles retain an ordered fallback font list."
+  (let ((default (fontsloth-layout-text-style-create :text "x"))
+        (styled (fontsloth-layout-text-style-create
+                 :text "x" :fallback-font-indices '(1 2 0))))
+    (should-not (fontsloth-layout-text-style-fallback-font-indices default))
+    (should (equal '(1 2 0)
+                   (fontsloth-layout-text-style-fallback-font-indices styled)))))
+
 (provide 'fontsloth-layout-test)
 
 ;;; fontsloth-layout-test.el ends here
