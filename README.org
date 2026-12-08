@@ -68,6 +68,9 @@ to happen, please let me know.
 + Outline and rasterize glyphs that use quadratic or cubic bezier curves
 + Layouts for lines of horizontal text
 + kerning (as of 0.15.1)
+  `kern` table version 0 and version 1 headers, all subtables, and
+  formats 0, 2, and 3 are parsed as of 0.22.0.  Unsupported subtable
+  formats are retained but contribute no mappings.
 + OTF font outlining and rasterization (as of 0.16.0)
   It can now outline OpenType fonts with CFF version 1 tables.
 + CFF2 outlining and variable CFF2 blending (as of 0.21.0)

@@ -5,6 +5,11 @@
 
 ** Added
 
+- Complete `kern` table parsing (`fontsloth-otf-kern--parse`): version 0
+  and version 1 headers, all subtables, and formats 0, 2, and 3.
+  Unsupported subtable formats are retained as raw payloads without
+  mappings.  Normal font loading now uses the new parser, while the
+  legacy `fontsloth-otf-kern-spec` remains available.
 - Per-character font fallback through
   `fontsloth-layout-text-style-fallback-font-indices`.  Each character
   uses the first font in the primary-plus-fallback list with a real
