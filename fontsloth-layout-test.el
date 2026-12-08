@@ -375,7 +375,95 @@ EUSER-DATA expected user data"
     (should (= 1 (fontsloth-layout-lines layout)))
     (should-not (fontsloth-layout-finalize layout))))
 
-(provide 'fontsloth-layout-test)
+(ert-deftest fontsloth-layout-test-fallback-primary-line-metrics ()
+  "Keep line metrics from the primary font when using a fallback glyph."
+  (skip-unless (f-exists-p fontsloth-layout-test--font))
+  (let* ((fallback-path (fontsloth-test--fixture-font "fontsloth-test.ttf"))
+         (primary (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+         (fallback (fontsloth-load-font fallback-path :cache 'bypass))
+         (character #x1f600)
+         (layout (fontsloth-layout-create))
+         (primary-line (fontsloth-scale-horizontal-line-metrics primary 35.0))
+         (fallback-line (fontsloth-scale-horizontal-line-metrics fallback 35.0)))
+    (skip-unless (and (f-exists-p fallback-path)
+                      (not (fontsloth-font-has-glyph-p primary character))
+                      (fontsloth-font-has-glyph-p fallback character)
+                      (not (= (fontsloth-line-metrics-ascent primary-line)
+                              (fontsloth-line-metrics-ascent fallback-line)))))
+    (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+    (fontsloth-layout-append
+     layout (list primary fallback)
+     (fontsloth-layout-text-style-create
+      :text (string character) :px 35.0 :font-index 0
+      :fallback-font-indices '(1)))
+    (let ((line (car (fontsloth-layout-line-metrics layout))))
+      (should (= (fontsloth-layout-line-metrics-ascent line)
+                 (ceiling (fontsloth-line-metrics-ascent primary-line))))
+      (should (= (fontsloth-layout-line-metrics-new-line-size line)
+                 (ceiling (fontsloth-line-metrics-new-line-size primary-line))))
+      (should (= 1 (fontsloth-layout-glyph-position-font-index
+                    (elt (fontsloth-layout-finalize layout) 0)))))))
 
+(ert-deftest fontsloth-layout-test-fallback-no-cross-font-kerning ()
+  "Do not kern a fallback glyph against a primary-font glyph."
+  (skip-unless (f-exists-p fontsloth-layout-test--font))
+  (let* ((fallback-path (fontsloth-test--fixture-font "fontsloth-test.ttf"))
+         (primary (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+         (fallback (fontsloth-load-font fallback-path :cache 'bypass))
+         (character #x1f600)
+         (layout (fontsloth-layout-create))
+         (calls nil))
+    (skip-unless (and (f-exists-p fallback-path)
+                      (fontsloth-font-has-glyph-p primary ?A)
+                      (not (fontsloth-font-has-glyph-p primary character))
+                      (fontsloth-font-has-glyph-p fallback character)))
+    (cl-letf (((symbol-function 'fontsloth-font-horizontal-kern-by-code-point)
+               (lambda (_font _left _right _px)
+                 (push t calls)
+                 -1000.0)))
+      (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+      (fontsloth-layout-append
+       layout (list primary fallback)
+       (fontsloth-layout-text-style-create
+        :text (concat "A" (string character)) :px 35.0 :font-index 0
+        :fallback-font-indices '(1)))
+      (let ((output (fontsloth-layout-finalize layout)))
+        (should (= 2 (length output)))
+        (should (= 0 (fontsloth-layout-glyph-position-font-index
+                      (elt output 0))))
+        (should (= 1 (fontsloth-layout-glyph-position-font-index
+                      (elt output 1))))
+        (should-not calls)))))
+
+(ert-deftest fontsloth-layout-test-fallback-advance-wraps ()
+  "Fallback advances participate in line wrapping."
+  (skip-unless (f-exists-p fontsloth-layout-test--font))
+  (let* ((fallback-path (fontsloth-test--fixture-font "fontsloth-test.ttf"))
+         (primary (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+         (fallback (fontsloth-load-font fallback-path :cache 'bypass))
+         (character #x1f600)
+         (a-id (fontsloth-font-glyph-id primary ?A))
+         (space-id (fontsloth-font-glyph-id primary ?\s))
+         (smile-id (fontsloth-font-glyph-id fallback character))
+         (layout (fontsloth-layout-create)))
+    (skip-unless (and (f-exists-p fallback-path)
+                      a-id space-id smile-id
+                      (not (fontsloth-font-has-glyph-p primary character))))
+    (let* ((a-advance (fontsloth-metrics-advance-width
+                       (fontsloth-font-metrics primary a-id 35.0)))
+           (space-advance (fontsloth-metrics-advance-width
+                           (fontsloth-font-metrics primary space-id 35.0)))
+           (max-width (+ a-advance space-advance 1.0)))
+      (fontsloth-layout-reset
+       layout (fontsloth-layout-settings-create :max-width max-width))
+      (fontsloth-layout-append
+       layout (list primary fallback)
+       (fontsloth-layout-text-style-create
+        :text (concat "A " (string character)) :px 35.0 :font-index 0
+        :fallback-font-indices '(1)))
+      (should (= 2 (fontsloth-layout-lines layout)))
+      (should (= 3 (length (fontsloth-layout-finalize layout)))))))
+
+(provide 'fontsloth-layout-test)
 
 ;;; fontsloth-layout-test.el ends here
