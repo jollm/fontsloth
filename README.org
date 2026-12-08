@@ -14,7 +14,7 @@ It is currently pre version 1.0 and the API is not yet stable.
 Mostly it is modeled after the aforementioned fontdue and the outliner in
 [[https://github.com/RazrFalcon/ttf-parser][Rust ttf-parser]]. The only novel bit is using Emacs bindat.el to unpack OTF/TTF.
 
-Current semantic version: *0.21.1*.  See
+Current semantic version: *0.22.0*.  See
 [[file:CHANGELOG.org][CHANGELOG.org]] for release notes.
 
 Melpa: [[https://melpa.org/#/fontsloth][file:https://melpa.org/packages/fontsloth-badge.svg]]
@@ -48,6 +48,7 @@ to happen, please let me know.
 - [[#usage][Usage]]
   - [[#load-and-rasterize][Load and rasterize]]
   - [[#layout-some-text][Layout some text]]
+  - [[#font-fallback-and-missing-glyphs][Font fallback and missing glyphs]]
 - [[#attribution][Attribution]]
 - [[#development][Development]]
   - [[#tests][Tests]]
@@ -79,6 +80,11 @@ to happen, please let me know.
 + TTC font collections (as of 0.21.0)
   Select a face with `fontsloth-font-settings-collection-index';
   `fontsloth-otf-ttc-num-fonts` reports the available face count.
++ Per-character font fallback and missing-glyph placeholders (as of 0.22.0)
+  Text styles can provide ordered `fallback-font-indices'.  Each character
+  uses the first font with a real glyph; line metrics remain those of the
+  primary font.  Missing glyphs are omitted by default, with an optional
+  `placeholder-character'.
 + Web Open Font Format (WOFF) (as of 0.17.0) Note: since WOFF is a meta
   format, the underlying format must also be supported.
 ** Not currently supported (but planned)
@@ -296,6 +302,47 @@ raster request. To outline every mapped glyph during loading instead:
                                               :px 35.0 :font-index 0))
     (fontsloth-layout-finalize layout))
 #+end_src
+
+** Font fallback and missing glyphs
+Text styles can provide an ordered fallback list with
+`fallback-font-indices'.  Each character is resolved independently, in
+this order:
+
++ the style's primary `font-index'
++ each index in `fallback-font-indices', in order
+
+The first font with a real glyph wins.  Glyph 0 (`.notdef') is not
+treated as coverage.  `fontsloth-layout-glyph-position-font-index'
+records which font supplied each positioned glyph.
+
+Line metrics, ascent, and baseline always come from the primary font.
+Fallback fonts contribute the fallback glyph's bounds and advance width,
+but do not change vertical metrics.  Kerning is applied only between
+glyphs from the same font.
+
+Missing glyphs are omitted by default.  To place a visible placeholder,
+set `:placeholder-character' to a character covered by the font chain.
+The placeholder glyph is marked missing in its `char-data'.  If neither
+the character nor the placeholder is covered, it is omitted.
+
+#+begin_src emacs-lisp
+  (let* ((primary (fontsloth-load-font "primary.ttf"))
+         (fallback (fontsloth-load-font "fallback.ttf"))
+         (layout (fontsloth-layout-create)))
+    (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+    (fontsloth-layout-append
+     layout (list primary fallback)
+     (fontsloth-layout-text-style-create
+      :text "Hello →"
+      :px 35.0
+      :font-index 0
+      :fallback-font-indices '(1)))
+    (fontsloth-layout-finalize layout))
+#+end_src
+
+Fallback indices refer to the full `fonts' sequence passed to
+`fontsloth-layout-append', not to a separate fallback-only sequence.
+Fallback resolution is per code point, not per grapheme cluster.
 
 * Development
 Test fonts are checked in under =test/fonts/=, so the suite runs in

@@ -1,6 +1,46 @@
 #+TITLE: Changelog
 #+OPTIONS: toc:nil ^:{}
 
+* 0.22.0
+
+** Added
+
+- Per-character font fallback through
+  `fontsloth-layout-text-style-fallback-font-indices`.  Each character
+  uses the first font in the primary-plus-fallback list with a real
+  glyph. Line metrics and baseline remain those of the primary font.
+- `fontsloth-font-has-glyph-p` for checking real glyph coverage.  Glyph
+  id 0 (`.notdef`) does not count as coverage.
+- A `placeholder-character` option for `fontsloth-layout-text-style`.
+  Missing glyphs are omitted by default. A configured placeholder is
+  positioned as a missing glyph and never treated as real coverage.
+- `fontsloth-font-identity`, a stable identity incorporating source
+  hash, TTC collection index, variation coordinates, and glyph scale.
+- `fontsloth-layout-glyph-position-font-index`, recording which font
+  supplied each positioned glyph.
+- Tests for fallback ordering, fallback misses, primary preference,
+  fallback placeholders, and invalid fallback indices.
+
+** Changed
+
+- Layout resolves the font per character rather than once per text run.
+  Kerning is applied only between glyphs from the same font, and
+  fallback advances participate in line wrapping.
+- Linebreak processing is independent of glyph availability.  Missing
+  characters still advance linebreak state and can introduce hard or
+  soft break opportunities.
+- Raster keys use `fontsloth-font-identity` instead of the source-only
+  font hash.  Distinct TTC faces, variation settings, and scales no
+  longer share raster cache entries.
+- Wrapped lines now use the primary font's ascent and new-line size.
+
+** Fixed
+
+- `fontsloth-layout-finalize` no longer duplicates glyphs across
+  multiple lines.
+- Layout linebreak indices use the live glyph count instead of a stale
+  local value.
+
 * 0.21.1
 
 ** Added
