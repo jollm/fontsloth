@@ -103,7 +103,8 @@ EUSER-DATA expected user data"
        (fontsloth-layout-test--verify-glyph-position
         pos
         :ekey (fontsloth-layout-glyph-raster-config-create
-               :glyph-id glyph-id :px 35.0 :font-hash (fontsloth-font-hash font))
+               :glyph-id glyph-id :px 35.0
+               :font-identity (fontsloth-font-identity font))
         :eparent parent :ex x :ey y :ewidth width :eheight height
         :echar-data (fontsloth-layout-linebreak-char-data-create :bits bits))))))
 

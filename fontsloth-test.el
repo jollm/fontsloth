@@ -233,7 +233,42 @@
                  -5.0))
       (should (gethash font fontsloth--lazy-fonts)))))
 
+(ert-deftest fontsloth-test-font-identity ()
+  "Check that font identity includes collection, variation, and scale."
+  (let* ((ttc (fontsloth-test--fixture-font "fontsloth-test.ttc"))
+         (vf (fontsloth-test--fixture-font "fontsloth-test-vf.ttf")))
+    (skip-unless (and (f-exists-p ttc) (f-exists-p vf)))
+    (let* ((settings-0 (fontsloth-font-settings-create :collection-index 0))
+           (settings-1 (fontsloth-font-settings-create :collection-index 1))
+           (font-0 (fontsloth-load-font ttc :cache 'bypass
+                                        :font-settings settings-0))
+           (font-1 (fontsloth-load-font ttc :cache 'bypass
+                                        :font-settings settings-1))
+           (identity-0 (fontsloth-font-identity font-0)))
+      (should (equal (fontsloth-font-hash font-0)
+                     (fontsloth-font-hash font-1)))
+      (should-not (equal identity-0 (fontsloth-font-identity font-1)))
+      (should (equal identity-0
+                     (fontsloth-font-identity
+                      (fontsloth-load-font ttc :cache 'bypass
+                                           :font-settings settings-0))))
+      (let* ((default (fontsloth-load-font vf :cache 'bypass))
+             (varied (fontsloth-load-font
+                      vf :cache 'bypass
+                      :font-settings
+                      (fontsloth-font-settings-create
+                       :variation-coords '(("wght" . 1.0)))))
+             (scaled (fontsloth-load-font
+                      vf :cache 'bypass
+                      :font-settings
+                      (fontsloth-font-settings-create :scale 20.0))))
+        (should-not (equal (fontsloth-font-identity default)
+                           (fontsloth-font-identity varied)))
+        (should-not (equal (fontsloth-font-identity default)
+                           (fontsloth-font-identity scaled)))))))
+
 (provide 'fontsloth-test)
+
 
 
 

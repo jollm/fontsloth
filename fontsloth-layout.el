@@ -60,7 +60,7 @@
   "This is a key for indexing a rastered glyph."
   (glyph-id 0 :type 'fixed)
   (px 12.0 :type 'number)
-  (font-hash 0 :type 'fixed))
+  (font-identity "" :type 'string))
 
 (cl-defstruct (fontsloth-layout-glyph-position
                (:constructor fontsloth-layout-glyph-position-create)
@@ -208,7 +208,7 @@
                            text px font-index user-data horizontal-kern?)
                 style)
                (font (elt fonts font-index))
-               (font-hash (fontsloth-font-hash font))
+               (font-identity (fontsloth-font-identity font))
                (metrics
                 (fontsloth-scale-horizontal-line-metrics font px))
                ((cl-struct fontsloth-line-metrics ascent new-line-size) metrics)
@@ -299,7 +299,7 @@
                      :key (fontsloth-layout-glyph-raster-config-create
                            :glyph-id glyph-id
                            :px px
-                           :font-hash font-hash)
+                           :font-identity font-identity)
                      :parent character
                      :x (floor (+ (fontsloth-layout-current-pos layout)
                                   xmin kern))

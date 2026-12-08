@@ -162,6 +162,22 @@ serializing tables and bytes into pcache.")
   (fontsloth-font-settings-variation-coords
    (fontsloth-font-settings font)))
 
+(defun fontsloth-font-identity (font)
+  "Return a stable identity string for FONT.
+The identity includes the source hash, TTC collection index, variation
+coordinates, and the glyph scale."
+  (let* ((settings (fontsloth-font-settings font))
+         (coords (copy-sequence
+                  (fontsloth-font-settings-variation-coords settings)))
+         (coords (sort coords (lambda (a b) (string< (car a) (car b))))))
+    (secure-hash
+     'sha1
+     (prin1-to-string
+      (list (fontsloth-font-hash font)
+            (fontsloth-font-settings-collection-index settings)
+            coords
+            (fontsloth-font-settings-scale settings))))))
+
 (defun fontsloth--font-variation-coords-vector (font data)
   "Return FONT's normalized coordinates in DATA's fvar axis order."
   (fontsloth-otf-var-coords-vector
