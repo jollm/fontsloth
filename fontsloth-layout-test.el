@@ -241,6 +241,35 @@ EUSER-DATA expected user data"
         (should (fontsloth-layout-linebreak-char-data-missing-p
                  (fontsloth-layout-glyph-position-char-data position)))))))
 
+(ert-deftest fontsloth-layout-test-fallback-font ()
+  "Resolve a character from the fallback font and record its index."
+  (skip-unless (f-exists-p fontsloth-layout-test--font))
+  (let* ((fallback-path (fontsloth-test--fixture-font "fontsloth-test.ttf"))
+         (font (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+         (fallback (fontsloth-load-font fallback-path :cache 'bypass))
+         (character #x1f600)
+         (layout (fontsloth-layout-create)))
+    (skip-unless (and (f-exists-p fallback-path)
+                      (not (fontsloth-font-has-glyph-p font character))
+                      (fontsloth-font-has-glyph-p fallback character)))
+    (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+    (fontsloth-layout-append
+     layout (list font fallback)
+     (fontsloth-layout-text-style-create
+      :text (string character) :px 35.0 :font-index 0
+      :fallback-font-indices '(1)))
+    (let ((output (fontsloth-layout-finalize layout)))
+      (should (= 1 (length output)))
+      (let* ((position (elt output 0))
+             (key (fontsloth-layout-glyph-position-key position)))
+        (should (= 1 (fontsloth-layout-glyph-position-font-index position)))
+        (should (= (fontsloth-font-glyph-id fallback character)
+                   (fontsloth-layout-glyph-raster-config-glyph-id key)))
+        (should (equal (fontsloth-font-identity fallback)
+                       (fontsloth-layout-glyph-raster-config-font-identity key)))
+        (should-not (fontsloth-layout-linebreak-char-data-missing-p
+                     (fontsloth-layout-glyph-position-char-data position)))))))
+
 (provide 'fontsloth-layout-test)
 
 ;;; fontsloth-layout-test.el ends here

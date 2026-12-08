@@ -73,6 +73,7 @@
   (width nil :type 'fixed)
   (height nil :type 'fixed)
   (char-data nil :type 'fontsloth-layout-linebreak-char-data)
+  (font-index 0 :type 'fixed)
   (user-data nil))
 
 (cl-defstruct (fontsloth-layout-text-style
@@ -205,27 +206,40 @@
   "Return the number of lines in LAYOUT."
   (length (fontsloth-layout-line-metrics layout)))
 
+(defun fontsloth-layout--font-at (fonts index)
+  "Return the font at INDEX in FONTS, or signal an error."
+  (unless (and (integerp index) (<= 0 index) (< index (length fonts)))
+    (error "Font index %s is out of range" index))
+  (elt fonts index))
+
+(defun fontsloth-layout--resolve-character (fonts font-indices character)
+  "Return (FONT-INDEX GLYPH-ID FONT) for CHARACTER, or nil.
+FONT-INDICES is an ordered list of indices into FONTS."
+  (cl-loop for index in font-indices
+           for font = (fontsloth-layout--font-at fonts index)
+           when (fontsloth-font-has-glyph-p font character)
+           return (list index (fontsloth-font-glyph-id font character) font)))
+
 (defun fontsloth-layout-append (layout fonts style)
   "Append text in STYLE to LAYOUT using FONTS."
   ;; TODO: rewrite this because, well, just look
   (pcase-let* (((cl-struct fontsloth-layout
                            flip max-width wrap-mask linebreaker) layout)
                ((cl-struct fontsloth-layout-text-style
-                           text px font-index placeholder-character
-                           user-data horizontal-kern?)
+                           text px font-index fallback-font-indices
+                           placeholder-character user-data horizontal-kern?)
                 style)
-               (font (elt fonts font-index))
-               (font-identity (fontsloth-font-identity font))
-               (placeholder-glyph-id
-                (when (and placeholder-character
-                           (fontsloth-font-has-glyph-p
-                            font placeholder-character))
-                  (fontsloth-font-glyph-id font placeholder-character)))
+               (primary-font (fontsloth-layout--font-at fonts font-index))
+               (font-indices (cl-remove-duplicates
+                              (cons font-index fallback-font-indices)
+                              :test #'eql))
                (metrics
-                (fontsloth-scale-horizontal-line-metrics font px))
+                (fontsloth-scale-horizontal-line-metrics primary-font px))
                ((cl-struct fontsloth-line-metrics ascent new-line-size) metrics)
                (current-ascent (ceiling ascent))
                (current-new-line (ceiling new-line-size)))
+    (dolist (index font-indices)
+      (fontsloth-layout--font-at fonts index))
     (when-let* ((line (car (fontsloth-layout-line-metrics layout))))
       (when (< (fontsloth-layout-line-metrics-ascent line)
                current-ascent)
@@ -236,12 +250,23 @@
               current-new-line)))
     (cl-loop for character across text
              for line-start? = t then nil
-             for raw-glyph-id = (fontsloth-font-glyph-id font character)
-             for real-glyph? = (fontsloth-font-has-glyph-p font character)
-             for glyph-id = (if real-glyph? raw-glyph-id placeholder-glyph-id)
+             for raw-glyph-id = (fontsloth-font-glyph-id primary-font character)
+             for resolved = (fontsloth-layout--resolve-character
+                             fonts font-indices character)
+             for placeholder-resolved =
+             (and (not resolved) placeholder-character
+                  (fontsloth-layout--resolve-character
+                   fonts font-indices placeholder-character))
+             for selected = (or resolved placeholder-resolved)
+             for selected-font-index = (and selected (nth 0 selected))
+             for glyph-id = (and selected (nth 1 selected))
+             for selected-font = (and selected (nth 2 selected))
+             for real-glyph? = (and resolved t)
              for display-character = (if real-glyph? character
                                        (or placeholder-character character))
              with prev-char = nil
+             with prev-font-index = nil
+             with prev-real? = nil
              do
              (pcase-let* ((linebreak
                           (fontsloth-layout-linebreak-data-mask
@@ -249,14 +274,15 @@
                       wrap-mask))
                     (char-data
                      (fontsloth-layout-linebreak-char-data-classify
-                      character (or raw-glyph-id 0)))
+                      character
+                      (if real-glyph? glyph-id (or raw-glyph-id 0))))
                     ((cl-struct fontsloth-metrics
                                 width height advance-width bounds)
                      (if (or (not glyph-id)
                              (fontsloth-layout-linebreak-char-data-control-p
                               char-data))
                          (fontsloth-metrics-create)
-                       (fontsloth-font-metrics font glyph-id px)))
+                       (fontsloth-font-metrics selected-font glyph-id px)))
                     (advance (round advance-width)))
                (when (<= (fontsloth-layout-linebreak-data-bits
                           (fontsloth-layout-linebreak-prev layout))
@@ -302,10 +328,14 @@
                                      (floor (- (* -1 bounds.height) ymin))
                                    (floor ymin)))
                               (should-kern? (and horizontal-kern?
-                                                 (not line-start?) prev-char))
-                              (kern (if (and should-kern? real-glyph?)
+                                                 (not line-start?) prev-char
+                                                 prev-real?
+                                                 (eq prev-font-index
+                                                     selected-font-index)))
+                              (kern (if should-kern?
                                         (fontsloth-font-horizontal-kern-by-code-point
-                                         font prev-char display-character px)
+                                         selected-font prev-char
+                                         display-character px)
                                       0)))
                    (when (/= 0 kern)
                      (fontsloth:verbose* fontsloth-log "kerning %s %s by %s"
@@ -315,7 +345,7 @@
                      :key (fontsloth-layout-glyph-raster-config-create
                            :glyph-id glyph-id
                            :px px
-                           :font-identity font-identity)
+                           :font-identity (fontsloth-font-identity selected-font))
                      :parent character
                      :x (floor (+ (fontsloth-layout-current-pos layout)
                                   xmin kern))
@@ -323,11 +353,14 @@
                      :width width
                      :height height
                      :char-data char-data
+                     :font-index selected-font-index
                      :user-data user-data)
                     (fontsloth-layout-glyphs layout))
                    (setf (fontsloth-layout-current-pos layout)
                          (+ kern advance (fontsloth-layout-current-pos layout))
-                         prev-char (if glyph-id display-character character))))))
+                         prev-char display-character
+                         prev-font-index selected-font-index
+                         prev-real? real-glyph?)))))
     (when-let* ((line (car (fontsloth-layout-line-metrics layout))))
       (setf (fontsloth-layout-line-metrics-padding line)
             (- max-width (- (fontsloth-layout-current-pos layout)
