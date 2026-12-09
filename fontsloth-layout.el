@@ -80,6 +80,12 @@
   (bidi-level 0 :type 'fixed
                :documentation
                "Resolved bidi embedding level for this glyph.")
+  (advance 0.0 :type 'number
+           :documentation
+           "Advance width from the selected font, excluding kerning.")
+  (x-offset 0.0 :type 'number
+             :documentation
+             "Glyph origin offset, including bearing and kerning.")
   (user-data nil))
 
 (cl-defstruct (fontsloth-layout-text-style
@@ -95,6 +101,9 @@
   (placeholder-character nil :type 'character
                           :documentation
                           "Character used for missing glyphs, or nil to omit.")
+  (bidi-direction 'auto :type 'symbol
+                  :documentation
+                  "Paragraph direction: auto, ltr, or rtl.")
   (user-data nil)
   (horizontal-kern? t :type 'boolean))
 
@@ -226,6 +235,86 @@ FONT-INDICES is an ordered list of indices into FONTS."
            when (fontsloth-font-has-glyph-p font character)
            return (list index (fontsloth-font-glyph-id font character) font)))
 
+(defun fontsloth-layout--bidi-base-level (text direction)
+  "Return the Level 1 base level for TEXT and DIRECTION."
+  (pcase direction
+    ('ltr 0)
+    ('rtl 1)
+    (_ (cl-loop for character across text
+                for class = (get-char-code-property character 'bidi-class)
+                when (memq class '(R AL)) return 1
+                when (eq class 'L) return 0
+                finally return 0))))
+
+(defun fontsloth-layout--bidi-char-level (character base-level)
+  "Return the Level 1 bidi level for CHARACTER under BASE-LEVEL."
+  (pcase (get-char-code-property character 'bidi-class)
+    ((or 'R 'AL) 1)
+    ('L (if (= base-level 1) 2 0))
+    ((or 'EN 'AN) (if (= base-level 1) 2 0))
+    (_ base-level)))
+
+(defun fontsloth-layout--bidi-reorder (glyphs)
+  "Return GLYPHS in visual order using their Level 1 bidi levels."
+  (let* ((n (length glyphs))
+         (levels (vconcat
+                  (mapcar #'fontsloth-layout-glyph-position-bidi-level glyphs)))
+         (max-level (cl-loop for level across levels maximize level))
+         (lowest-odd
+          (cl-loop for level across levels
+                   when (and (> level 0) (cl-oddp level))
+                   minimize level)))
+    (if (or (null lowest-odd) (= max-level 0))
+        glyphs
+      (let ((order (number-sequence 0 (1- n))))
+        (cl-loop for level from max-level downto lowest-odd do
+                 (let ((i 0))
+                   (while (< i n)
+                     (if (>= (aref levels (nth i order)) level)
+                         (let ((j i))
+                           (while (and (< j n)
+                                       (>= (aref levels (nth j order)) level))
+                             (setq j (1+ j)))
+                           (setq order
+                                 (append (cl-subseq order 0 i)
+                                         (reverse (cl-subseq order i j))
+                                         (cl-subseq order j)))
+                           (setq i j))
+                       (setq i (1+ i))))))
+        (mapcar (lambda (index) (nth index glyphs)) order)))))
+
+(defun fontsloth-layout--apply-bidi (layout)
+  "Reorder LAYOUT's glyphs per line and assign visual x positions."
+  (let ((glyphs (fontsloth-layout-glyphs layout))
+        (start 0))
+    (setf (fontsloth-layout-glyphs layout)
+          (cl-loop for line in (fontsloth-layout-line-metrics layout)
+                   for end = (fontsloth-layout-line-metrics-end-index line)
+                   for line-glyphs =
+                   (cl-loop for index from start below end
+                            collect (nth index glyphs))
+                   for visual = (fontsloth-layout--bidi-reorder line-glyphs)
+                   append
+                   (progn
+                     (when (cl-some
+                            (lambda (glyph)
+                              (> (fontsloth-layout-glyph-position-bidi-level
+                                  glyph)
+                                 0))
+                            visual)
+                       (let ((cursor (fontsloth-layout-line-metrics-x-start line)))
+                         (dolist (glyph visual)
+                           (setf (fontsloth-layout-glyph-position-x glyph)
+                                 (floor (+ cursor
+                                           (fontsloth-layout-glyph-position-x-offset
+                                            glyph))))
+                           (setq cursor
+                                 (+ cursor
+                                    (fontsloth-layout-glyph-position-advance
+                                     glyph))))))
+                     (setq start end)
+                     visual)))))
+
 (defun fontsloth-layout-append (layout fonts style)
   "Append text in STYLE to LAYOUT using FONTS."
   ;; TODO: rewrite this because, well, just look
@@ -233,9 +322,16 @@ FONT-INDICES is an ordered list of indices into FONTS."
                            flip max-width wrap-mask linebreaker) layout)
                ((cl-struct fontsloth-layout-text-style
                            text px font-index fallback-font-indices
-                           placeholder-character user-data horizontal-kern?)
+                           placeholder-character bidi-direction
+                           user-data horizontal-kern?)
                 style)
                (primary-font (fontsloth-layout--font-at fonts font-index))
+               (base-level (fontsloth-layout--bidi-base-level
+                            text bidi-direction))
+               (levels (vconcat
+                        (cl-loop for character across text
+                                 collect (fontsloth-layout--bidi-char-level
+                                          character base-level))))
                (font-indices (cl-remove-duplicates
                               (cons font-index fallback-font-indices)
                               :test #'eql))
@@ -362,7 +458,9 @@ FONT-INDICES is an ordered list of indices into FONTS."
                      :char-data char-data
                      :font-index selected-font-index
                      :logical-index logical-index
-                     :bidi-level 0
+                     :bidi-level (aref levels logical-index)
+                     :advance advance
+                     :x-offset (+ xmin kern)
                      :user-data user-data)
                     (fontsloth-layout-glyphs layout))
                    (setf (fontsloth-layout-current-pos layout)
@@ -379,7 +477,8 @@ FONT-INDICES is an ordered list of indices into FONTS."
     (setf (fontsloth-layout-line-metrics layout)
           (nreverse (fontsloth-layout-line-metrics layout))
           (fontsloth-layout-glyphs layout)
-          (nreverse (fontsloth-layout-glyphs layout)))))
+          (nreverse (fontsloth-layout-glyphs layout)))
+    (fontsloth-layout--apply-bidi layout)))
 
 (defun fontsloth-layout-finalize (layout)
   "Finalize LAYOUT and return a list of `fontsloth-layout-glyph-position'."
