@@ -464,6 +464,37 @@ EUSER-DATA expected user data"
       (should (= 2 (fontsloth-layout-lines layout)))
       (should (= 3 (length (fontsloth-layout-finalize layout)))))))
 
+(ert-deftest fontsloth-layout-test-logical-metadata ()
+  "Record logical text indices and bidi levels on positioned glyphs."
+  (skip-unless (f-exists-p fontsloth-layout-test--font))
+  (let* ((fallback-path (fontsloth-test--fixture-font "fontsloth-test.ttf"))
+         (primary (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+         (fallback (fontsloth-load-font fallback-path :cache 'bypass))
+         (character #x1f600)
+         (layout (fontsloth-layout-create)))
+    (skip-unless (and (f-exists-p fallback-path)
+                      (fontsloth-font-has-glyph-p primary ?A)
+                      (not (fontsloth-font-has-glyph-p primary character))
+                      (fontsloth-font-has-glyph-p fallback character)))
+    (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+    (fontsloth-layout-append
+     layout (list primary fallback)
+     (fontsloth-layout-text-style-create
+      :text (concat "A" (string character)) :px 35.0 :font-index 0
+      :fallback-font-indices '(1)))
+    (let ((output (fontsloth-layout-finalize layout)))
+      (should (= 2 (length output)))
+      (cl-loop for position across (vconcat output)
+               for expected-index from 0 do
+               (should (= expected-index
+                          (fontsloth-layout-glyph-position-logical-index
+                           position)))
+               (should (= 0 (fontsloth-layout-glyph-position-bidi-level
+                             position))))
+      (should (= 1 (fontsloth-layout-glyph-position-font-index
+                    (elt output 1)))))))
+
 (provide 'fontsloth-layout-test)
+
 
 ;;; fontsloth-layout-test.el ends here

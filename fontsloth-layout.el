@@ -74,6 +74,12 @@
   (height nil :type 'fixed)
   (char-data nil :type 'fontsloth-layout-linebreak-char-data)
   (font-index 0 :type 'fixed)
+  (logical-index 0 :type 'fixed
+                 :documentation
+                 "Index of the source character in the appended text.")
+  (bidi-level 0 :type 'fixed
+               :documentation
+               "Resolved bidi embedding level for this glyph.")
   (user-data nil))
 
 (cl-defstruct (fontsloth-layout-text-style
@@ -249,6 +255,7 @@ FONT-INDICES is an ordered list of indices into FONTS."
         (setf (fontsloth-layout-line-metrics-new-line-size line)
               current-new-line)))
     (cl-loop for character across text
+             for logical-index from 0
              for line-start? = t then nil
              for raw-glyph-id = (fontsloth-font-glyph-id primary-font character)
              for resolved = (fontsloth-layout--resolve-character
@@ -354,6 +361,8 @@ FONT-INDICES is an ordered list of indices into FONTS."
                      :height height
                      :char-data char-data
                      :font-index selected-font-index
+                     :logical-index logical-index
+                     :bidi-level 0
                      :user-data user-data)
                     (fontsloth-layout-glyphs layout))
                    (setf (fontsloth-layout-current-pos layout)
