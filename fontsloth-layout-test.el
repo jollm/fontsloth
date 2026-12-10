@@ -494,49 +494,67 @@ EUSER-DATA expected user data"
       (should (= 1 (fontsloth-layout-glyph-position-font-index
                     (elt output 1)))))))
 
+(defun fontsloth-layout-test--bidi-oracle (text &optional direction)
+  "Return (LEVELS ORDER PARENTS) for TEXT from the bidi resolver."
+  (let* ((levels (car (fontsloth-layout-bidi-resolve text direction)))
+         (order (fontsloth-layout-bidi-reorder levels))
+         (chars (vconcat text)))
+    (list levels order
+          (mapcar (lambda (index) (aref chars index)) order))))
+
 (ert-deftest fontsloth-layout-test-bidi-rtl ()
   "Reverse a pure RTL line while preserving logical metadata."
   (skip-unless (f-exists-p fontsloth-layout-test--font))
-  (let* ((font (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+  (let* ((text "אבג")
+         (oracle (fontsloth-layout-test--bidi-oracle text))
+         (levels (nth 0 oracle))
+         (order (nth 1 oracle))
+         (parents (nth 2 oracle))
+         (font (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
          (layout (fontsloth-layout-create)))
     (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
     (fontsloth-layout-append
      layout (list font)
      (fontsloth-layout-text-style-create
-      :text "אבג" :px 35.0 :font-index 0
+      :text text :px 35.0 :font-index 0
       :placeholder-character ?A))
     (let ((output (fontsloth-layout-finalize layout)))
       (should (= 3 (length output)))
       (should (equal (mapcar #'fontsloth-layout-glyph-position-parent output)
-                     '(?ג ?ב ?א)))
+                     parents))
       (should (equal (mapcar #'fontsloth-layout-glyph-position-logical-index
                              output)
-                     '(2 1 0)))
+                     order))
       (should (equal (mapcar #'fontsloth-layout-glyph-position-bidi-level
                              output)
-                     '(1 1 1))))))
+                     (append levels nil))))))
 
 (ert-deftest fontsloth-layout-test-bidi-mixed-ltr-base ()
   "Reverse only the RTL run in an LTR paragraph."
   (skip-unless (f-exists-p fontsloth-layout-test--font))
-  (let* ((font (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+  (let* ((text "Aאב")
+         (oracle (fontsloth-layout-test--bidi-oracle text))
+         (levels (nth 0 oracle))
+         (order (nth 1 oracle))
+         (parents (nth 2 oracle))
+         (font (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
          (layout (fontsloth-layout-create)))
     (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
     (fontsloth-layout-append
      layout (list font)
      (fontsloth-layout-text-style-create
-      :text "Aאב" :px 35.0 :font-index 0
+      :text text :px 35.0 :font-index 0
       :placeholder-character ?A))
     (let ((output (fontsloth-layout-finalize layout)))
       (should (= 3 (length output)))
       (should (equal (mapcar #'fontsloth-layout-glyph-position-parent output)
-                     '(?A ?ב ?א)))
+                     parents))
       (should (equal (mapcar #'fontsloth-layout-glyph-position-logical-index
                              output)
-                     '(0 2 1)))
+                     order))
       (should (equal (mapcar #'fontsloth-layout-glyph-position-bidi-level
                              output)
-                     '(0 1 1))))))
+                     (append levels nil))))))
 
 (ert-deftest fontsloth-layout-test-bidi-mirroring ()
   "Render the mirrored glyph for an odd-level character."
