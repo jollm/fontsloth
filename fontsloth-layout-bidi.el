@@ -442,17 +442,25 @@ Move by STEP and fall back to BASE-LEVEL."
         (aref levels i)
       base-level)))
 
-(defun fontsloth-layout-bidi--run-boundaries (levels chars run base-level)
-  "Return (SOS . EOS) directions for RUN in LEVELS, CHARS and BASE-LEVEL."
+(defun fontsloth-layout-bidi--run-boundaries
+    (levels chars run base-level &optional matching)
+  "Return (SOS . EOS) directions for RUN in LEVELS, CHARS and BASE-LEVEL.
+MATCHING is the isolate-initiator to PDI map from `--matching-pdis'."
   (let* ((first (aref run 0))
          (last (aref run (1- (length run))))
+         (matching (or matching (fontsloth-layout-bidi--matching-pdis chars)))
          (run-level (aref levels first))
          (previous-level (fontsloth-layout-bidi--boundary-level
                           levels chars (1- first) -1 base-level))
          (next-level (fontsloth-layout-bidi--boundary-level
                       levels chars (1+ last) 1 base-level))
          (sos-level (max run-level previous-level))
-         (eos-level (max run-level next-level)))
+         (eos-level
+          (if (and (memq (fontsloth-layout-bidi--class (aref chars last))
+                         '(LRI RLI FSI))
+                   (null (aref matching last)))
+              base-level
+            (max run-level next-level))))
     (cons (if (zerop (logand sos-level 1)) 'L 'R)
           (if (zerop (logand eos-level 1)) 'L 'R))))
 
@@ -506,6 +514,7 @@ Return (LEVELS . BASE-LEVEL)."
                                             character))))
          (types (copy-sequence original-types))
          (base-level (fontsloth-layout-bidi--base-level chars direction))
+         (matching (fontsloth-layout-bidi--matching-pdis chars))
          (explicit (fontsloth-layout-bidi--resolve-explicit
                     types base-level))
          (levels (car explicit))
@@ -514,7 +523,7 @@ Return (LEVELS . BASE-LEVEL)."
                   chars levels))
       (let* ((run-level (aref levels (aref run 0)))
              (boundaries (fontsloth-layout-bidi--run-boundaries
-                          levels chars run base-level))
+                          levels chars run base-level matching))
              (run-sos (car boundaries))
              (run-eos (cdr boundaries))
              (run-types (vconcat

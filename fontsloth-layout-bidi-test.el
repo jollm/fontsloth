@@ -240,6 +240,17 @@ abc")
   (should (null (fontsloth-layout-bidi--fsi-direction
                  (vector 'FSI 'LRI 'R 'PDI 'PDI) 0))))
 
+(ert-deftest fontsloth-layout-bidi-test-unmatched-isolate-eos ()
+  "X10 uses the paragraph level for an unmatched isolate initiator's eos."
+  (let* ((chars (vector #x2066 ?a))
+         (levels (vector 0 1))
+         (run (vector 0))
+         (matching (fontsloth-layout-bidi--matching-pdis chars))
+         (boundaries (fontsloth-layout-bidi--run-boundaries
+                      levels chars run 0 matching)))
+    (should (eq (car boundaries) 'L))
+    (should (eq (cdr boundaries) 'L))))
+
 (provide 'fontsloth-layout-bidi-test)
 
 ;;; fontsloth-layout-bidi-test.el ends here
