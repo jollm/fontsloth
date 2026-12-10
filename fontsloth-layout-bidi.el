@@ -25,9 +25,9 @@
 ;;; Commentary:
 
 ;; Core UAX #9 level resolution for fontsloth-layout.  This implements
-;; paragraph splitting, explicit embeddings and isolates, weak types,
-;; bracket-pair resolution, neutral resolution, implicit levels, and
-;; paragraph-level trailing-whitespace handling.
+;; paragraph splitting, explicit embeddings and isolates, isolating run
+;; sequences, weak types, bracket-pair resolution, neutral resolution,
+;; implicit levels, and paragraph-level trailing-whitespace handling.
 
 ;;; Code:
 
@@ -274,6 +274,60 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
         (when (memq type '(L EN AN))
           (aset levels i (1+ level)))))))
 
+(defun fontsloth-layout-bidi--level-runs (levels)
+  "Return LEVELS as a list of index vectors for equal-level runs."
+  (let ((runs nil)
+        (start 0))
+    (dotimes (i (length levels))
+      (when (or (= i 0)
+                (/= (aref levels i) (aref levels (1- i))))
+        (when (< start i)
+          (push (vconcat (number-sequence start (1- i))) runs))
+        (setq start i)))
+    (when (< start (length levels))
+      (push (vconcat (number-sequence start (1- (length levels)))) runs))
+    (nreverse runs)))
+
+(defun fontsloth-layout-bidi--matching-pdis (chars)
+  "Return a vector mapping CHARS isolate initiators to matching PDI indices."
+  (let ((matching (make-vector (length chars) nil))
+        (stack nil))
+    (dotimes (i (length chars))
+      (let ((type (fontsloth-layout-bidi--class (aref chars i))))
+        (cond ((memq type '(LRI RLI FSI))
+               (push i stack))
+              ((eq type 'PDI)
+               (when stack
+                 (let ((open (pop stack)))
+                   (aset matching open i)))))))
+    matching))
+
+(defun fontsloth-layout-bidi--isolating-run-sequences (chars levels)
+  "Return isolating run sequences for CHARS and LEVELS.
+Each sequence is a vector of character indices."
+  (let* ((runs (fontsloth-layout-bidi--level-runs levels))
+         (matching (fontsloth-layout-bidi--matching-pdis chars))
+         (run-by-start (make-hash-table :test 'eql))
+         (used (make-hash-table :test 'eql))
+         (sequences nil))
+    (dolist (run runs)
+      (puthash (aref run 0) run run-by-start))
+    (dolist (run runs)
+      (unless (gethash (aref run 0) used)
+        (let ((sequence nil)
+              (current run))
+          (while current
+            (puthash (aref current 0) t used)
+            (setq sequence (append sequence (append current nil)))
+            (let* ((last-index (aref current (1- (length current))))
+                   (next-start (aref matching last-index)))
+              (setq current
+                    (and next-start
+                         (not (gethash next-start used))
+                         (gethash next-start run-by-start)))))
+        (push (vconcat sequence) sequences))))
+    (nreverse sequences)))
+
 (defun fontsloth-layout-bidi--resolve-single (text &optional direction)
   "Resolve TEXT as a single B-free paragraph using DIRECTION.
 Return (LEVELS . BASE-LEVEL)."
@@ -285,12 +339,26 @@ Return (LEVELS . BASE-LEVEL)."
          (explicit (fontsloth-layout-bidi--resolve-explicit
                     types base-level))
          (levels (car explicit))
-         (types (cdr explicit))
-         (sos (if (zerop (logand base-level 1)) 'L 'R)))
-    (fontsloth-layout-bidi--resolve-weak types sos)
-    (fontsloth-layout-bidi--resolve-brackets
-     chars types levels base-level)
-    (fontsloth-layout-bidi--resolve-neutrals types base-level)
+         (types (cdr explicit)))
+    (dolist (run (fontsloth-layout-bidi--isolating-run-sequences
+                  chars levels))
+      (let* ((run-level (aref levels (aref run 0)))
+             (run-sos (if (zerop (logand run-level 1)) 'L 'R))
+             (run-types (vconcat
+                         (cl-loop for index across run
+                                  collect (aref types index))))
+             (run-chars (vconcat
+                         (cl-loop for index across run
+                                  collect (aref chars index))))
+             (run-levels (make-vector (length run) run-level)))
+        (fontsloth-layout-bidi--resolve-weak run-types run-sos)
+        (fontsloth-layout-bidi--resolve-brackets
+         run-chars run-types run-levels run-level)
+        (fontsloth-layout-bidi--resolve-neutrals run-types run-level)
+        (cl-loop for position from 0 below (length run)
+                 for index = (aref run position) do
+                 (aset types index (aref run-types position))
+                 (aset levels index (aref run-levels position)))))
     (fontsloth-layout-bidi--resolve-implicit types levels)
     ;; PDF is a formatting character.  Give it the level of the preceding
     ;; resolved character, matching the visual run it terminates.
