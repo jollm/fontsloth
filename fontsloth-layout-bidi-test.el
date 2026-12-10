@@ -131,7 +131,13 @@ abc")
                  '(2 2 3 2 2)))
   (should (equal (fontsloth-layout-bidi-test--levels
                   (string #x5D0 #x29 #x2066 #x202B #x2069 #x627))
-                 '(1 1 1 2 1 1))))
+                 '(1 1 1 2 1 1)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x202A #x2066))
+                 '(0 0)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x202A #x2066 ?a #x2069 ?a))
+                 '(0 2 4 2 2))))
 
 (provide 'fontsloth-layout-bidi-test)
 

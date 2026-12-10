@@ -75,6 +75,7 @@
 Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
   (let* ((n (length types))
          (levels (make-vector n base-level))
+         (original-types (copy-sequence types))
          (types (copy-sequence types))
          (stack (list (list base-level nil nil)))
          (isolate-count 0))
@@ -110,12 +111,14 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                (push (list new nil t) stack)
                (setq isolate-count (1+ isolate-count)))))
           ('PDI
-           (when (> isolate-count 0)
-             (while (and stack (not (nth 2 (car stack))))
-               (pop stack))
-             (when stack (pop stack))
-             (setq isolate-count (1- isolate-count)))
-           (aset levels i (car (car stack)))
+           (if (> isolate-count 0)
+               (progn
+                 (while (and stack (not (nth 2 (car stack))))
+                   (pop stack))
+                 (when stack (pop stack))
+                 (setq isolate-count (1- isolate-count))
+                 (aset levels i (car (car stack))))
+             (aset levels i base-level))
            (let ((override (nth 1 (car stack))))
              (when override
                (aset types i override))))
@@ -129,6 +132,19 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
            (let ((override (nth 1 (car stack))))
              (when override
                (aset types i override)))))))
+    (let ((stack nil)
+          (matching (make-vector n nil)))
+      (dotimes (i n)
+        (let ((type (aref original-types i)))
+          (cond ((memq type '(LRI RLI FSI))
+                 (push i stack))
+                ((eq type 'PDI)
+                 (when stack
+                   (aset matching (pop stack) i))))))
+      (dotimes (i n)
+        (when (and (memq (aref original-types i) '(LRI RLI FSI))
+                   (null (aref matching i)))
+          (aset levels i base-level))))
     (cons levels types)))
 
 (defun fontsloth-layout-bidi--resolve-weak (types sos)
