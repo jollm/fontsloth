@@ -56,5 +56,39 @@
   (should (equal (fontsloth-layout-bidi-test--levels "abc" 'rtl)
                  '(2 2 2))))
 
+(ert-deftest fontsloth-layout-bidi-test-explicit-embeddings ()
+  "Check explicit embeddings and overrides against FriBidi goldens."
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string ?a #x202A ?א ?ב #x202C ?b))
+                 '(0 0 3 3 3 0)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string ?a #x202B ?א ?ב #x202C ?b))
+                 '(0 0 1 1 1 0)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string ?a #x202D ?א ?ב #x202C ?b))
+                 '(0 0 2 2 2 0)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string ?a #x202E ?א ?ב #x202C ?b))
+                 '(0 0 1 1 1 0))))
+
+(ert-deftest fontsloth-layout-bidi-test-isolates ()
+  "Check isolates and first-strong isolate direction."
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string ?a #x2066 ?א ?ב #x2069 ?b))
+                 '(0 0 3 3 0 0)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string ?a #x2067 ?א ?ב #x2069 ?b))
+                 '(0 0 1 1 0 0)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string ?a #x2068 ?א ?ב #x2069 ?b))
+                 '(0 0 1 1 0 0)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string ?a #x2068 ?b ?c #x2069 ?b))
+                 '(0 0 2 2 0 0)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string ?a #x202B ?א ?ב #x2067 ?c ?d #x2069 #x202C ?b))
+                 '(0 0 1 1 1 4 4 1 1 0))))
+
 (provide 'fontsloth-layout-bidi-test)
+
 ;;; fontsloth-layout-bidi-test.el ends here

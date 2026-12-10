@@ -25,9 +25,9 @@
 ;;; Commentary:
 
 ;; Core UAX #9 level resolution for fontsloth-layout.  This currently
-;; implements paragraph direction, weak types, neutral resolution, and
-;; implicit levels.  Explicit embeddings/isolates and bracket pairs are
-;; not resolved yet.
+;; implements paragraph direction, explicit embeddings and isolates,
+;; weak types, neutral resolution, and implicit levels.  Bracket pairs
+;; are not resolved yet.
 
 ;;; Code:
 
@@ -53,6 +53,77 @@
                 when (memq type '(R AL)) return 1
                 when (eq type 'L) return 0
                 finally return 0))))
+
+(defun fontsloth-layout-bidi--next-even-level (level)
+  "Return the next greater even level after LEVEL."
+  (if (zerop (logand level 1)) (+ level 2) (1+ level)))
+
+(defun fontsloth-layout-bidi--next-odd-level (level)
+  "Return the next greater odd level after LEVEL."
+  (if (zerop (logand level 1)) (1+ level) (+ level 2)))
+
+(defun fontsloth-layout-bidi--fsi-direction (types start)
+  "Return `rtl' or `ltr' for the isolate at START in TYPES."
+  (cl-loop for i from (1+ start) below (length types)
+           for type = (aref types i)
+           when (memq type '(R AL)) return 'rtl
+           when (eq type 'L) return 'ltr
+           finally return nil))
+
+(defun fontsloth-layout-bidi--resolve-explicit (types base-level)
+  "Resolve explicit embeddings and isolates in TYPES.
+Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
+  (let* ((n (length types))
+         (levels (make-vector n base-level))
+         (types (copy-sequence types))
+         (stack (list (list base-level nil nil)))
+         (isolate-count 0))
+    (dotimes (i n)
+      (let ((type (aref types i)))
+        (pcase type
+          ((or 'LRE 'RLE 'LRO 'RLO)
+           (let* ((current (car (car stack)))
+                  (new (if (memq type '(LRE LRO))
+                           (fontsloth-layout-bidi--next-even-level current)
+                         (fontsloth-layout-bidi--next-odd-level current))))
+             (aset levels i current)
+             (when (<= new 125)
+               (push (list new (cond ((eq type 'LRO) 'L)
+                                     ((eq type 'RLO) 'R)
+                                     (t nil))
+                           nil)
+                     stack))))
+          ((or 'LRI 'RLI 'FSI)
+           (let* ((current (car (car stack)))
+                  (rtl? (if (eq type 'FSI)
+                            (eq (fontsloth-layout-bidi--fsi-direction types i)
+                                'rtl)
+                          (eq type 'RLI)))
+                  (new (if rtl?
+                           (fontsloth-layout-bidi--next-odd-level current)
+                         (fontsloth-layout-bidi--next-even-level current))))
+             (aset levels i current)
+             (when (<= new 125)
+               (push (list new nil t) stack)
+               (setq isolate-count (1+ isolate-count)))))
+          ('PDI
+           (when (> isolate-count 0)
+             (while (and stack (not (nth 2 (car stack))))
+               (pop stack))
+             (when stack (pop stack))
+             (setq isolate-count (1- isolate-count)))
+           (aset levels i (car (car stack))))
+          ('PDF
+           (aset levels i (car (car stack)))
+           (when (and (> (length stack) 1)
+                      (not (nth 2 (car stack))))
+             (pop stack)))
+          (_
+           (aset levels i (car (car stack)))
+           (let ((override (nth 1 (car stack))))
+             (when override
+               (aset types i override)))))))
+    (cons levels types)))
 
 (defun fontsloth-layout-bidi--resolve-weak (types sos)
   "Resolve weak bidi types in TYPES using SOS."
@@ -155,11 +226,19 @@ DIRECTION is `ltr', `rtl', or nil/`auto'."
                  (cl-loop for character across text
                           collect (fontsloth-layout-bidi--class character))))
          (base-level (fontsloth-layout-bidi--base-level types direction))
-         (levels (make-vector (length text) base-level))
+         (explicit (fontsloth-layout-bidi--resolve-explicit
+                    types base-level))
+         (levels (car explicit))
+         (types (cdr explicit))
          (sos (if (zerop (logand base-level 1)) 'L 'R)))
     (fontsloth-layout-bidi--resolve-weak types sos)
     (fontsloth-layout-bidi--resolve-neutrals types base-level)
     (fontsloth-layout-bidi--resolve-implicit types levels)
+    ;; PDF is a formatting character.  Give it the level of the preceding
+    ;; resolved character, matching the visual run it terminates.
+    (dotimes (i (length levels))
+      (when (and (eq (aref types i) 'PDF) (> i 0))
+        (aset levels i (aref levels (1- i)))))
     (dotimes (i (length levels))
       (when (memq (aref types i) '(B S))
         (aset levels i base-level)))
