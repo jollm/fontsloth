@@ -616,7 +616,7 @@ adjustments to the caller."
               (let ((previous (fontsloth-layout-bidi--class (aref chars j))))
                 (cond ((fontsloth-layout-bidi--removed-class-p previous)
                        (setq j (1- j)))
-                      ((eq previous 'WS)
+                      ((memq previous '(WS LRI RLI FSI PDI))
                        (aset levels j base-level)
                        (setq j (1- j)))
                       (t (setq j -1)))))))))))
