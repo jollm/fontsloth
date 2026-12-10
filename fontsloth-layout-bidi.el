@@ -44,15 +44,24 @@
     ((or 'R 'AL 'EN 'AN) 'R)
     (_ nil)))
 
-(defun fontsloth-layout-bidi--base-level (types direction)
-  "Return the paragraph base level for TYPES and DIRECTION."
+(defun fontsloth-layout-bidi--base-level (chars direction)
+  "Return the paragraph base level for CHARS and DIRECTION.
+Auto direction skips characters inside isolate initiator/PDI pairs."
   (pcase direction
     ('ltr 0)
     ('rtl 1)
-    (_ (cl-loop for type across types
-                when (memq type '(R AL)) return 1
-                when (eq type 'L) return 0
-                finally return 0))))
+    (_ (catch 'done
+         (let ((depth 0))
+           (dotimes (i (length chars))
+             (let ((type (fontsloth-layout-bidi--class (aref chars i))))
+               (cond ((memq type '(LRI RLI FSI))
+                      (setq depth (1+ depth)))
+                     ((eq type 'PDI)
+                      (when (> depth 0) (setq depth (1- depth))))
+                     ((= depth 0)
+                      (cond ((memq type '(R AL)) (throw 'done 1))
+                            ((eq type 'L) (throw 'done 0))))))))
+         0))))
 
 (defun fontsloth-layout-bidi--next-even-level (level)
   "Return the next greater even level after LEVEL."
@@ -413,7 +422,7 @@ Return (LEVELS . BASE-LEVEL)."
          (types (vconcat
                  (cl-loop for character across chars
                           collect (fontsloth-layout-bidi--class character))))
-         (base-level (fontsloth-layout-bidi--base-level types direction))
+         (base-level (fontsloth-layout-bidi--base-level chars direction))
          (explicit (fontsloth-layout-bidi--resolve-explicit
                     types base-level))
          (levels (car explicit))

@@ -148,7 +148,20 @@ abc")
                   (string ?a ?\s ?\t ?a) 'rtl)
                  '(2 1 1 2))))
 
+(ert-deftest fontsloth-layout-bidi-test-isolate-base-level ()
+  "Auto base direction ignores strong text inside isolates."
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x2066 #x5D0))
+                 '(0 3)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x2067 #x5D0))
+                 '(0 1)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x2068 #x5D0))
+                 '(0 1))))
+
 (provide 'fontsloth-layout-bidi-test)
+
 
 
 
