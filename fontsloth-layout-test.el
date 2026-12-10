@@ -538,6 +538,47 @@ EUSER-DATA expected user data"
                              output)
                      '(0 1 1))))))
 
+(ert-deftest fontsloth-layout-test-bidi-mirroring ()
+  "Render the mirrored glyph for an odd-level character."
+  (skip-unless (f-exists-p fontsloth-layout-test--font))
+  (let* ((font (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+         (left (string-to-char "("))
+         (right (string-to-char ")"))
+         (right-id (fontsloth-font-glyph-id font right))
+         (layout (fontsloth-layout-create)))
+    (skip-unless (and (fontsloth-font-has-glyph-p font left)
+                      (fontsloth-font-has-glyph-p font right)))
+    (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+    (fontsloth-layout-append
+     layout (list font)
+     (fontsloth-layout-text-style-create
+      :text (concat "א" (string left)) :px 35.0 :font-index 0
+      :placeholder-character ?A))
+    (let ((output (fontsloth-layout-finalize layout)))
+      (should (= 2 (length output)))
+      (let ((position (elt output 0)))
+        (should (= left (fontsloth-layout-glyph-position-parent position)))
+        (should (= right-id
+                   (fontsloth-layout-glyph-raster-config-glyph-id
+                    (fontsloth-layout-glyph-position-key position))))))))
+
+(ert-deftest fontsloth-layout-test-bidi-directional-alignment ()
+  "Align a start-aligned RTL line to the right."
+  (skip-unless (f-exists-p fontsloth-layout-test--font))
+  (let* ((font (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+         (layout (fontsloth-layout-create)))
+    (fontsloth-layout-reset
+     layout (fontsloth-layout-settings-create
+             :max-width 200.0 :horizontal-align 'start))
+    (fontsloth-layout-append
+     layout (list font)
+     (fontsloth-layout-text-style-create
+      :text "אב" :px 35.0 :font-index 0 :placeholder-character ?A))
+    (let ((output (fontsloth-layout-finalize layout)))
+      (should (= 2 (length output)))
+      (should (> (fontsloth-layout-glyph-position-x (elt output 0)) 0.0)))))
+
 (provide 'fontsloth-layout-test)
+
 
 ;;; fontsloth-layout-test.el ends here

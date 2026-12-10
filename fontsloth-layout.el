@@ -142,6 +142,8 @@
   (max-height 0.0 :type 'number)
   (vertical-align 0.0  :type 'number)
   (horizontal-align 0.0 :type 'number)
+  (bidi-base-level 0 :type 'fixed)
+  (horizontal-align-directional? nil :type 'boolean)
   (output nil :type 'vector)
   (glyphs nil :type 'vector)
   (line-metrics nil :type 'list)
@@ -185,10 +187,14 @@
         (fontsloth-layout-horizontal-align layout)
         (if (fontsloth-layout-settings-max-width settings)
             (cl-case (fontsloth-layout-settings-horizontal-align settings)
-              (left 0.0)
+              ((left start) 0.0)
               (center 0.5)
-              (right 1.0))
-          0.0))
+              ((right end) 1.0))
+          0.0)
+        (fontsloth-layout-horizontal-align-directional? layout)
+        (memq (fontsloth-layout-settings-horizontal-align settings)
+              '(start end))
+        (fontsloth-layout-bidi-base-level layout) 0)
   (fontsloth-layout-clear layout))
 
 (defun fontsloth-layout-clear (layout)
@@ -206,7 +212,8 @@
         (fontsloth-layout-current-new-line layout) 0.0
         (fontsloth-layout-current-px layout) 0.0
         (fontsloth-layout-start-pos layout) 0.0
-        (fontsloth-layout-height layout) 0.0)
+        (fontsloth-layout-height layout) 0.0
+        (fontsloth-layout-bidi-base-level layout) 0)
   (fontsloth-layout-linebreak-er-reset
    (fontsloth-layout-linebreaker layout)))
 
@@ -340,6 +347,7 @@ FONT-INDICES is an ordered list of indices into FONTS."
                ((cl-struct fontsloth-line-metrics ascent new-line-size) metrics)
                (current-ascent (ceiling ascent))
                (current-new-line (ceiling new-line-size)))
+    (setf (fontsloth-layout-bidi-base-level layout) base-level)
     (dolist (index font-indices)
       (fontsloth-layout--font-at fonts index))
     (when-let* ((line (car (fontsloth-layout-line-metrics layout))))
@@ -353,20 +361,30 @@ FONT-INDICES is an ordered list of indices into FONTS."
     (cl-loop for character across text
              for logical-index from 0
              for line-start? = t then nil
+             for level = (aref levels logical-index)
+             for mirrored-character = (and (cl-oddp level)
+                                           (get-char-code-property
+                                            character 'mirroring))
+             for render-character = (or mirrored-character character)
              for raw-glyph-id = (fontsloth-font-glyph-id primary-font character)
              for resolved = (fontsloth-layout--resolve-character
-                             fonts font-indices character)
+                             fonts font-indices render-character)
+             for original-resolved = (and (not resolved) mirrored-character
+                                          (fontsloth-layout--resolve-character
+                                           fonts font-indices character))
              for placeholder-resolved =
-             (and (not resolved) placeholder-character
+             (and (not (or resolved original-resolved)) placeholder-character
                   (fontsloth-layout--resolve-character
                    fonts font-indices placeholder-character))
-             for selected = (or resolved placeholder-resolved)
+             for selected = (or resolved original-resolved placeholder-resolved)
              for selected-font-index = (and selected (nth 0 selected))
              for glyph-id = (and selected (nth 1 selected))
              for selected-font = (and selected (nth 2 selected))
-             for real-glyph? = (and resolved t)
-             for display-character = (if real-glyph? character
-                                       (or placeholder-character character))
+             for real-glyph? = (and (or resolved original-resolved) t)
+             for display-character = (cond (resolved render-character)
+                                            (original-resolved character)
+                                            (t (or placeholder-character
+                                                   character)))
              with prev-char = nil
              with prev-font-index = nil
              with prev-real? = nil
@@ -458,7 +476,7 @@ FONT-INDICES is an ordered list of indices into FONTS."
                      :char-data char-data
                      :font-index selected-font-index
                      :logical-index logical-index
-                     :bidi-level (aref levels logical-index)
+                     :bidi-level level
                      :advance advance
                      :x-offset (+ xmin kern)
                      :user-data user-data)
@@ -487,7 +505,9 @@ FONT-INDICES is an ordered list of indices into FONTS."
       (fontsloth-layout-output layout)
     (pcase-let* (((cl-struct fontsloth-layout
                              flip x y max-height height line-metrics
-                             glyphs horizontal-align vertical-align) layout)
+                             glyphs horizontal-align vertical-align
+                             bidi-base-level horizontal-align-directional?)
+                         layout)
                  (dir (if flip -1.0 1.0))
                  (y (- y (* dir (floor (- max-height height)) vertical-align)))
                  (idx 0))
@@ -495,7 +515,12 @@ FONT-INDICES is an ordered list of indices into FONTS."
                                 x-start padding ascent end-index
                                 new-line-size) line-metrics)
         (setf y (- y (* dir ascent)))
-        (let ((x (+ (- x x-start) (floor (* padding horizontal-align)))))
+        (let* ((align (if horizontal-align-directional?
+                          (if (= bidi-base-level 1)
+                              (- 1.0 horizontal-align)
+                            horizontal-align)
+                        horizontal-align))
+               (x (+ (- x x-start) (floor (* padding align)))))
           (cl-loop for glyph-idx from idx below end-index do
                    (let ((glyph (elt glyphs glyph-idx)))
                      (setf (fontsloth-layout-glyph-position-x glyph)
