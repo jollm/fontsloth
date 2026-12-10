@@ -235,7 +235,8 @@ U+232A/U+3009 and U+2329/U+3008 are canonically equivalent bracket pairs."
   "Resolve bracket pairs in CHARS and TYPES using LEVELS and SOS.
 Pairs are processed from the outermost opening bracket inward."
   (let ((stack nil)
-        (pairs nil))
+        (pairs nil)
+        (overflow nil))
     (dotimes (i (length chars))
       (when (eq (aref types i) 'ON)
         (let ((character (aref chars i))
@@ -243,9 +244,14 @@ Pairs are processed from the outermost opening bracket inward."
                              (aref chars i))))
           (pcase bracket-type
             ('o
-             (let ((paired (get-char-code-property character 'paired-bracket)))
-               (when (and paired (< (length stack) 63))
-                 (push (cons i paired) stack))))
+             (unless overflow
+               (let ((paired (get-char-code-property character 'paired-bracket)))
+                 (if (>= (length stack) 63)
+                     (progn
+                       (setq overflow t)
+                       (setq stack nil))
+                   (when paired
+                     (push (cons i paired) stack))))))
             ('c
              (let ((entry (cl-find-if
                            (lambda (candidate)
