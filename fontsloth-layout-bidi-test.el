@@ -89,6 +89,21 @@
                   (string ?a #x202B ?א ?ב #x2067 ?c ?d #x2069 #x202C ?b))
                  '(0 0 1 1 1 4 4 1 1 0))))
 
+(ert-deftest fontsloth-layout-bidi-test-brackets ()
+  "Check bracket-pair (N0) resolution against FriBidi goldens."
+  (dolist (case '(("(אב)" 1 1 1 1)
+                  ("a (אב) b" 0 0 0 1 1 0 0 0)
+                  ("אב(a)" 1 1 1 2 1)
+                  ("(a)אב" 0 0 0 1 1)
+                  ("a(אב)b" 0 0 1 1 0 0)
+                  ("[אב]" 1 1 1 1)
+                  ("a[אב]b" 0 0 1 1 0 0)
+                  ("אב[a]" 1 1 1 2 1)))
+    (pcase-let ((`(,text . ,expected) case))
+      (should (equal (fontsloth-layout-bidi-test--levels text)
+                     expected)))))
+
 (provide 'fontsloth-layout-bidi-test)
+
 
 ;;; fontsloth-layout-bidi-test.el ends here

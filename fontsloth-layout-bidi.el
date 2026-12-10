@@ -26,8 +26,8 @@
 
 ;; Core UAX #9 level resolution for fontsloth-layout.  This currently
 ;; implements paragraph direction, explicit embeddings and isolates,
-;; weak types, neutral resolution, and implicit levels.  Bracket pairs
-;; are not resolved yet.
+;; weak types, bracket-pair resolution, neutral resolution, and implicit
+;; levels.
 
 ;;; Code:
 
@@ -182,6 +182,61 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
               ((and (eq type 'EN) (eq last-strong 'L))
                (aset types i 'L)))))))
 
+(defun fontsloth-layout-bidi--bracket-type (character)
+  "Return CHARACTER's bracket type, `o' or `c', if any."
+  (let ((type (get-char-code-property character 'bracket-type)))
+    (when (memq type '(o c)) type)))
+
+(defun fontsloth-layout-bidi--resolve-brackets
+    (chars types levels base-level)
+  "Resolve bracket pairs in CHARS and TYPES using LEVELS and BASE-LEVEL."
+  (let ((stack nil))
+    (dotimes (i (length chars))
+      (when (eq (aref types i) 'ON)
+        (let ((character (aref chars i))
+              (bracket-type (fontsloth-layout-bidi--bracket-type
+                             (aref chars i))))
+          (pcase bracket-type
+            ('o
+             (let ((paired (get-char-code-property character 'paired-bracket)))
+               (when paired
+                 (push (cons i paired) stack))))
+            ('c
+             (when (and stack
+                        (= (cdr (car stack)) character))
+               (let* ((open (pop stack))
+                      (open-index (car open))
+                      (close-index i)
+                      (level (aref levels open-index))
+                      (embedding (if (zerop (logand level 1)) 'L 'R))
+                      (inside-l nil)
+                      (inside-r nil)
+                      (before nil)
+                      (resolved nil))
+                 (when (= level (aref levels close-index))
+                   (cl-loop for k from (1+ open-index) below close-index
+                            for type = (aref types k) do
+                            (cond ((eq type 'L) (setq inside-l t))
+                                  ((memq type '(R EN AN))
+                                   (setq inside-r t))))
+                   (setq before
+                         (cl-loop for k from (1- open-index) downto 0
+                                  for type = (fontsloth-layout-bidi--strong-type
+                                              (aref types k))
+                                  when type return type
+                                  finally return
+                                  (if (zerop (logand base-level 1)) 'L 'R)))
+                   (setq resolved
+                         (cond ((eq embedding 'L)
+                                (cond (inside-l 'L)
+                                      (inside-r (if (eq before 'R) 'R 'L))))
+                               ((eq embedding 'R)
+                                (cond (inside-r 'R)
+                                      (inside-l (if (eq before 'L) 'L 'R))))))
+                   (when resolved
+                     (aset types open-index resolved)
+                     (aset types close-index resolved))))))))))))
+
 (defun fontsloth-layout-bidi--resolve-neutrals (types base-level)
   "Resolve neutral bidi types in TYPES using BASE-LEVEL."
   (let ((n (length types))
@@ -222,8 +277,9 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
 (defun fontsloth-layout-bidi-resolve (text &optional direction)
   "Return (LEVELS . BASE-LEVEL) for TEXT and DIRECTION.
 DIRECTION is `ltr', `rtl', or nil/`auto'."
-  (let* ((types (vconcat
-                 (cl-loop for character across text
+  (let* ((chars (vconcat text))
+         (types (vconcat
+                 (cl-loop for character across chars
                           collect (fontsloth-layout-bidi--class character))))
          (base-level (fontsloth-layout-bidi--base-level types direction))
          (explicit (fontsloth-layout-bidi--resolve-explicit
@@ -232,6 +288,8 @@ DIRECTION is `ltr', `rtl', or nil/`auto'."
          (types (cdr explicit))
          (sos (if (zerop (logand base-level 1)) 'L 'R)))
     (fontsloth-layout-bidi--resolve-weak types sos)
+    (fontsloth-layout-bidi--resolve-brackets
+     chars types levels base-level)
     (fontsloth-layout-bidi--resolve-neutrals types base-level)
     (fontsloth-layout-bidi--resolve-implicit types levels)
     ;; PDF is a formatting character.  Give it the level of the preceding
