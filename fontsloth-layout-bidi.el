@@ -353,8 +353,9 @@ Pairs are processed from the outermost opening bracket inward."
                  ;; Discard any unmatched opens above the matching entry.
                  (setq stack (cdr (memq entry stack)))
                  (push (cons (car entry) i) pairs))))))))
-    (dolist (pair (sort pairs (lambda (a b) (< (car a) (car b)))))
-      (let* ((open-index (car pair))
+    (unless overflow
+      (dolist (pair (sort pairs (lambda (a b) (< (car a) (car b)))))
+        (let* ((open-index (car pair))
              (close-index (cdr pair))
              (level (aref levels open-index))
              (embedding (if (zerop (logand level 1)) 'L 'R))
@@ -380,9 +381,9 @@ Pairs are processed from the outermost opening bracket inward."
                       ((eq embedding 'R)
                        (cond (inside-r 'R)
                              (inside-l (if (eq before 'L) 'L 'R))))))
-          (when resolved
-            (aset types open-index resolved)
-            (aset types close-index resolved)))))))
+            (when resolved
+              (aset types open-index resolved)
+              (aset types close-index resolved))))))))
 
 (defun fontsloth-layout-bidi--resolve-nsm-after-brackets (chars types sos)
   "Reapply W1 inheritance to NSM characters in CHARS and TYPES using SOS."

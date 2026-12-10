@@ -264,6 +264,18 @@ abc")
     (should (= 124 (aref levels 63)))
     (should (= 124 (aref levels 64)))))
 
+(ert-deftest fontsloth-layout-bidi-test-bracket-overflow-empty ()
+  "BD16 reports no bracket pairs after a stack overflow."
+  (let* ((chars (vconcat (string ?\( ?a ?\))
+                         (make-vector 64 ?\( )))
+         (types (make-vector (length chars) 'ON))
+         (levels (make-vector (length chars) 0)))
+    (aset types 1 'L)
+    (fontsloth-layout-bidi--resolve-brackets chars types levels 'L)
+    ;; The complete pair before the overflow must not be applied.
+    (should (eq (aref types 0) 'ON))
+    (should (eq (aref types 2) 'ON))))
+
 (provide 'fontsloth-layout-bidi-test)
 
 ;;; fontsloth-layout-bidi-test.el ends here
