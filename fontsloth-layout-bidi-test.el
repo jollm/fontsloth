@@ -227,8 +227,19 @@ abc")
     (fontsloth-layout-bidi--resolve-weak types 'L original)
     (should (eq (aref types 1) 'ON))))
 
+(ert-deftest fontsloth-layout-bidi-test-fsi-scope ()
+  "X5c scans only the matching PDI and skips nested isolates."
+  (should (null (fontsloth-layout-bidi--fsi-direction
+                 (vector 'FSI 'PDI 'R) 0)))
+  (should (eq (fontsloth-layout-bidi--fsi-direction
+               (vector 'FSI 'LRI 'R 'PDI 'L 'PDI) 0)
+              'ltr))
+  (should (eq (fontsloth-layout-bidi--fsi-direction
+               (vector 'FSI 'R 'PDI 'L) 0)
+              'rtl))
+  (should (null (fontsloth-layout-bidi--fsi-direction
+                 (vector 'FSI 'LRI 'R 'PDI 'PDI) 0))))
+
 (provide 'fontsloth-layout-bidi-test)
-
-
 
 ;;; fontsloth-layout-bidi-test.el ends here

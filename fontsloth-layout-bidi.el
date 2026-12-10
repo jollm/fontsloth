@@ -96,12 +96,24 @@ Auto direction skips characters inside isolate initiator/PDI pairs."
     nil))
 
 (defun fontsloth-layout-bidi--fsi-direction (types start)
-  "Return `rtl' or `ltr' for the isolate at START in TYPES."
-  (cl-loop for i from (1+ start) below (length types)
-           for type = (aref types i)
-           when (memq type '(R AL)) return 'rtl
-           when (eq type 'L) return 'ltr
-           finally return nil))
+  "Return `rtl' or `ltr' for the FSI at START in TYPES.
+Scan only to the matching PDI, if any, and skip nested isolates."
+  (cl-block done
+    (let ((depth 0))
+      (cl-loop for i from (1+ start) below (length types)
+               for type = (aref types i) do
+               (cond ((memq type '(LRI RLI FSI))
+                      (setq depth (1+ depth)))
+                     ((eq type 'PDI)
+                      (if (> depth 0)
+                          (setq depth (1- depth))
+                        (cl-return-from done nil)))
+                     ((= depth 0)
+                      (cond ((memq type '(R AL))
+                             (cl-return-from done 'rtl))
+                            ((eq type 'L)
+                             (cl-return-from done 'ltr)))))))
+    nil))
 
 (defun fontsloth-layout-bidi--resolve-explicit (types base-level)
   "Resolve explicit embeddings and isolates in TYPES.
@@ -131,7 +143,7 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
            (let* ((current (car (car stack)))
                   (override (nth 1 (car stack)))
                   (rtl? (if (eq type 'FSI)
-                            (eq (fontsloth-layout-bidi--fsi-direction types i)
+                            (eq (fontsloth-layout-bidi--fsi-direction original-types i)
                                 'rtl)
                           (eq type 'RLI)))
                   (new (if rtl?
