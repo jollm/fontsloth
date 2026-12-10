@@ -272,6 +272,35 @@ FONT-INDICES is an ordered list of indices into FONTS."
                        (setq i (1+ i))))))
         (mapcar (lambda (index) (nth index glyphs)) order)))))
 
+(defun fontsloth-layout--apply-line-l1 (glyphs base-level)
+  "Apply UAX #9 L1 to GLYPHS on one line using BASE-LEVEL."
+  (cl-flet ((glyph-class (position)
+              (fontsloth-layout-bidi--class
+               (fontsloth-layout-glyph-position-parent position))))
+    (let ((n (length glyphs)))
+      (dotimes (i n)
+        (let ((class (glyph-class (nth i glyphs))))
+          (when (memq class '(B S))
+            (setf (fontsloth-layout-glyph-position-bidi-level
+                   (nth i glyphs))
+                  base-level)
+            (let ((j (1- i)))
+              (while (and (>= j 0)
+                          (memq (glyph-class (nth j glyphs))
+                                '(WS LRI RLI FSI PDI)))
+                (setf (fontsloth-layout-glyph-position-bidi-level
+                       (nth j glyphs))
+                      base-level)
+                (setq j (1- j)))))))
+      (let ((j (1- n)))
+        (while (and (>= j 0)
+                    (memq (glyph-class (nth j glyphs))
+                          '(WS B S LRI RLI FSI PDI)))
+          (setf (fontsloth-layout-glyph-position-bidi-level
+                 (nth j glyphs))
+                base-level)
+          (setq j (1- j)))))))
+
 (defun fontsloth-layout--apply-bidi (layout)
   "Reorder LAYOUT's glyphs per line and assign visual x positions."
   (let ((glyphs (fontsloth-layout-glyphs layout))
@@ -282,6 +311,9 @@ FONT-INDICES is an ordered list of indices into FONTS."
                    for line-glyphs =
                    (cl-loop for index from start below end
                             collect (nth index glyphs))
+                   do (fontsloth-layout--apply-line-l1
+                       line-glyphs
+                       (fontsloth-layout-bidi-base-level layout))
                    for visual = (fontsloth-layout--bidi-reorder line-glyphs)
                    append
                    (progn
@@ -315,7 +347,7 @@ FONT-INDICES is an ordered list of indices into FONTS."
                            user-data horizontal-kern?)
                 style)
                (primary-font (fontsloth-layout--font-at fonts font-index))
-               (bidi (fontsloth-layout-bidi-resolve text bidi-direction))
+               (bidi (fontsloth-layout-bidi-resolve text bidi-direction t))
                (levels (car bidi))
                (base-level (cdr bidi))
                (font-indices (cl-remove-duplicates

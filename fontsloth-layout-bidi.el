@@ -533,9 +533,11 @@ Each sequence is a vector of character indices."
         (push (vconcat sequence) sequences))))
     (nreverse sequences)))
 
-(defun fontsloth-layout-bidi--resolve-single (text &optional direction)
+(defun fontsloth-layout-bidi--resolve-single
+    (text &optional direction no-l1)
   "Resolve TEXT as a single B-free paragraph using DIRECTION.
-Return (LEVELS . BASE-LEVEL)."
+Return (LEVELS . BASE-LEVEL).  When NO-L1 is non-nil, leave L1 line
+adjustments to the caller."
   (let* ((chars (vconcat text))
          (original-types (vconcat
                           (cl-loop for character across chars
@@ -583,9 +585,10 @@ Return (LEVELS . BASE-LEVEL)."
     (dotimes (i (length levels))
       (when (and (eq (aref types i) 'PDF) (> i 0))
         (aset levels i (aref levels (1- i)))))
-    (fontsloth-layout-bidi--resolve-l1 chars levels base-level)
-    (fontsloth-layout-bidi--resolve-trailing-whitespace
-     chars levels base-level)
+    (unless no-l1
+      (fontsloth-layout-bidi--resolve-l1 chars levels base-level)
+      (fontsloth-layout-bidi--resolve-trailing-whitespace
+       chars levels base-level))
     (cons levels base-level)))
 
 (defun fontsloth-layout-bidi--resolve-l1 (chars levels base-level)
@@ -621,10 +624,11 @@ Return (LEVELS . BASE-LEVEL)."
                (setq index (1- index)))
               (t (setq index -1)))))))
 
-(defun fontsloth-layout-bidi-resolve (text &optional direction)
+(defun fontsloth-layout-bidi-resolve (text &optional direction no-l1)
   "Return (LEVELS . BASE-LEVEL) for TEXT and DIRECTION.
 Each paragraph separated by a bidi paragraph separator is resolved
-independently.  DIRECTION is `ltr', `rtl', or nil/`auto'."
+independently.  DIRECTION is `ltr', `rtl', or nil/`auto'.  When NO-L1 is
+non-nil, leave L1 line adjustments to the caller."
   (let ((chars (vconcat text))
         (start 0)
         (levels nil)
@@ -633,14 +637,15 @@ independently.  DIRECTION is `ltr', `rtl', or nil/`auto'."
       (when (eq (fontsloth-layout-bidi--class (aref chars i)) 'B)
         (let* ((part (substring text start i))
                (result (fontsloth-layout-bidi--resolve-single
-                        part direction))
+                        part direction no-l1))
                (base (cdr result)))
           (unless first-base (setq first-base base))
           (setq levels (append levels (append (car result) nil)))
           (setq levels (append levels (list base)))
           (setq start (1+ i)))))
     (let* ((part (substring text start))
-           (result (fontsloth-layout-bidi--resolve-single part direction))
+           (result (fontsloth-layout-bidi--resolve-single
+                    part direction no-l1))
            (base (cdr result)))
       (unless first-base (setq first-base base))
       (setq levels (append levels (append (car result) nil))))
