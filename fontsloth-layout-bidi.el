@@ -183,7 +183,9 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                                            '(BN LRE RLE LRO RLO PDF
                                                 LRI RLI FSI PDI S B WS)))
                            return t)))
-            (unless meaningful
+            (when (and (not meaningful)
+                       (not (fontsloth-layout-bidi--followed-by-text-p
+                             original-types (1+ close))))
               (aset levels i base-level)
               (aset levels close base-level))))))
     (cons levels types)))
@@ -505,7 +507,7 @@ Return (LEVELS . BASE-LEVEL)."
   "Reset separators and preceding whitespace in CHARS and LEVELS to BASE-LEVEL."
   (dotimes (i (length levels))
     (let ((class (fontsloth-layout-bidi--class (aref chars i))))
-      (when (memq class '(B S LRI RLI FSI PDI))
+      (when (memq class '(B S LRI RLI FSI))
         (when (memq class '(B S))
           (aset levels i base-level))
         (let ((j (1- i)))
@@ -526,7 +528,7 @@ Return (LEVELS . BASE-LEVEL)."
       (let ((class (fontsloth-layout-bidi--class (aref chars index))))
         (cond ((fontsloth-layout-bidi--removed-class-p class)
                (setq index (1- index)))
-              ((memq class '(WS B S))
+              ((memq class '(WS B S LRI RLI FSI PDI))
                (aset levels index base-level)
                (setq index (1- index)))
               (t (setq index -1)))))))
