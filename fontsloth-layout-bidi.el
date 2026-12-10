@@ -139,7 +139,7 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                          (fontsloth-layout-bidi--next-even-level current))))
              (aset levels i current)
              (when override
-               (aset types i 'BN))
+               (aset types i override))
              (when (<= new 125)
                (push (list new nil t) stack)
                (setq isolate-count (1+ isolate-count)))))

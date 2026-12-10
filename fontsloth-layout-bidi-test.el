@@ -190,7 +190,28 @@ abc")
     ;; NSM after AL first inherits AL, then W3 changes AL to R.
     (should (eq (aref types 5) 'R))))
 
+(ert-deftest fontsloth-layout-bidi-test-isolate-override-type ()
+  "X5a/X5b apply the active override to isolate initiator types."
+  (let* ((rtl-lri (cdr (fontsloth-layout-bidi--resolve-explicit
+                        (vector 'RLO 'LRI) 0)))
+         (rtl-rli (cdr (fontsloth-layout-bidi--resolve-explicit
+                        (vector 'RLO 'RLI) 0)))
+         (ltr-lri (cdr (fontsloth-layout-bidi--resolve-explicit
+                        (vector 'LRO 'LRI) 0)))
+         (ltr-rli (cdr (fontsloth-layout-bidi--resolve-explicit
+                        (vector 'LRO 'RLI) 0)))
+         ;; An isolate starts a neutral-override scope, so a nested isolate
+         ;; does not inherit the surrounding override.
+         (nested (cdr (fontsloth-layout-bidi--resolve-explicit
+                       (vector 'RLO 'LRI 'RLI) 0))))
+    (should (eq (aref rtl-lri 1) 'R))
+    (should (eq (aref rtl-rli 1) 'R))
+    (should (eq (aref ltr-lri 1) 'L))
+    (should (eq (aref ltr-rli 1) 'L))
+    (should (eq (aref nested 2) 'RLI))))
+
 (provide 'fontsloth-layout-bidi-test)
+
 
 
 ;;; fontsloth-layout-bidi-test.el ends here
