@@ -341,6 +341,46 @@ abc")
                   (string ?a #x202B ?b #x202C ?c))
                  '(0 0 2 2 0))))
 
+(defconst fontsloth-layout-bidi-test--isolate-matrix
+  '((R ES RLE (ltr (1 1 nil 0)) (auto (1 1 nil 0)) (rtl (1 1 nil 1)))
+    (R ES LRE (ltr (1 0 nil 0)) (auto (1 0 nil 0)) (rtl (1 1 nil 1)))
+    (R ON RLE (ltr (1 1 nil 0)) (auto (1 1 nil 0)) (rtl (1 1 nil 1)))
+    (R ON LRE (ltr (1 0 nil 0)) (auto (1 0 nil 0)) (rtl (1 1 nil 1)))
+    (L ES RLE (ltr (0 0 nil 0)) (auto (0 0 nil 0)) (rtl (2 1 nil 1)))
+    (L ES LRE (ltr (0 0 nil 0)) (auto (0 0 nil 0)) (rtl (2 2 nil 1)))
+    (L ON RLE (ltr (0 0 nil 0)) (auto (0 0 nil 0)) (rtl (2 1 nil 1)))
+    (L ON LRE (ltr (0 0 nil 0)) (auto (0 0 nil 0)) (rtl (2 2 nil 1)))
+    (AN ES RLE (ltr (2 1 nil 0)) (auto (2 1 nil 0)) (rtl (2 1 nil 1)))
+    (AN ES LRE (ltr (2 0 nil 0)) (auto (2 0 nil 0)) (rtl (2 1 nil 1)))
+    (AN ON RLE (ltr (2 1 nil 0)) (auto (2 1 nil 0)) (rtl (2 1 nil 1)))
+    (AN ON LRE (ltr (2 0 nil 0)) (auto (2 0 nil 0)) (rtl (2 1 nil 1))))
+  "Expected levels for the remaining isolate-after-embedding matrix.")
+
+(ert-deftest fontsloth-layout-bidi-test-isolate-matrix-known-failure ()
+  "TR9-derived matrix for the remaining isolate/PDI reset family.
+This test is expected to fail until the unmatched-isolate reset heuristic
+is replaced.  Remove :expected-result once the matrix passes."
+  :expected-result :failed
+  (let ((chars '((R . #x5D0) (L . ?a) (AN . #x661)
+                 (ES . ?+) (ON . ?!) (RLE . #x202B) (LRE . #x202A)))
+        (run 0))
+    (dolist (entry fontsloth-layout-bidi-test--isolate-matrix)
+      (let* ((prefix (nth 0 entry))
+             (separator (nth 1 entry))
+             (embedding (nth 2 entry))
+             (text (concat (string (alist-get prefix chars))
+                           (string (alist-get separator chars))
+                           (string (alist-get embedding chars))
+                           (string #x2066))))
+        (dolist (case (nthcdr 3 entry))
+          (let* ((direction (car case))
+                 (expected (cadr case))
+                 (actual (fontsloth-layout-bidi-test--levels
+                          text (unless (eq direction 'auto) direction))))
+            (setq run (1+ run))
+            (should (cl-loop for e in expected for a in actual
+                             always (or (null e) (= e a))))))))))
+
 (provide 'fontsloth-layout-bidi-test)
 
 ;;; fontsloth-layout-bidi-test.el ends here
