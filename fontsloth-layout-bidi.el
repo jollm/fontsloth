@@ -159,7 +159,13 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
       (dotimes (i n)
         (when (and (memq (aref original-types i) '(LRI RLI FSI))
                    (null (aref matching i)))
-          (aset levels i base-level))))
+          (let ((followed?
+                 (cl-loop for j from (1+ i) below n
+                          for type = (aref original-types j)
+                          when (not (memq type '(BN LRE RLE LRO RLO PDF)))
+                          return t)))
+            (unless followed?
+              (aset levels i base-level))))))
     (cons levels types)))
 
 (defun fontsloth-layout-bidi--resolve-weak (types sos)

@@ -175,10 +175,12 @@ abc")
                   (string #x202E #x31 #x2069 #x31))
                  '(0 1 1 1))))
 
+(ert-deftest fontsloth-layout-bidi-test-unmatched-isolate-before-text ()
+  "Keep an unmatched isolate initiator at its embedding level before text."
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string ?1 #x202B #x2066 ?1))
+                 '(0 0 1 2))))
+
 (provide 'fontsloth-layout-bidi-test)
-
-
-
-
 
 ;;; fontsloth-layout-bidi-test.el ends here
