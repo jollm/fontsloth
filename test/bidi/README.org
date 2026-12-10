@@ -28,3 +28,17 @@ The harness checks resolved paragraph levels, resolved character levels,
 and visual reorder order.  Dataset fields containing =x= are skipped, as
 required by the Unicode test format.  The checked-in fragments are
 hand-selected passing cases, not a full conformance run.
+
+** Full conformance run
+
+Download the full Unicode files and run them with =maak bidi-conformance=:
+
+#+begin_src shell
+FONTSLOTH_BIDI_CHARACTER_TEST_FILE=/path/BidiCharacterTest.txt \
+FONTSLOTH_BIDI_TEST_FILE=/path/BidiTest.txt \
+maak bidi-conformance
+#+end_src
+
+Set =FONTSLOTH_BIDI_CONFORMANCE_STRICT=1= to exit non-zero on failures.
+=FONTSLOTH_BIDI_CONFORMANCE_MAX_FAILURES=N= controls the number of
+failure details printed.

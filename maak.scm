@@ -16,7 +16,7 @@
   #:use-module (srfi srfi-13)
   #:use-module (maak maak)
   #:export (default all compile test test-file coverage benchmark lint
-            checkdoc package-lint clean))
+            checkdoc package-lint clean bidi-conformance))
 
 (define emacs (or (getenv "EMACS") "emacs"))
 
@@ -134,6 +134,12 @@ outlining measurements and are not representative of installed use."
   "Run checkdoc and package-lint."
   (checkdoc)
   (package-lint))
+
+(define (bidi-conformance)
+  "Run the optional full Unicode bidi conformance files.
+Set FONTSLOTH_BIDI_TEST_FILE and/or FONTSLOTH_BIDI_CHARACTER_TEST_FILE."
+  ($ (list (format #f "~a --batch -L . -l scripts/bidi-conformance.el"
+                   emacs))))
 
 (define (clean)
   "Remove byte-compiled files."
