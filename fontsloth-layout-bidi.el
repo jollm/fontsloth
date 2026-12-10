@@ -83,6 +83,18 @@ Auto direction skips characters inside isolate initiator/PDI pairs."
                     (cl-return-from done t))))
     nil))
 
+(defun fontsloth-layout-bidi--chars-followed-by-text-p (chars start)
+  "Return non-nil when CHARS has meaningful text after START."
+  (cl-block done
+    (cl-loop for j from start below (length chars)
+             for class = (fontsloth-layout-bidi--class (aref chars j)) do
+             (cond ((memq class '(S B))
+                    (cl-return-from done nil))
+                   ((not (memq class '(BN LRE RLE LRO RLO PDF
+                                        LRI RLI FSI PDI WS)))
+                    (cl-return-from done t))))
+    nil))
+
 (defun fontsloth-layout-bidi--fsi-direction (types start)
   "Return `rtl' or `ltr' for the isolate at START in TYPES."
   (cl-loop for i from (1+ start) below (length types)
@@ -510,15 +522,18 @@ Return (LEVELS . BASE-LEVEL)."
       (when (memq class '(B S LRI RLI FSI))
         (when (memq class '(B S))
           (aset levels i base-level))
-        (let ((j (1- i)))
-          (while (>= j 0)
-            (let ((previous (fontsloth-layout-bidi--class (aref chars j))))
-              (cond ((fontsloth-layout-bidi--removed-class-p previous)
-                     (setq j (1- j)))
-                    ((eq previous 'WS)
-                     (aset levels j base-level)
-                     (setq j (1- j)))
-                    (t (setq j -1))))))))))
+        (when (or (memq class '(B S))
+                  (not (fontsloth-layout-bidi--chars-followed-by-text-p
+                        chars (1+ i))))
+          (let ((j (1- i)))
+            (while (>= j 0)
+              (let ((previous (fontsloth-layout-bidi--class (aref chars j))))
+                (cond ((fontsloth-layout-bidi--removed-class-p previous)
+                       (setq j (1- j)))
+                      ((eq previous 'WS)
+                       (aset levels j base-level)
+                       (setq j (1- j)))
+                      (t (setq j -1)))))))))))
 
 (defun fontsloth-layout-bidi--resolve-trailing-whitespace
     (chars levels base-level)
