@@ -1,0 +1,169 @@
+;;; fontsloth-layout-bidi.el --- Core Unicode bidi level resolution -*- lexical-binding: t -*-
+
+;; Copyright (C) 2025 Jo Gay <jo.gay@mailfence.com>
+
+;; Author: Jo Gay <jo.gay@mailfence.com>
+;; Version: 0.22.0
+;; Homepage: https://github.com/jollm/fontsloth
+;; Keywords: data, font, ttf, otf, parsing
+
+;; This program is free software: you can redistribute it and/or modify it
+;; under the terms of the GNU General Public License as published by the Free
+;; Software Foundation, either version 3 of the License, or (at your option)
+;; any later version.
+
+;; This program is distributed in the hope that it will be useful, but WITHOUT
+;; ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+;; FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+;; more details.
+
+;; You should have received a copy of the GNU General Public License along with
+;; this program. If not, see <https://www.gnu.org/licenses/>.
+
+;; This file is NOT part of GNU Emacs.
+
+;;; Commentary:
+
+;; Core UAX #9 level resolution for fontsloth-layout.  This currently
+;; implements paragraph direction, weak types, neutral resolution, and
+;; implicit levels.  Explicit embeddings/isolates and bracket pairs are
+;; not resolved yet.
+
+;;; Code:
+
+(require 'cl-lib)
+
+(defun fontsloth-layout-bidi--class (character)
+  "Return CHARACTER's bidi class, defaulting to L."
+  (or (get-char-code-property character 'bidi-class) 'L))
+
+(defun fontsloth-layout-bidi--strong-type (type)
+  "Return the strong direction represented by TYPE, or nil."
+  (pcase type
+    ('L 'L)
+    ((or 'R 'AL 'EN 'AN) 'R)
+    (_ nil)))
+
+(defun fontsloth-layout-bidi--base-level (types direction)
+  "Return the paragraph base level for TYPES and DIRECTION."
+  (pcase direction
+    ('ltr 0)
+    ('rtl 1)
+    (_ (cl-loop for type across types
+                when (memq type '(R AL)) return 1
+                when (eq type 'L) return 0
+                finally return 0))))
+
+(defun fontsloth-layout-bidi--resolve-weak (types sos)
+  "Resolve weak bidi types in TYPES using SOS."
+  (let ((n (length types))
+        (last-strong sos))
+    ;; W1: non-spacing marks take the previous character's type.
+    (dotimes (i n)
+      (when (eq (aref types i) 'NSM)
+        (aset types i (if (zerop i) sos (aref types (1- i))))))
+    ;; W2: EN after an Arabic letter becomes AN.
+    (dotimes (i n)
+      (let ((type (aref types i)))
+        (cond ((memq type '(L R AL))
+               (setq last-strong type))
+              ((and (eq type 'EN) (eq last-strong 'AL))
+               (aset types i 'AN)))))
+    ;; W3: AL becomes R.
+    (dotimes (i n)
+      (when (eq (aref types i) 'AL)
+        (aset types i 'R)))
+    ;; W4: separators between same-direction numbers.
+    (let ((i 1))
+      (while (< i (1- n))
+        (let ((type (aref types i))
+              (previous (aref types (1- i)))
+              (next (aref types (1+ i))))
+          (cond ((and (eq type 'ES) (eq previous 'EN) (eq next 'EN))
+                 (aset types i 'EN))
+                ((and (eq type 'CS) (eq previous 'EN) (eq next 'EN))
+                 (aset types i 'EN))
+                ((and (eq type 'CS) (eq previous 'AN) (eq next 'AN))
+                 (aset types i 'AN))))
+        (setq i (1+ i))))
+    ;; W5: ET adjacent to EN becomes EN.
+    (let ((i 0))
+      (while (< i n)
+        (if (eq (aref types i) 'ET)
+            (let ((j i))
+              (while (and (< j n) (eq (aref types j) 'ET))
+                (setq j (1+ j)))
+              (when (or (and (> i 0) (eq (aref types (1- i)) 'EN))
+                        (and (< j n) (eq (aref types j) 'EN)))
+                (cl-loop for k from i below j do (aset types k 'EN)))
+              (setq i j))
+          (setq i (1+ i)))))
+    ;; W6: remaining separators become ON.
+    (dotimes (i n)
+      (when (memq (aref types i) '(ES ET CS))
+        (aset types i 'ON)))
+    ;; W7: EN after L becomes L.
+    (setq last-strong sos)
+    (dotimes (i n)
+      (let ((type (aref types i)))
+        (cond ((memq type '(L R))
+               (setq last-strong type))
+              ((and (eq type 'EN) (eq last-strong 'L))
+               (aset types i 'L)))))))
+
+(defun fontsloth-layout-bidi--resolve-neutrals (types base-level)
+  "Resolve neutral bidi types in TYPES using BASE-LEVEL."
+  (let ((n (length types))
+        (i 0))
+    (while (< i n)
+      (if (memq (aref types i) '(B S WS ON))
+          (let ((j i))
+            (while (and (< j n)
+                        (memq (aref types j) '(B S WS ON)))
+              (setq j (1+ j)))
+            (let* ((before (if (> i 0)
+                               (fontsloth-layout-bidi--strong-type
+                                (aref types (1- i)))
+                             (if (zerop (logand base-level 1)) 'L 'R)))
+                   (after (if (< j n)
+                              (fontsloth-layout-bidi--strong-type
+                               (aref types j))
+                            (if (zerop (logand base-level 1)) 'L 'R)))
+                   (resolved (if (and before after (eq before after))
+                                 before
+                               (if (zerop (logand base-level 1)) 'L 'R))))
+              (cl-loop for k from i below j do
+                       (aset types k resolved)))
+            (setq i j))
+        (setq i (1+ i))))))
+
+(defun fontsloth-layout-bidi--resolve-implicit (types levels)
+  "Resolve implicit levels in LEVELS using TYPES."
+  (dotimes (i (length levels))
+    (let ((type (aref types i))
+          (level (aref levels i)))
+      (if (zerop (logand level 1))
+          (cond ((eq type 'R) (aset levels i (1+ level)))
+                ((memq type '(EN AN)) (aset levels i (+ level 2))))
+        (when (memq type '(L EN AN))
+          (aset levels i (1+ level)))))))
+
+(defun fontsloth-layout-bidi-resolve (text &optional direction)
+  "Return (LEVELS . BASE-LEVEL) for TEXT and DIRECTION.
+DIRECTION is `ltr', `rtl', or nil/`auto'."
+  (let* ((types (vconcat
+                 (cl-loop for character across text
+                          collect (fontsloth-layout-bidi--class character))))
+         (base-level (fontsloth-layout-bidi--base-level types direction))
+         (levels (make-vector (length text) base-level))
+         (sos (if (zerop (logand base-level 1)) 'L 'R)))
+    (fontsloth-layout-bidi--resolve-weak types sos)
+    (fontsloth-layout-bidi--resolve-neutrals types base-level)
+    (fontsloth-layout-bidi--resolve-implicit types levels)
+    (dotimes (i (length levels))
+      (when (memq (aref types i) '(B S))
+        (aset levels i base-level)))
+    (cons levels base-level)))
+
+(provide 'fontsloth-layout-bidi)
+;;; fontsloth-layout-bidi.el ends here

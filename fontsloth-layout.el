@@ -52,6 +52,7 @@
 (cl-float-limits)
 
 (require 'fontsloth)
+(require 'fontsloth-layout-bidi)
 (require 'fontsloth-layout-linebreak)
 
 (cl-defstruct (fontsloth-layout-glyph-raster-config
@@ -242,25 +243,6 @@ FONT-INDICES is an ordered list of indices into FONTS."
            when (fontsloth-font-has-glyph-p font character)
            return (list index (fontsloth-font-glyph-id font character) font)))
 
-(defun fontsloth-layout--bidi-base-level (text direction)
-  "Return the Level 1 base level for TEXT and DIRECTION."
-  (pcase direction
-    ('ltr 0)
-    ('rtl 1)
-    (_ (cl-loop for character across text
-                for class = (get-char-code-property character 'bidi-class)
-                when (memq class '(R AL)) return 1
-                when (eq class 'L) return 0
-                finally return 0))))
-
-(defun fontsloth-layout--bidi-char-level (character base-level)
-  "Return the Level 1 bidi level for CHARACTER under BASE-LEVEL."
-  (pcase (get-char-code-property character 'bidi-class)
-    ((or 'R 'AL) 1)
-    ('L (if (= base-level 1) 2 0))
-    ((or 'EN 'AN) (if (= base-level 1) 2 0))
-    (_ base-level)))
-
 (defun fontsloth-layout--bidi-reorder (glyphs)
   "Return GLYPHS in visual order using their Level 1 bidi levels."
   (let* ((n (length glyphs))
@@ -333,12 +315,9 @@ FONT-INDICES is an ordered list of indices into FONTS."
                            user-data horizontal-kern?)
                 style)
                (primary-font (fontsloth-layout--font-at fonts font-index))
-               (base-level (fontsloth-layout--bidi-base-level
-                            text bidi-direction))
-               (levels (vconcat
-                        (cl-loop for character across text
-                                 collect (fontsloth-layout--bidi-char-level
-                                          character base-level))))
+               (bidi (fontsloth-layout-bidi-resolve text bidi-direction))
+               (levels (car bidi))
+               (base-level (cdr bidi))
                (font-indices (cl-remove-duplicates
                               (cons font-index fallback-font-indices)
                               :test #'eql))

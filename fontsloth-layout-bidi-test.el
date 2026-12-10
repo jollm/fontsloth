@@ -1,0 +1,60 @@
+;;; fontsloth-layout-bidi-test.el --- Tests for bidi resolution -*- lexical-binding: t -*-
+
+;; Copyright (C) 2025 Jo Gay <jo.gay@mailfence.com>
+
+;; Author: Jo Gay <jo.gay@mailfence.com>
+;; Version: 0.22.0
+;; Homepage: https://github.com/jollm/fontsloth
+;; Keywords: data, font, ttf, otf, parsing
+
+;; This program is free software: you can redistribute it and/or modify it
+;; under the terms of the GNU General Public License as published by the Free
+;; Software Foundation, either version 3 of the License, or (at your option)
+;; any later version.
+
+;; This program is distributed in the hope that it will be useful, but WITHOUT
+;; ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+;; FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+;; more details.
+
+;; You should have received a copy of the GNU General Public License along with
+;; this program. If not, see <https://www.gnu.org/licenses/>.
+
+;; This file is NOT part of GNU Emacs.
+
+;;; Commentary:
+
+;; Expected levels below were generated with GNU FriBidi 1.0.12.
+
+;;; Code:
+
+(require 'ert)
+(require 'fontsloth-layout-bidi)
+
+(defun fontsloth-layout-bidi-test--levels (text &optional direction)
+  "Return TEXT's resolved bidi levels."
+  (append (car (fontsloth-layout-bidi-resolve text direction)) nil))
+
+(ert-deftest fontsloth-layout-bidi-test-levels ()
+  "Check core UAX #9 levels against FriBidi goldens."
+  (dolist (case '(("abc" 0 0 0)
+                  ("אבג" 1 1 1)
+                  ("abc אבג" 0 0 0 0 1 1 1)
+                  ("אבג abc" 1 1 1 1 2 2 2)
+                  ("abc 123" 0 0 0 0 0 0 0)
+                  ("אבג 123" 1 1 1 1 2 2 2)
+                  ("A(אב)" 0 0 1 1 0)
+                  ("אב(A)" 1 1 1 2 1)))
+    (pcase-let ((`(,text . ,expected) case))
+      (should (equal (fontsloth-layout-bidi-test--levels text)
+                     expected)))))
+
+(ert-deftest fontsloth-layout-bidi-test-forced-direction ()
+  "Check forced LTR and RTL paragraph directions."
+  (should (equal (fontsloth-layout-bidi-test--levels "אבג" 'ltr)
+                 '(1 1 1)))
+  (should (equal (fontsloth-layout-bidi-test--levels "abc" 'rtl)
+                 '(2 2 2))))
+
+(provide 'fontsloth-layout-bidi-test)
+;;; fontsloth-layout-bidi-test.el ends here

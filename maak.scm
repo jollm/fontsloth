@@ -28,6 +28,7 @@
     "fontsloth.el"
     "fontsloth-geometry.el"
     "fontsloth-glyph.el"
+    "fontsloth-layout-bidi.el"
     "fontsloth-layout.el"
     "fontsloth-layout-lb-tables.el"
     "fontsloth-layout-linebreak.el"
