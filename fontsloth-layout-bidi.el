@@ -123,7 +123,9 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
          (original-types (copy-sequence types))
          (types (copy-sequence types))
          (stack (list (list base-level nil nil)))
-         (isolate-count 0))
+         (overflow-isolate-count 0)
+         (overflow-embedding-count 0)
+         (valid-isolate-count 0))
     (dotimes (i n)
       (let ((type (aref types i)))
         (pcase type
@@ -131,52 +133,79 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
            (let* ((current (car (car stack)))
                   (new (if (memq type '(LRE LRO))
                            (fontsloth-layout-bidi--next-even-level current)
-                         (fontsloth-layout-bidi--next-odd-level current))))
+                         (fontsloth-layout-bidi--next-odd-level current)))
+                  (valid (and (<= new 125)
+                              (zerop overflow-isolate-count)
+                              (zerop overflow-embedding-count))))
              (aset levels i current)
-             (when (<= new 125)
+             (cond
+              (valid
                (push (list new (cond ((eq type 'LRO) 'L)
                                      ((eq type 'RLO) 'R)
                                      (t nil))
                            nil)
-                     stack))))
+                     stack))
+              ((zerop overflow-isolate-count)
+               (setq overflow-embedding-count
+                     (1+ overflow-embedding-count))))))
           ((or 'LRI 'RLI 'FSI)
            (let* ((current (car (car stack)))
                   (override (nth 1 (car stack)))
                   (rtl? (if (eq type 'FSI)
-                            (eq (fontsloth-layout-bidi--fsi-direction original-types i)
+                            (eq (fontsloth-layout-bidi--fsi-direction
+                                 original-types i)
                                 'rtl)
                           (eq type 'RLI)))
                   (new (if rtl?
                            (fontsloth-layout-bidi--next-odd-level current)
-                         (fontsloth-layout-bidi--next-even-level current))))
+                         (fontsloth-layout-bidi--next-even-level current)))
+                  (valid (and (<= new 125)
+                              (zerop overflow-isolate-count)
+                              (zerop overflow-embedding-count))))
              (aset levels i current)
              (when override
                (aset types i override))
-             (when (<= new 125)
+             (cond
+              (valid
                (push (list new nil t) stack)
-               (setq isolate-count (1+ isolate-count)))))
+               (setq valid-isolate-count (1+ valid-isolate-count)))
+              (t
+               (setq overflow-isolate-count
+                     (1+ overflow-isolate-count))))))
           ('PDI
-           (let ((matched (> isolate-count 0)))
-             (if matched
-                 (progn
-                   (while (and stack (not (nth 2 (car stack))))
-                     (pop stack))
-                   (when stack (pop stack))
-                   (setq isolate-count (1- isolate-count))
-                   (aset levels i (car (car stack))))
-               (aset levels i
+           (let ((overflow-match (> overflow-isolate-count 0))
+                 (valid-match (> valid-isolate-count 0)))
+             (cond
+              (overflow-match
+               (setq overflow-isolate-count
+                     (1- overflow-isolate-count)))
+              (valid-match
+               (setq overflow-embedding-count 0)
+               (while (and stack (not (nth 2 (car stack))))
+                 (pop stack))
+               (when stack (pop stack))
+               (setq valid-isolate-count
+                     (1- valid-isolate-count))))
+             (aset levels i
+                   (if (or overflow-match valid-match)
+                       (car (car stack))
                      (if (fontsloth-layout-bidi--followed-by-text-p
                           original-types (1+ i))
                          (car (car stack))
                        base-level)))
              (let ((override (nth 1 (car stack))))
-               (when (and override matched)
+               (when (and override (or overflow-match valid-match))
                  (aset types i override)))))
           ('PDF
            (aset levels i (car (car stack)))
-           (when (and (> (length stack) 1)
-                      (not (nth 2 (car stack))))
-             (pop stack)))
+           (cond
+            ((> overflow-isolate-count 0))
+            ((> overflow-embedding-count 0)
+             (setq overflow-embedding-count
+                   (1- overflow-embedding-count)))
+            ((and (> (length stack) 1)
+                  (not (nth 2 (car stack))))
+             (pop stack))))
           (_
            (aset levels i (car (car stack)))
            (let ((override (nth 1 (car stack))))

@@ -251,6 +251,19 @@ abc")
     (should (eq (car boundaries) 'L))
     (should (eq (cdr boundaries) 'L))))
 
+(ert-deftest fontsloth-layout-bidi-test-overflow-embedding ()
+  "X2/X7 track overflow embeddings instead of popping the stack."
+  (let* ((types (vconcat (make-vector 63 'LRE)
+                         (vector 'PDF 'LRE)))
+         (levels (car (fontsloth-layout-bidi--resolve-explicit types 0))))
+    (should (= 65 (length levels)))
+    (should (= 122 (aref levels 61)))
+    (should (= 124 (aref levels 62)))
+    ;; The 63rd LRE overflows; PDF consumes the overflow embedding rather
+    ;; than popping the valid level-124 embedding.
+    (should (= 124 (aref levels 63)))
+    (should (= 124 (aref levels 64)))))
+
 (provide 'fontsloth-layout-bidi-test)
 
 ;;; fontsloth-layout-bidi-test.el ends here
