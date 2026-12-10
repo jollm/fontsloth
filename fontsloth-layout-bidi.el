@@ -188,8 +188,8 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
     (when (memq type '(o c)) type)))
 
 (defun fontsloth-layout-bidi--resolve-brackets
-    (chars types levels base-level)
-  "Resolve bracket pairs in CHARS and TYPES using LEVELS and BASE-LEVEL."
+    (chars types levels sos)
+  "Resolve bracket pairs in CHARS and TYPES using LEVELS and SOS."
   (let ((stack nil))
     (dotimes (i (length chars))
       (when (eq (aref types i) 'ON)
@@ -224,8 +224,7 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                                   for type = (fontsloth-layout-bidi--strong-type
                                               (aref types k))
                                   when type return type
-                                  finally return
-                                  (if (zerop (logand base-level 1)) 'L 'R)))
+                                  finally return sos))
                    (setq resolved
                          (cond ((eq embedding 'L)
                                 (cond (inside-l 'L)
@@ -237,8 +236,8 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                      (aset types open-index resolved)
                      (aset types close-index resolved))))))))))))
 
-(defun fontsloth-layout-bidi--resolve-neutrals (types base-level)
-  "Resolve neutral bidi types in TYPES using BASE-LEVEL."
+(defun fontsloth-layout-bidi--resolve-neutrals (types sos eos embedding-level)
+  "Resolve neutral bidi types in TYPES using SOS, EOS and EMBEDDING-LEVEL."
   (let ((n (length types))
         (i 0))
     (while (< i n)
@@ -250,14 +249,14 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
             (let* ((before (if (> i 0)
                                (fontsloth-layout-bidi--strong-type
                                 (aref types (1- i)))
-                             (if (zerop (logand base-level 1)) 'L 'R)))
+                             sos))
                    (after (if (< j n)
                               (fontsloth-layout-bidi--strong-type
                                (aref types j))
-                            (if (zerop (logand base-level 1)) 'L 'R)))
+                            eos))
                    (resolved (if (and before after (eq before after))
                                  before
-                               (if (zerop (logand base-level 1)) 'L 'R))))
+                               (if (zerop (logand embedding-level 1)) 'L 'R))))
               (cl-loop for k from i below j do
                        (aset types k resolved)))
             (setq i j))
@@ -274,19 +273,55 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
         (when (memq type '(L EN AN))
           (aset levels i (1+ level)))))))
 
-(defun fontsloth-layout-bidi--level-runs (levels)
-  "Return LEVELS as a list of index vectors for equal-level runs."
+(defun fontsloth-layout-bidi--removed-class-p (class)
+  "Return non-nil when CLASS is removed by rule X9."
+  (memq class '(BN LRE RLE LRO RLO PDF)))
+
+(defun fontsloth-layout-bidi--level-runs (levels chars)
+  "Return X9-filtered runs of LEVELS from CHARS as index vectors."
   (let ((runs nil)
-        (start 0))
+        (current nil)
+        (current-level nil))
     (dotimes (i (length levels))
-      (when (or (= i 0)
-                (/= (aref levels i) (aref levels (1- i))))
-        (when (< start i)
-          (push (vconcat (number-sequence start (1- i))) runs))
-        (setq start i)))
-    (when (< start (length levels))
-      (push (vconcat (number-sequence start (1- (length levels)))) runs))
+      (unless (fontsloth-layout-bidi--removed-class-p
+               (fontsloth-layout-bidi--class (aref chars i)))
+        (let ((level (aref levels i)))
+          (if (and current (= level current-level))
+              (push i current)
+            (when current
+              (push (vconcat (nreverse current)) runs))
+            (setq current (list i)
+                  current-level level)))))
+    (when current
+      (push (vconcat (nreverse current)) runs))
     (nreverse runs)))
+
+(defun fontsloth-layout-bidi--boundary-level (levels chars index step base-level)
+  "Return the nearest non-removed LEVELS entry around CHARS at INDEX.
+Move by STEP and fall back to BASE-LEVEL."
+  (let ((i index)
+        (n (length levels)))
+    (while (and (>= i 0) (< i n)
+                (fontsloth-layout-bidi--removed-class-p
+                 (fontsloth-layout-bidi--class (aref chars i))))
+      (setq i (+ i step)))
+    (if (and (>= i 0) (< i n))
+        (aref levels i)
+      base-level)))
+
+(defun fontsloth-layout-bidi--run-boundaries (levels chars run base-level)
+  "Return (SOS . EOS) directions for RUN in LEVELS, CHARS and BASE-LEVEL."
+  (let* ((first (aref run 0))
+         (last (aref run (1- (length run))))
+         (run-level (aref levels first))
+         (previous-level (fontsloth-layout-bidi--boundary-level
+                          levels chars (1- first) -1 base-level))
+         (next-level (fontsloth-layout-bidi--boundary-level
+                      levels chars (1+ last) 1 base-level))
+         (sos-level (max run-level previous-level))
+         (eos-level (max run-level next-level)))
+    (cons (if (zerop (logand sos-level 1)) 'L 'R)
+          (if (zerop (logand eos-level 1)) 'L 'R))))
 
 (defun fontsloth-layout-bidi--matching-pdis (chars)
   "Return a vector mapping CHARS isolate initiators to matching PDI indices."
@@ -305,7 +340,7 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
 (defun fontsloth-layout-bidi--isolating-run-sequences (chars levels)
   "Return isolating run sequences for CHARS and LEVELS.
 Each sequence is a vector of character indices."
-  (let* ((runs (fontsloth-layout-bidi--level-runs levels))
+  (let* ((runs (fontsloth-layout-bidi--level-runs levels chars))
          (matching (fontsloth-layout-bidi--matching-pdis chars))
          (run-by-start (make-hash-table :test 'eql))
          (used (make-hash-table :test 'eql))
@@ -343,7 +378,10 @@ Return (LEVELS . BASE-LEVEL)."
     (dolist (run (fontsloth-layout-bidi--isolating-run-sequences
                   chars levels))
       (let* ((run-level (aref levels (aref run 0)))
-             (run-sos (if (zerop (logand run-level 1)) 'L 'R))
+             (boundaries (fontsloth-layout-bidi--run-boundaries
+                          levels chars run base-level))
+             (run-sos (car boundaries))
+             (run-eos (cdr boundaries))
              (run-types (vconcat
                          (cl-loop for index across run
                                   collect (aref types index))))
@@ -353,8 +391,9 @@ Return (LEVELS . BASE-LEVEL)."
              (run-levels (make-vector (length run) run-level)))
         (fontsloth-layout-bidi--resolve-weak run-types run-sos)
         (fontsloth-layout-bidi--resolve-brackets
-         run-chars run-types run-levels run-level)
-        (fontsloth-layout-bidi--resolve-neutrals run-types run-level)
+         run-chars run-types run-levels run-sos)
+        (fontsloth-layout-bidi--resolve-neutrals
+         run-types run-sos run-eos run-level)
         (cl-loop for position from 0 below (length run)
                  for index = (aref run position) do
                  (aset types index (aref run-types position))
