@@ -160,7 +160,23 @@ abc")
                   (string #x2068 #x5D0))
                  '(0 1))))
 
+(ert-deftest fontsloth-layout-bidi-test-pdi-boundaries ()
+  "Check unmatched PDIs before text versus at the paragraph end."
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x202B #x2069 #x2b #x2b))
+                 '(0 1 1 1)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x202A #x2069))
+                 '(0 0)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x202A #x2069 #x31 #x31))
+                 '(0 2 2 2)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x202E #x31 #x2069 #x31))
+                 '(0 1 1 1))))
+
 (provide 'fontsloth-layout-bidi-test)
+
 
 
 

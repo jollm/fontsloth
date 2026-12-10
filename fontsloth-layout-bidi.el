@@ -127,7 +127,13 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                  (when stack (pop stack))
                  (setq isolate-count (1- isolate-count))
                  (aset levels i (car (car stack))))
-             (aset levels i base-level))
+             (let ((followed?
+                    (cl-loop for j from (1+ i) below n
+                             for type = (aref original-types j)
+                             when (not (memq type
+                                             '(BN LRE RLE LRO RLO PDF)))
+                             return t)))
+               (aset levels i (if followed? (car (car stack)) base-level))))
            (let ((override (nth 1 (car stack))))
              (when override
                (aset types i 'BN))))
