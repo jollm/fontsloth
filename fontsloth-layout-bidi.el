@@ -71,6 +71,18 @@ Auto direction skips characters inside isolate initiator/PDI pairs."
   "Return the next greater odd level after LEVEL."
   (if (zerop (logand level 1)) (1+ level) (+ level 2)))
 
+(defun fontsloth-layout-bidi--followed-by-text-p (types start)
+  "Return non-nil when TYPES has meaningful text after START."
+  (cl-block done
+    (cl-loop for j from start below (length types)
+             for type = (aref types j) do
+             (cond ((memq type '(S B))
+                    (cl-return-from done nil))
+                   ((not (memq type '(BN LRE RLE LRO RLO PDF
+                                        LRI RLI FSI PDI WS)))
+                    (cl-return-from done t))))
+    nil))
+
 (defun fontsloth-layout-bidi--fsi-direction (types start)
   "Return `rtl' or `ltr' for the isolate at START in TYPES."
   (cl-loop for i from (1+ start) below (length types)
@@ -127,14 +139,11 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                  (when stack (pop stack))
                  (setq isolate-count (1- isolate-count))
                  (aset levels i (car (car stack))))
-             (let ((followed?
-                    (cl-loop for j from (1+ i) below n
-                             for type = (aref original-types j)
-                             when (not (memq type
-                                             '(BN LRE RLE LRO RLO PDF
-                                                  LRI RLI FSI PDI S B WS)))
-                             return t)))
-               (aset levels i (if followed? (car (car stack)) base-level))))
+             (aset levels i
+                   (if (fontsloth-layout-bidi--followed-by-text-p
+                        original-types (1+ i))
+                       (car (car stack))
+                     base-level)))
            (let ((override (nth 1 (car stack))))
              (when override
                (aset types i 'BN))))
@@ -160,13 +169,9 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
       (dotimes (i n)
         (when (and (memq (aref original-types i) '(LRI RLI FSI))
                    (null (aref matching i)))
-          (let ((followed?
-                 (cl-loop for j from (1+ i) below n
-                          for type = (aref original-types j)
-                          when (not (memq type '(BN LRE RLE LRO RLO PDF LRI RLI FSI PDI S B WS)))
-                          return t)))
-            (unless followed?
-              (aset levels i base-level)))))
+          (unless (fontsloth-layout-bidi--followed-by-text-p
+                   original-types (1+ i))
+            (aset levels i base-level))))
       (dotimes (i n)
         (when (and (memq (aref original-types i) '(LRI RLI FSI))
                    (aref matching i))
@@ -499,13 +504,19 @@ Return (LEVELS . BASE-LEVEL)."
 (defun fontsloth-layout-bidi--resolve-l1 (chars levels base-level)
   "Reset separators and preceding whitespace in CHARS and LEVELS to BASE-LEVEL."
   (dotimes (i (length levels))
-    (when (memq (fontsloth-layout-bidi--class (aref chars i)) '(B S))
-      (aset levels i base-level)
-      (let ((j (1- i)))
-        (while (and (>= j 0)
-                    (eq (fontsloth-layout-bidi--class (aref chars j)) 'WS))
-          (aset levels j base-level)
-          (setq j (1- j)))))))
+    (let ((class (fontsloth-layout-bidi--class (aref chars i))))
+      (when (memq class '(B S LRI RLI FSI PDI))
+        (when (memq class '(B S))
+          (aset levels i base-level))
+        (let ((j (1- i)))
+          (while (>= j 0)
+            (let ((previous (fontsloth-layout-bidi--class (aref chars j))))
+              (cond ((fontsloth-layout-bidi--removed-class-p previous)
+                     (setq j (1- j)))
+                    ((eq previous 'WS)
+                     (aset levels j base-level)
+                     (setq j (1- j)))
+                    (t (setq j -1))))))))))
 
 (defun fontsloth-layout-bidi--resolve-trailing-whitespace
     (chars levels base-level)
