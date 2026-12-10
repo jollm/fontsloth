@@ -209,6 +209,13 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
   (let ((type (get-char-code-property character 'bracket-type)))
     (when (memq type '(o c)) type)))
 
+(defun fontsloth-layout-bidi--bracket-close-matches-p (expected character)
+  "Return non-nil when CHARACTER closes a bracket expecting EXPECTED.
+U+232A/U+3009 and U+2329/U+3008 are canonically equivalent bracket pairs."
+  (or (= expected character)
+      (and (memq expected '(#x232A #x3009))
+           (memq character '(#x232A #x3009)))))
+
 (defun fontsloth-layout-bidi--resolve-brackets (chars types levels sos)
   "Resolve bracket pairs in CHARS and TYPES using LEVELS and SOS.
 Pairs are processed from the outermost opening bracket inward."
@@ -222,12 +229,18 @@ Pairs are processed from the outermost opening bracket inward."
           (pcase bracket-type
             ('o
              (let ((paired (get-char-code-property character 'paired-bracket)))
-               (when paired
+               (when (and paired (< (length stack) 63))
                  (push (cons i paired) stack))))
             ('c
-             (when (and stack (= (cdr (car stack)) character))
-               (let ((open (pop stack)))
-                 (push (cons (car open) i) pairs)))))))
+             (let ((entry (cl-find-if
+                           (lambda (candidate)
+                             (fontsloth-layout-bidi--bracket-close-matches-p
+                              (cdr candidate) character))
+                           stack)))
+               (when entry
+                 ;; Discard any unmatched opens above the matching entry.
+                 (setq stack (cdr (memq entry stack)))
+                 (push (cons (car entry) i) pairs))))))))
     (dolist (pair (sort pairs (lambda (a b) (< (car a) (car b)))))
       (let* ((open-index (car pair))
              (close-index (cdr pair))
@@ -257,7 +270,7 @@ Pairs are processed from the outermost opening bracket inward."
                              (inside-l (if (eq before 'L) 'L 'R))))))
           (when resolved
             (aset types open-index resolved)
-            (aset types close-index resolved))))))))
+            (aset types close-index resolved)))))))
 
 (defun fontsloth-layout-bidi--resolve-nsm-after-brackets (chars types sos)
   "Reapply W1 inheritance to NSM characters in CHARS and TYPES using SOS."
