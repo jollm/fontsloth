@@ -803,3 +803,147 @@ WS BN; 4
 @Levels:	1 x
 @Reorder:	0
 ON LRE; 4
+
+@Levels:	x x
+@Reorder:
+LRE LRE; 7
+
+@Levels:	x x
+@Reorder:
+LRE LRO; 7
+
+@Levels:	x x
+@Reorder:
+LRE RLE; 7
+
+@Levels:	x x
+@Reorder:
+LRE RLO; 7
+
+@Levels:	x x
+@Reorder:
+LRE PDF; 7
+
+@Levels:	x x
+@Reorder:
+LRE BN; 7
+
+@Levels:	x x
+@Reorder:
+LRO LRE; 7
+
+@Levels:	x x
+@Reorder:
+LRO LRO; 7
+
+@Levels:	x x
+@Reorder:
+LRO RLE; 7
+
+@Levels:	x x
+@Reorder:
+LRO RLO; 7
+
+@Levels:	x x
+@Reorder:
+LRO PDF; 7
+
+@Levels:	x x
+@Reorder:
+LRO BN; 7
+
+@Levels:	0 x
+@Reorder:	0
+LRI BN; 3
+
+@Levels:	0 x
+@Reorder:	0
+RLI BN; 3
+
+@Levels:	0 x
+@Reorder:	0
+FSI BN; 3
+
+@Levels:	0 x
+@Reorder:	0
+PDI BN; 3
+
+@Levels:	1 x
+@Reorder:	0
+LRI BN; 4
+
+@Levels:	1 x
+@Reorder:	0
+RLI BN; 4
+
+@Levels:	1 x
+@Reorder:	0
+FSI BN; 4
+
+@Levels:	1 x
+@Reorder:	0
+PDI BN; 4
+
+@Levels:	x 0
+@Reorder:	1
+BN LRI; 3
+
+@Levels:	x 0
+@Reorder:	1
+BN RLI; 3
+
+@Levels:	x 0
+@Reorder:	1
+BN FSI; 3
+
+@Levels:	x 0
+@Reorder:	1
+BN PDI; 3
+
+@Levels:	0 0
+@Reorder:	0 1
+L ES; 3
+
+@Levels:	0 0
+@Reorder:	0 1
+L ET; 3
+
+@Levels:	0 0
+@Reorder:	0 1
+L CS; 3
+
+@Levels:	0 0
+@Reorder:	0 1
+L WS; 3
+
+@Levels:	0 0
+@Reorder:	0 1
+L ON; 3
+
+@Levels:	0 0
+@Reorder:	0 1
+EN ES; 3
+
+@Levels:	0 0
+@Reorder:	0 1
+EN ET; 3
+
+@Levels:	0 0
+@Reorder:	0 1
+EN CS; 3
+
+@Levels:	0 0
+@Reorder:	0 1
+EN WS; 3
+
+@Levels:	0 0
+@Reorder:	0 1
+EN ON; 3
+
+@Levels:	0 0
+@Reorder:	0 1
+ES L; 3
+
+@Levels:	0 0
+@Reorder:	0 1
+ES EN; 3
