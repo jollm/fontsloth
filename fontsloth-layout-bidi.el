@@ -95,6 +95,7 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                      stack))))
           ((or 'LRI 'RLI 'FSI)
            (let* ((current (car (car stack)))
+                  (override (nth 1 (car stack)))
                   (rtl? (if (eq type 'FSI)
                             (eq (fontsloth-layout-bidi--fsi-direction types i)
                                 'rtl)
@@ -103,6 +104,8 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                            (fontsloth-layout-bidi--next-odd-level current)
                          (fontsloth-layout-bidi--next-even-level current))))
              (aset levels i current)
+             (when override
+               (aset types i override))
              (when (<= new 125)
                (push (list new nil t) stack)
                (setq isolate-count (1+ isolate-count)))))
@@ -112,7 +115,10 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                (pop stack))
              (when stack (pop stack))
              (setq isolate-count (1- isolate-count)))
-           (aset levels i (car (car stack))))
+           (aset levels i (car (car stack)))
+           (let ((override (nth 1 (car stack))))
+             (when override
+               (aset types i override))))
           ('PDF
            (aset levels i (car (car stack)))
            (when (and (> (length stack) 1)
@@ -248,10 +254,11 @@ Pairs are processed from the outermost opening bracket inward."
   (let ((n (length types))
         (i 0))
     (while (< i n)
-      (if (memq (aref types i) '(B S WS ON))
+      (if (memq (aref types i) '(B S WS ON LRI RLI FSI PDI))
           (let ((j i))
             (while (and (< j n)
-                        (memq (aref types j) '(B S WS ON)))
+                        (memq (aref types j)
+                              '(B S WS ON LRI RLI FSI PDI)))
               (setq j (1+ j)))
             (let* ((before (if (> i 0)
                                (fontsloth-layout-bidi--strong-type

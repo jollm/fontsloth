@@ -121,6 +121,19 @@ abc")
   (should (equal (fontsloth-layout-bidi-test--levels "abc  " 'rtl)
                  '(2 2 2 1 1))))
 
+(ert-deftest fontsloth-layout-bidi-test-isolate-levels ()
+  "Check isolate initiator and PDI level assignment."
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x5D0 #x2066 #x202A #x2069 #x5D1))
+                 '(1 1 2 1 1)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string ?a #x2067 #x202A #x2069 ?b) 'rtl)
+                 '(2 2 3 2 2)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x5D0 #x29 #x2066 #x202B #x2069 #x627))
+                 '(1 1 1 2 1 1))))
+
 (provide 'fontsloth-layout-bidi-test)
+
 
 ;;; fontsloth-layout-bidi-test.el ends here
