@@ -276,6 +276,12 @@ abc")
     (should (eq (aref types 0) 'ON))
     (should (eq (aref types 2) 'ON))))
 
+(ert-deftest fontsloth-layout-bidi-test-paragraph-bases ()
+  "Return one paragraph base level per character when requested."
+  (let ((result (fontsloth-layout-bidi-resolve "a
+א" nil nil t)))
+    (should (equal (nth 2 result) [0 0 1]))))
+
 (provide 'fontsloth-layout-bidi-test)
 
 ;;; fontsloth-layout-bidi-test.el ends here

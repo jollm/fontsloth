@@ -625,32 +625,42 @@ adjustments to the caller."
                (setq index (1- index)))
               (t (setq index -1)))))))
 
-(defun fontsloth-layout-bidi-resolve (text &optional direction no-l1)
+(defun fontsloth-layout-bidi-resolve
+    (text &optional direction no-l1 with-bases)
   "Return (LEVELS . BASE-LEVEL) for TEXT and DIRECTION.
 Each paragraph separated by a bidi paragraph separator is resolved
 independently.  DIRECTION is `ltr', `rtl', or nil/`auto'.  When NO-L1 is
-non-nil, leave L1 line adjustments to the caller."
+non-nil, leave L1 line adjustments to the caller.  When WITH-BASES is
+non-nil, return (LEVELS BASE-LEVEL BASES), where BASES maps every
+character to its paragraph embedding level."
   (let ((chars (vconcat text))
         (start 0)
         (levels nil)
+        (bases nil)
         (first-base nil))
-    (dotimes (i (length chars))
-      (when (eq (fontsloth-layout-bidi--class (aref chars i)) 'B)
-        (let* ((part (substring text start i))
-               (result (fontsloth-layout-bidi--resolve-single
-                        part direction no-l1))
-               (base (cdr result)))
-          (unless first-base (setq first-base base))
-          (setq levels (append levels (append (car result) nil)))
-          (setq levels (append levels (list base)))
-          (setq start (1+ i)))))
-    (let* ((part (substring text start))
-           (result (fontsloth-layout-bidi--resolve-single
-                    part direction no-l1))
-           (base (cdr result)))
-      (unless first-base (setq first-base base))
-      (setq levels (append levels (append (car result) nil))))
-    (cons (vconcat levels) (or first-base 0))))
+    (cl-flet ((append-part (result)
+                (let ((base (cdr result)))
+                  (unless first-base (setq first-base base))
+                  (setq levels (append levels (append (car result) nil)))
+                  (setq bases (append bases (make-list (length (car result))
+                                                       base))))))
+      (dotimes (i (length chars))
+        (when (eq (fontsloth-layout-bidi--class (aref chars i)) 'B)
+          (let* ((part (substring text start i))
+                 (result (fontsloth-layout-bidi--resolve-single
+                          part direction no-l1))
+                 (base (cdr result)))
+            (unless first-base (setq first-base base))
+            (setq levels (append levels (append (car result) nil)))
+            (setq bases (append bases (make-list (length (car result)) base)))
+            (setq levels (append levels (list base)))
+            (setq bases (append bases (list base)))
+            (setq start (1+ i)))))
+      (append-part (fontsloth-layout-bidi--resolve-single
+                    (substring text start) direction no-l1)))
+    (if with-bases
+        (list (vconcat levels) (or first-base 0) (vconcat bases))
+      (cons (vconcat levels) (or first-base 0)))))
 
 (defun fontsloth-layout-bidi-reorder (levels)
   "Return the visual order of non-nil LEVELS as a list of indices.

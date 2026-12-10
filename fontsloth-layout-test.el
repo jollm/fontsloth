@@ -600,29 +600,39 @@ EUSER-DATA expected user data"
   "L1 resets separators and trailing whitespace per line."
   (let* ((glyphs (list
                   (fontsloth-layout-glyph-position-create
-                   :parent ?A :bidi-level 2)
+                   :parent ?A :bidi-level 2 :bidi-base-level 1)
                   (fontsloth-layout-glyph-position-create
-                   :parent ?\s :bidi-level 2)
+                   :parent ?\s :bidi-level 2 :bidi-base-level 1)
                   (fontsloth-layout-glyph-position-create
-                   :parent ?\t :bidi-level 2)
+                   :parent ?\t :bidi-level 2 :bidi-base-level 1)
                   (fontsloth-layout-glyph-position-create
-                   :parent ?A :bidi-level 2)))
+                   :parent ?A :bidi-level 2 :bidi-base-level 1)))
          (trailing (list
                     (fontsloth-layout-glyph-position-create
-                     :parent ?A :bidi-level 2)
+                     :parent ?A :bidi-level 2 :bidi-base-level 1)
                     (fontsloth-layout-glyph-position-create
-                     :parent #x2066 :bidi-level 2)
+                     :parent #x2066 :bidi-level 2 :bidi-base-level 1)
                     (fontsloth-layout-glyph-position-create
-                     :parent ?\s :bidi-level 2))))
-    (fontsloth-layout--apply-line-l1 glyphs 1)
+                     :parent ?\s :bidi-level 2 :bidi-base-level 1))))
+    (fontsloth-layout--apply-line-l1 glyphs)
     (should (= 2 (fontsloth-layout-glyph-position-bidi-level (nth 0 glyphs))))
     (should (= 1 (fontsloth-layout-glyph-position-bidi-level (nth 1 glyphs))))
     (should (= 1 (fontsloth-layout-glyph-position-bidi-level (nth 2 glyphs))))
     (should (= 2 (fontsloth-layout-glyph-position-bidi-level (nth 3 glyphs))))
-    (fontsloth-layout--apply-line-l1 trailing 1)
+    (fontsloth-layout--apply-line-l1 trailing)
     (should (= 2 (fontsloth-layout-glyph-position-bidi-level (nth 0 trailing))))
     (should (= 1 (fontsloth-layout-glyph-position-bidi-level (nth 1 trailing))))
-    (should (= 1 (fontsloth-layout-glyph-position-bidi-level (nth 2 trailing))))))
+    (should (= 1 (fontsloth-layout-glyph-position-bidi-level (nth 2 trailing))))
+    (let ((mixed (list
+                  (fontsloth-layout-glyph-position-create
+                   :parent ?\s :bidi-level 2 :bidi-base-level 0)
+                  (fontsloth-layout-glyph-position-create
+                   :parent ?\s :bidi-level 2 :bidi-base-level 1))))
+      (fontsloth-layout--apply-line-l1 mixed)
+      (should (= 0 (fontsloth-layout-glyph-position-bidi-level
+                    (nth 0 mixed))))
+      (should (= 1 (fontsloth-layout-glyph-position-bidi-level
+                    (nth 1 mixed)))))))
 
 (provide 'fontsloth-layout-test)
 

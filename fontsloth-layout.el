@@ -81,6 +81,9 @@
   (bidi-level 0 :type 'fixed
                :documentation
                "Resolved bidi embedding level for this glyph.")
+  (bidi-base-level 0 :type 'fixed
+                    :documentation
+                    "Paragraph embedding level for this glyph.")
   (advance 0.0 :type 'number
            :documentation
            "Advance width from the selected font, excluding kerning.")
@@ -272,33 +275,36 @@ FONT-INDICES is an ordered list of indices into FONTS."
                        (setq i (1+ i))))))
         (mapcar (lambda (index) (nth index glyphs)) order)))))
 
-(defun fontsloth-layout--apply-line-l1 (glyphs base-level)
-  "Apply UAX #9 L1 to GLYPHS on one line using BASE-LEVEL."
+(defun fontsloth-layout--apply-line-l1 (glyphs)
+  "Apply UAX #9 L1 to GLYPHS on one line using per-glyph paragraph levels."
   (cl-flet ((glyph-class (position)
               (fontsloth-layout-bidi--class
-               (fontsloth-layout-glyph-position-parent position))))
+               (fontsloth-layout-glyph-position-parent position)))
+            (base-level (position)
+              (fontsloth-layout-glyph-position-bidi-base-level position)))
     (let ((n (length glyphs)))
       (dotimes (i n)
         (let ((class (glyph-class (nth i glyphs))))
           (when (memq class '(B S))
-            (setf (fontsloth-layout-glyph-position-bidi-level
-                   (nth i glyphs))
-                  base-level)
-            (let ((j (1- i)))
-              (while (and (>= j 0)
-                          (memq (glyph-class (nth j glyphs))
-                                '(WS LRI RLI FSI PDI)))
-                (setf (fontsloth-layout-glyph-position-bidi-level
-                       (nth j glyphs))
-                      base-level)
-                (setq j (1- j)))))))
+            (let ((base (base-level (nth i glyphs))))
+              (setf (fontsloth-layout-glyph-position-bidi-level
+                     (nth i glyphs))
+                    base)
+              (let ((j (1- i)))
+                (while (and (>= j 0)
+                            (memq (glyph-class (nth j glyphs))
+                                  '(WS LRI RLI FSI PDI)))
+                  (setf (fontsloth-layout-glyph-position-bidi-level
+                         (nth j glyphs))
+                        base)
+                  (setq j (1- j))))))))
       (let ((j (1- n)))
         (while (and (>= j 0)
                     (memq (glyph-class (nth j glyphs))
                           '(WS B S LRI RLI FSI PDI)))
           (setf (fontsloth-layout-glyph-position-bidi-level
                  (nth j glyphs))
-                base-level)
+                (base-level (nth j glyphs)))
           (setq j (1- j)))))))
 
 (defun fontsloth-layout--apply-bidi (layout)
@@ -311,9 +317,7 @@ FONT-INDICES is an ordered list of indices into FONTS."
                    for line-glyphs =
                    (cl-loop for index from start below end
                             collect (nth index glyphs))
-                   do (fontsloth-layout--apply-line-l1
-                       line-glyphs
-                       (fontsloth-layout-bidi-base-level layout))
+                   do (fontsloth-layout--apply-line-l1 line-glyphs)
                    for visual = (fontsloth-layout--bidi-reorder line-glyphs)
                    append
                    (progn
@@ -347,9 +351,11 @@ FONT-INDICES is an ordered list of indices into FONTS."
                            user-data horizontal-kern?)
                 style)
                (primary-font (fontsloth-layout--font-at fonts font-index))
-               (bidi (fontsloth-layout-bidi-resolve text bidi-direction t))
+               (bidi (fontsloth-layout-bidi-resolve
+                      text bidi-direction t t))
                (levels (car bidi))
-               (base-level (cdr bidi))
+               (base-level (nth 1 bidi))
+               (bases (nth 2 bidi))
                (font-indices (cl-remove-duplicates
                               (cons font-index fallback-font-indices)
                               :test #'eql))
@@ -373,6 +379,7 @@ FONT-INDICES is an ordered list of indices into FONTS."
              for logical-index from 0
              for line-start? = t then nil
              for level = (aref levels logical-index)
+             for base = (aref bases logical-index)
              for mirrored-character = (and (cl-oddp level)
                                            (get-char-code-property
                                             character 'mirroring))
@@ -488,6 +495,7 @@ FONT-INDICES is an ordered list of indices into FONTS."
                      :font-index selected-font-index
                      :logical-index logical-index
                      :bidi-level level
+                     :bidi-base-level base
                      :advance advance
                      :x-offset (+ xmin kern)
                      :user-data user-data)
