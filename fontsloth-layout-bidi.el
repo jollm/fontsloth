@@ -166,7 +166,21 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                           when (not (memq type '(BN LRE RLE LRO RLO PDF LRI RLI FSI PDI S B WS)))
                           return t)))
             (unless followed?
-              (aset levels i base-level))))))
+              (aset levels i base-level)))))
+      (dotimes (i n)
+        (when (and (memq (aref original-types i) '(LRI RLI FSI))
+                   (aref matching i))
+          (let* ((close (aref matching i))
+                 (meaningful
+                  (cl-loop for j from (1+ i) below close
+                           for type = (aref original-types j)
+                           when (not (memq type
+                                           '(BN LRE RLE LRO RLO PDF
+                                                LRI RLI FSI PDI S B WS)))
+                           return t)))
+            (unless meaningful
+              (aset levels i base-level)
+              (aset levels close base-level))))))
     (cons levels types)))
 
 (defun fontsloth-layout-bidi--resolve-weak (types sos)
