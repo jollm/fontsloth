@@ -8,6 +8,10 @@ These are small subsets of the Unicode bidi conformance data used by
 - =BidiCharacterTest-subset.txt= is derived from
   [[https://www.unicode.org/Public/UCD/latest/ucd/BidiCharacterTest.txt][BidiCharacterTest.txt]],
   Unicode 18.0.0 (2026-02-03).
+- =BidiTest-subset.txt= is derived from
+  [[https://www.unicode.org/Public/UCD/latest/ucd/BidiTest.txt][BidiTest.txt]],
+  Unicode 18.0.0 (2026-02-03).  BidiTest class names are mapped to
+  representative characters by the harness.
 - The full Unicode files are intentionally not committed.  Add cases to
   the subset when the resolver gains coverage, and keep the source file,
   Unicode version, and expected levels in sync.
@@ -20,7 +24,7 @@ Unicode and the Unicode Logo are trademarks of Unicode, Inc.
 
 ** Scope
 
-The current harness checks resolved paragraph levels and resolved
-character levels.  It does not yet check the visual reorder sequence.
-Dataset fields containing =x= are skipped, as required by the Unicode
-test format.
+The harness checks resolved paragraph levels, resolved character levels,
+and visual reorder order.  Dataset fields containing =x= are skipped, as
+required by the Unicode test format.  The checked-in fragments are
+hand-selected passing cases, not a full conformance run.

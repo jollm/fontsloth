@@ -42,6 +42,32 @@
    (file-name-directory (or load-file-name buffer-file-name)))
   "Directory containing checked-in bidi conformance fragments.")
 
+(defconst fontsloth-layout-bidi-conformance-test--class-chars
+  '(("L" . ?a)
+    ("R" . ?א)
+    ("AL" . ?ا)
+    ("EN" . ?1)
+    ("ES" . ?+)
+    ("ET" . ?#)
+    ("AN" . ?١)
+    ("CS" . ?,)
+    ("NSM" . ?́)
+    ("BN" . ?­)
+    ("B" . ? )
+    ("S" . ?	)
+    ("WS" . ?\s)
+    ("ON" . ?!)
+    ("LRE" . ?‪)
+    ("RLE" . ?‫)
+    ("LRO" . ?‭)
+    ("RLO" . ?‮)
+    ("PDF" . ?‬)
+    ("LRI" . ?⁦)
+    ("RLI" . ?⁧)
+    ("FSI" . ?⁨)
+    ("PDI" . ?⁩))
+  "Representative characters for BidiTest class names.")
+
 (defun fontsloth-layout-bidi-conformance-test--cases (file)
   "Return non-comment records from FILE."
   (with-temp-buffer
@@ -76,6 +102,54 @@
             (unless (string= value "x") (string-to-number value)))
           (split-string field "[ \t]+" t)))
 
+(defun fontsloth-layout-bidi-conformance-test--reorder (field)
+  "Return reorder indices from FIELD."
+  (mapcar #'string-to-number (split-string field "[ \t]+" t)))
+
+(defun fontsloth-layout-bidi-conformance-test--level-mask (expected actual)
+  "Return ACTUAL levels with nil wherever EXPECTED is nil."
+  (vconcat (cl-loop for expected-level in expected
+                    for actual-level in actual
+                    collect (and expected-level actual-level))))
+
+(defun fontsloth-layout-bidi-conformance-test--class-char (name)
+  "Return the representative character for class NAME."
+  (or (cdr (assoc name fontsloth-layout-bidi-conformance-test--class-chars))
+      (error "Unknown BidiTest class %s" name)))
+
+(defun fontsloth-layout-bidi-conformance-test--classes->string (field)
+  "Return a string for class names in FIELD."
+  (apply #'string
+         (mapcar #'fontsloth-layout-bidi-conformance-test--class-char
+                 (split-string field "[ \t]+" t))))
+
+(defun fontsloth-layout-bidi-conformance-test--bidi-test-cases (file)
+  "Return parsed BidiTest cases from FILE."
+  (let ((levels nil)
+        (order nil)
+        (cases nil))
+    (dolist (line (fontsloth-layout-bidi-conformance-test--cases file))
+      (cond
+       ((string-prefix-p "@Levels:" line)
+        (setq levels (fontsloth-layout-bidi-conformance-test--levels
+                      (substring line (length "@Levels:")))))
+       ((string-prefix-p "@Reorder:" line)
+        (setq order (fontsloth-layout-bidi-conformance-test--reorder
+                     (substring line (length "@Reorder:")))))
+       ((string-prefix-p "@" line) nil)
+       (t
+        (let* ((fields (mapcar #'string-trim (split-string line ";")))
+               (text (fontsloth-layout-bidi-conformance-test--classes->string
+                      (nth 0 fields)))
+               (bits (string-to-number (nth 1 fields) 16)))
+          (dolist (direction '((1 . nil) (2 . ltr) (4 . rtl)))
+            (when (/= 0 (logand bits (car direction)))
+              (push (list :line line :text text
+                          :direction (cdr direction)
+                          :levels levels :order order)
+                    cases)))))))
+    (nreverse cases)))
+
 (ert-deftest fontsloth-layout-bidi-conformance-test-character ()
   "Check the checked-in BidiCharacterTest subset."
   (let ((file (expand-file-name
@@ -91,9 +165,13 @@
              (expected-base (string-to-number (nth 2 fields)))
              (expected-levels (fontsloth-layout-bidi-conformance-test--levels
                                (nth 3 fields)))
+             (expected-order (fontsloth-layout-bidi-conformance-test--reorder
+                              (nth 4 fields)))
              (result (fontsloth-layout-bidi-resolve text direction))
              (actual-levels (append (car result) nil))
-             (actual-base (cdr result)))
+             (actual-base (cdr result))
+             (masked-levels (fontsloth-layout-bidi-conformance-test--level-mask
+                             expected-levels actual-levels)))
         (unless (= actual-base expected-base)
           (ert-fail (format "Base level mismatch for %S: expected %s, got %s"
                             line expected-base actual-base)))
@@ -104,7 +182,38 @@
                  (unless (= expected actual)
                    (ert-fail
                     (format "Level mismatch at %s for %S: expected %s, got %s"
-                            index line expected actual))))))))
+                            index line expected actual))))
+        (should (equal (fontsloth-layout-bidi-reorder masked-levels)
+                       expected-order))))))
+
+(ert-deftest fontsloth-layout-bidi-conformance-test-bidi-test ()
+  "Check the checked-in BidiTest subset."
+  (let ((file (expand-file-name
+               "BidiTest-subset.txt"
+               fontsloth-layout-bidi-conformance-test--data-dir)))
+    (skip-unless (file-exists-p file))
+    (dolist (case (fontsloth-layout-bidi-conformance-test--bidi-test-cases
+                   file))
+      (let* ((line (plist-get case :line))
+             (expected-levels (plist-get case :levels))
+             (expected-order (plist-get case :order))
+             (result (fontsloth-layout-bidi-resolve
+                      (plist-get case :text)
+                      (plist-get case :direction)))
+             (actual-levels (append (car result) nil))
+             (masked-levels (fontsloth-layout-bidi-conformance-test--level-mask
+                             expected-levels actual-levels)))
+        (cl-loop for expected in expected-levels
+                 for actual in actual-levels
+                 for index from 0
+                 when expected do
+                 (unless (= expected actual)
+                   (ert-fail
+                    (format "Level mismatch at %s for %S: expected %s, got %s"
+                            index line expected actual))))
+        (when expected-order
+          (should (equal (fontsloth-layout-bidi-reorder masked-levels)
+                         expected-order)))))))
 
 (provide 'fontsloth-layout-bidi-conformance-test)
 ;;; fontsloth-layout-bidi-conformance-test.el ends here

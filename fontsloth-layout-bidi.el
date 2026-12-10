@@ -403,5 +403,42 @@ independently.  DIRECTION is `ltr', `rtl', or nil/`auto'."
       (setq levels (append levels (append (car result) nil))))
     (cons (vconcat levels) (or first-base 0))))
 
+(defun fontsloth-layout-bidi-reorder (levels)
+  "Return the visual order of non-nil LEVELS as a list of indices.
+LEVELS may contain nil for characters removed by rule X9."
+  (let* ((indices (cl-loop for index from 0 below (length levels)
+                           when (aref levels index) collect index))
+         (valid-levels (vconcat
+                        (cl-loop for index in indices
+                                 collect (aref levels index)))))
+    (if (null indices)
+        nil
+      (let* ((n (length indices))
+             (max-level (cl-loop for level across valid-levels maximize level))
+             (lowest-odd
+              (cl-loop for level across valid-levels
+                       when (and (> level 0) (cl-oddp level))
+                       minimize level)))
+        (if (or (null lowest-odd) (= max-level 0))
+            indices
+          (let ((order (number-sequence 0 (1- n))))
+            (cl-loop for level from max-level downto lowest-odd do
+                     (let ((i 0))
+                       (while (< i n)
+                         (if (>= (aref valid-levels (nth i order)) level)
+                             (let ((j i))
+                               (while (and (< j n)
+                                           (>= (aref valid-levels
+                                                       (nth j order))
+                                               level))
+                                 (setq j (1+ j)))
+                               (setq order
+                                     (append (cl-subseq order 0 i)
+                                             (reverse (cl-subseq order i j))
+                                             (cl-subseq order j)))
+                               (setq i j))
+                           (setq i (1+ i))))))
+            (mapcar (lambda (position) (nth position indices)) order)))))))
+
 (provide 'fontsloth-layout-bidi)
 ;;; fontsloth-layout-bidi.el ends here

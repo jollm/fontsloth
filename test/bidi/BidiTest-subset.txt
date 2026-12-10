@@ -1,0 +1,25 @@
+# BidiTest subset
+# Source: https://www.unicode.org/Public/UCD/latest/ucd/BidiTest.txt
+# Unicode version: 18.0.0
+# License: https://www.unicode.org/terms_of_use.html
+# Regenerate from the official file when updating conformance coverage.
+
+@Levels:	0
+@Reorder:	0
+L; 3
+
+@Levels:	1
+@Reorder:	0
+R; 4
+
+@Levels:	0 1
+@Reorder:	0 1
+L R; 3
+
+@Levels:	1 0
+@Reorder:	0 1
+R L; 2
+
+@Levels:	2 1
+@Reorder:	1 0
+L R; 4
