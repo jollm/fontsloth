@@ -115,7 +115,7 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                          (fontsloth-layout-bidi--next-even-level current))))
              (aset levels i current)
              (when override
-               (aset types i override))
+               (aset types i 'BN))
              (when (<= new 125)
                (push (list new nil t) stack)
                (setq isolate-count (1+ isolate-count)))))
@@ -130,7 +130,7 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
              (aset levels i base-level))
            (let ((override (nth 1 (car stack))))
              (when override
-               (aset types i override))))
+               (aset types i 'BN))))
           ('PDF
            (aset levels i (car (car stack)))
            (when (and (> (length stack) 1)
