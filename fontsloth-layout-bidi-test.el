@@ -203,12 +203,25 @@ abc")
          ;; An isolate starts a neutral-override scope, so a nested isolate
          ;; does not inherit the surrounding override.
          (nested (cdr (fontsloth-layout-bidi--resolve-explicit
-                       (vector 'RLO 'LRI 'RLI) 0))))
+                       (vector 'RLO 'LRI 'RLI) 0)))
+         (pdi-rtl (cdr (fontsloth-layout-bidi--resolve-explicit
+                        (vector 'RLO 'PDI) 0)))
+         (pdi-ltr (cdr (fontsloth-layout-bidi--resolve-explicit
+                        (vector 'LRO 'PDI) 0))))
     (should (eq (aref rtl-lri 1) 'R))
     (should (eq (aref rtl-rli 1) 'R))
     (should (eq (aref ltr-lri 1) 'L))
     (should (eq (aref ltr-rli 1) 'L))
-    (should (eq (aref nested 2) 'RLI))))
+    (should (eq (aref nested 2) 'RLI))
+    (should (eq (aref pdi-rtl 1) 'R))
+    (should (eq (aref pdi-ltr 1) 'L))))
+
+(ert-deftest fontsloth-layout-bidi-test-w1-original-isolate-type ()
+  "W1 recognises overridden isolate controls from their original types."
+  (let ((types (vector 'L 'NSM))
+        (original (vector 'LRI 'NSM)))
+    (fontsloth-layout-bidi--resolve-weak types 'L original)
+    (should (eq (aref types 1) 'ON))))
 
 (provide 'fontsloth-layout-bidi-test)
 

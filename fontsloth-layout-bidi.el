@@ -158,7 +158,7 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                      base-level)))
            (let ((override (nth 1 (car stack))))
              (when override
-               (aset types i 'BN))))
+               (aset types i override))))
           ('PDF
            (aset levels i (car (car stack)))
            (when (and (> (length stack) 1)
@@ -202,9 +202,12 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
               (aset levels close base-level))))))
     (cons levels types)))
 
-(defun fontsloth-layout-bidi--resolve-weak (types sos)
-  "Resolve weak bidi types in TYPES using SOS."
+(defun fontsloth-layout-bidi--resolve-weak (types sos &optional original-types)
+  "Resolve weak bidi types in TYPES using SOS.
+ORIGINAL-TYPES, when given, is used to recognise isolate controls whose
+types were changed by X5a/X5b or X6a."
   (let ((n (length types))
+        (original (or original-types types))
         (last-strong sos))
     ;; W1: nonspacing marks inherit the previous type, except after isolate
     ;; initiators or PDI, where they become Other Neutral.
@@ -213,10 +216,9 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
         (aset types i
               (if (zerop i)
                   sos
-                (let ((previous (aref types (1- i))))
-                  (if (memq previous '(LRI RLI FSI PDI))
-                      'ON
-                    previous))))))
+                (if (memq (aref original (1- i)) '(LRI RLI FSI PDI))
+                    'ON
+                  (aref types (1- i)))))))
     ;; W2: EN after an Arabic letter becomes AN.
     (dotimes (i n)
       (let ((type (aref types i)))
@@ -347,10 +349,11 @@ Pairs are processed from the outermost opening bracket inward."
       (aset types i
             (if (zerop i)
                 sos
-              (let ((previous (aref types (1- i))))
-                (if (memq previous '(LRI RLI FSI PDI))
+              (let ((previous-class
+                     (fontsloth-layout-bidi--class (aref chars (1- i)))))
+                (if (memq previous-class '(LRI RLI FSI PDI))
                     'ON
-                  previous)))))))
+                  (aref types (1- i)))))))))
 
 (defun fontsloth-layout-bidi--resolve-neutrals (types sos eos embedding-level)
   "Resolve neutral bidi types in TYPES using SOS, EOS and EMBEDDING-LEVEL."
@@ -484,9 +487,11 @@ Each sequence is a vector of character indices."
   "Resolve TEXT as a single B-free paragraph using DIRECTION.
 Return (LEVELS . BASE-LEVEL)."
   (let* ((chars (vconcat text))
-         (types (vconcat
-                 (cl-loop for character across chars
-                          collect (fontsloth-layout-bidi--class character))))
+         (original-types (vconcat
+                          (cl-loop for character across chars
+                                   collect (fontsloth-layout-bidi--class
+                                            character))))
+         (types (copy-sequence original-types))
          (base-level (fontsloth-layout-bidi--base-level chars direction))
          (explicit (fontsloth-layout-bidi--resolve-explicit
                     types base-level))
@@ -502,11 +507,15 @@ Return (LEVELS . BASE-LEVEL)."
              (run-types (vconcat
                          (cl-loop for index across run
                                   collect (aref types index))))
+             (run-original-types (vconcat
+                                  (cl-loop for index across run
+                                           collect (aref original-types index))))
              (run-chars (vconcat
                          (cl-loop for index across run
                                   collect (aref chars index))))
              (run-levels (make-vector (length run) run-level)))
-        (fontsloth-layout-bidi--resolve-weak run-types run-sos)
+        (fontsloth-layout-bidi--resolve-weak
+         run-types run-sos run-original-types)
         (fontsloth-layout-bidi--resolve-brackets
          run-chars run-types run-levels run-sos)
         (fontsloth-layout-bidi--resolve-nsm-after-brackets
