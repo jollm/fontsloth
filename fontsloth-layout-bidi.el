@@ -223,9 +223,11 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
       (dotimes (i n)
         (when (and (memq (aref original-types i) '(LRI RLI FSI))
                    (null (aref matching i)))
-          (unless (fontsloth-layout-bidi--followed-by-text-p
-                   original-types (1+ i))
-            (aset levels i base-level))))
+          (let ((previous (and (> i 0) (aref original-types (1- i)))))
+            (unless (or (memq previous '(LRE RLE LRO RLO))
+                        (fontsloth-layout-bidi--followed-by-text-p
+                         original-types (1+ i)))
+              (aset levels i base-level)))))
       (dotimes (i n)
         (when (and (memq (aref original-types i) '(LRI RLI FSI))
                    (aref matching i))
