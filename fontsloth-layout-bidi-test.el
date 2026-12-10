@@ -282,6 +282,13 @@ abc")
 א" nil nil t)))
     (should (equal (nth 2 result) [0 0 1]))))
 
+(ert-deftest fontsloth-layout-bidi-test-unmatched-isolate-implicit-level ()
+  "Unmatched isolate initiators keep their explicit level through I1/I2."
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x202B ?a #x2066 ?a))
+                 '(0 2 1 2))))
+
 (provide 'fontsloth-layout-bidi-test)
+
 
 ;;; fontsloth-layout-bidi-test.el ends here

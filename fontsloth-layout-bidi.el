@@ -425,16 +425,24 @@ Pairs are processed from the outermost opening bracket inward."
             (setq i j))
         (setq i (1+ i))))))
 
-(defun fontsloth-layout-bidi--resolve-implicit (types levels)
-  "Resolve implicit levels in LEVELS using TYPES."
-  (dotimes (i (length levels))
-    (let ((type (aref types i))
-          (level (aref levels i)))
-      (if (zerop (logand level 1))
-          (cond ((eq type 'R) (aset levels i (1+ level)))
-                ((memq type '(EN AN)) (aset levels i (+ level 2))))
-        (when (memq type '(L EN AN))
-          (aset levels i (1+ level)))))))
+(defun fontsloth-layout-bidi--resolve-implicit
+    (types levels &optional original-types matching)
+  "Resolve implicit levels in LEVELS using TYPES.
+ORIGINAL-TYPES and MATCHING identify unmatched isolate initiators, whose
+levels are fixed by X5a/X5c instead of being adjusted by I1/I2."
+  (let ((original (or original-types types)))
+    (dotimes (i (length levels))
+      (let ((kind (aref original i)))
+        (unless (and (memq kind '(LRI RLI FSI))
+                     matching
+                     (null (aref matching i)))
+          (let ((type (aref types i))
+                (level (aref levels i)))
+            (if (zerop (logand level 1))
+                (cond ((eq type 'R) (aset levels i (1+ level)))
+                      ((memq type '(EN AN)) (aset levels i (+ level 2))))
+              (when (memq type '(L EN AN))
+                (aset levels i (1+ level))))))))))
 
 (defun fontsloth-layout-bidi--removed-class-p (class)
   "Return non-nil when CLASS is removed by rule X9."
@@ -580,7 +588,8 @@ adjustments to the caller."
                  for index = (aref run position) do
                  (aset types index (aref run-types position))
                  (aset levels index (aref run-levels position)))))
-    (fontsloth-layout-bidi--resolve-implicit types levels)
+    (fontsloth-layout-bidi--resolve-implicit
+     types levels original-types matching)
     ;; PDF is a formatting character.  Give it the level of the preceding
     ;; resolved character, matching the visual run it terminates.
     (dotimes (i (length levels))
