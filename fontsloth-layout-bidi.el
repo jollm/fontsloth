@@ -187,10 +187,11 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
   (let ((type (get-char-code-property character 'bracket-type)))
     (when (memq type '(o c)) type)))
 
-(defun fontsloth-layout-bidi--resolve-brackets
-    (chars types levels sos)
-  "Resolve bracket pairs in CHARS and TYPES using LEVELS and SOS."
-  (let ((stack nil))
+(defun fontsloth-layout-bidi--resolve-brackets (chars types levels sos)
+  "Resolve bracket pairs in CHARS and TYPES using LEVELS and SOS.
+Pairs are processed from the outermost opening bracket inward."
+  (let ((stack nil)
+        (pairs nil))
     (dotimes (i (length chars))
       (when (eq (aref types i) 'ON)
         (let ((character (aref chars i))
@@ -202,39 +203,45 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                (when paired
                  (push (cons i paired) stack))))
             ('c
-             (when (and stack
-                        (= (cdr (car stack)) character))
-               (let* ((open (pop stack))
-                      (open-index (car open))
-                      (close-index i)
-                      (level (aref levels open-index))
-                      (embedding (if (zerop (logand level 1)) 'L 'R))
-                      (inside-l nil)
-                      (inside-r nil)
-                      (before nil)
-                      (resolved nil))
-                 (when (= level (aref levels close-index))
-                   (cl-loop for k from (1+ open-index) below close-index
-                            for type = (aref types k) do
-                            (cond ((eq type 'L) (setq inside-l t))
-                                  ((memq type '(R EN AN))
-                                   (setq inside-r t))))
-                   (setq before
-                         (cl-loop for k from (1- open-index) downto 0
-                                  for type = (fontsloth-layout-bidi--strong-type
-                                              (aref types k))
-                                  when type return type
-                                  finally return sos))
-                   (setq resolved
-                         (cond ((eq embedding 'L)
-                                (cond (inside-l 'L)
-                                      (inside-r (if (eq before 'R) 'R 'L))))
-                               ((eq embedding 'R)
-                                (cond (inside-r 'R)
-                                      (inside-l (if (eq before 'L) 'L 'R))))))
-                   (when resolved
-                     (aset types open-index resolved)
-                     (aset types close-index resolved))))))))))))
+             (when (and stack (= (cdr (car stack)) character))
+               (let ((open (pop stack)))
+                 (push (cons (car open) i) pairs)))))))
+    (dolist (pair (sort pairs (lambda (a b) (< (car a) (car b)))))
+      (let* ((open-index (car pair))
+             (close-index (cdr pair))
+             (level (aref levels open-index))
+             (embedding (if (zerop (logand level 1)) 'L 'R))
+             (inside-l nil)
+             (inside-r nil)
+             (before nil)
+             (resolved nil))
+        (when (= level (aref levels close-index))
+          (cl-loop for k from (1+ open-index) below close-index
+                   for type = (aref types k) do
+                   (cond ((eq type 'L) (setq inside-l t))
+                         ((memq type '(R EN AN)) (setq inside-r t))))
+          (setq before
+                (cl-loop for k from (1- open-index) downto 0
+                         for type = (fontsloth-layout-bidi--strong-type
+                                     (aref types k))
+                         when type return type
+                         finally return sos))
+          (setq resolved
+                (cond ((eq embedding 'L)
+                       (cond (inside-l 'L)
+                             (inside-r (if (eq before 'R) 'R 'L))))
+                      ((eq embedding 'R)
+                       (cond (inside-r 'R)
+                             (inside-l (if (eq before 'L) 'L 'R))))))
+          (when resolved
+            (aset types open-index resolved)
+            (aset types close-index resolved))))))))
+
+(defun fontsloth-layout-bidi--resolve-nsm-after-brackets (chars types sos)
+  "Reapply W1 inheritance to NSM characters in CHARS and TYPES using SOS."
+  (dotimes (i (length types))
+    (when (eq (fontsloth-layout-bidi--class (aref chars i)) 'NSM)
+      (aset types i (if (zerop i) sos (aref types (1- i)))))))
 
 (defun fontsloth-layout-bidi--resolve-neutrals (types sos eos embedding-level)
   "Resolve neutral bidi types in TYPES using SOS, EOS and EMBEDDING-LEVEL."
@@ -392,6 +399,8 @@ Return (LEVELS . BASE-LEVEL)."
         (fontsloth-layout-bidi--resolve-weak run-types run-sos)
         (fontsloth-layout-bidi--resolve-brackets
          run-chars run-types run-levels run-sos)
+        (fontsloth-layout-bidi--resolve-nsm-after-brackets
+         run-chars run-types run-sos)
         (fontsloth-layout-bidi--resolve-neutrals
          run-types run-sos run-eos run-level)
         (cl-loop for position from 0 below (length run)
@@ -404,9 +413,16 @@ Return (LEVELS . BASE-LEVEL)."
     (dotimes (i (length levels))
       (when (and (eq (aref types i) 'PDF) (> i 0))
         (aset levels i (aref levels (1- i)))))
+    (fontsloth-layout-bidi--resolve-l1 chars levels base-level)
     (fontsloth-layout-bidi--resolve-trailing-whitespace
      types levels base-level)
     (cons levels base-level)))
+
+(defun fontsloth-layout-bidi--resolve-l1 (chars levels base-level)
+  "Reset segment and paragraph separators in CHARS and LEVELS to BASE-LEVEL."
+  (dotimes (i (length levels))
+    (when (memq (fontsloth-layout-bidi--class (aref chars i)) '(B S))
+      (aset levels i base-level))))
 
 (defun fontsloth-layout-bidi--resolve-trailing-whitespace
     (types levels base-level)
