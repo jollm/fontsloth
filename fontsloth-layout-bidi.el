@@ -206,10 +206,17 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
   "Resolve weak bidi types in TYPES using SOS."
   (let ((n (length types))
         (last-strong sos))
-    ;; W1: non-spacing marks take the previous character's type.
+    ;; W1: nonspacing marks inherit the previous type, except after isolate
+    ;; initiators or PDI, where they become Other Neutral.
     (dotimes (i n)
       (when (eq (aref types i) 'NSM)
-        (aset types i (if (zerop i) sos (aref types (1- i))))))
+        (aset types i
+              (if (zerop i)
+                  sos
+                (let ((previous (aref types (1- i))))
+                  (if (memq previous '(LRI RLI FSI PDI))
+                      'ON
+                    previous))))))
     ;; W2: EN after an Arabic letter becomes AN.
     (dotimes (i n)
       (let ((type (aref types i)))
@@ -337,7 +344,13 @@ Pairs are processed from the outermost opening bracket inward."
   "Reapply W1 inheritance to NSM characters in CHARS and TYPES using SOS."
   (dotimes (i (length types))
     (when (eq (fontsloth-layout-bidi--class (aref chars i)) 'NSM)
-      (aset types i (if (zerop i) sos (aref types (1- i)))))))
+      (aset types i
+            (if (zerop i)
+                sos
+              (let ((previous (aref types (1- i))))
+                (if (memq previous '(LRI RLI FSI PDI))
+                    'ON
+                  previous)))))))
 
 (defun fontsloth-layout-bidi--resolve-neutrals (types sos eos embedding-level)
   "Resolve neutral bidi types in TYPES using SOS, EOS and EMBEDDING-LEVEL."

@@ -181,6 +181,16 @@ abc")
                   (string ?1 #x202B #x2066 ?1))
                  '(0 0 1 2))))
 
+(ert-deftest fontsloth-layout-bidi-test-nsm-after-isolate ()
+  "W1 turns NSM after an isolate initiator or PDI into ON."
+  (let ((types (vector 'LRI 'NSM 'PDI 'NSM 'AL 'NSM)))
+    (fontsloth-layout-bidi--resolve-weak types 'L)
+    (should (eq (aref types 1) 'ON))
+    (should (eq (aref types 3) 'ON))
+    ;; NSM after AL first inherits AL, then W3 changes AL to R.
+    (should (eq (aref types 5) 'R))))
+
 (provide 'fontsloth-layout-bidi-test)
+
 
 ;;; fontsloth-layout-bidi-test.el ends here
