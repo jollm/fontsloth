@@ -144,21 +144,22 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                (push (list new nil t) stack)
                (setq isolate-count (1+ isolate-count)))))
           ('PDI
-           (if (> isolate-count 0)
-               (progn
-                 (while (and stack (not (nth 2 (car stack))))
-                   (pop stack))
-                 (when stack (pop stack))
-                 (setq isolate-count (1- isolate-count))
-                 (aset levels i (car (car stack))))
-             (aset levels i
-                   (if (fontsloth-layout-bidi--followed-by-text-p
-                        original-types (1+ i))
-                       (car (car stack))
-                     base-level)))
-           (let ((override (nth 1 (car stack))))
-             (when override
-               (aset types i override))))
+           (let ((matched (> isolate-count 0)))
+             (if matched
+                 (progn
+                   (while (and stack (not (nth 2 (car stack))))
+                     (pop stack))
+                   (when stack (pop stack))
+                   (setq isolate-count (1- isolate-count))
+                   (aset levels i (car (car stack))))
+               (aset levels i
+                     (if (fontsloth-layout-bidi--followed-by-text-p
+                          original-types (1+ i))
+                         (car (car stack))
+                       base-level)))
+             (let ((override (nth 1 (car stack))))
+               (when (and override matched)
+                 (aset types i override)))))
           ('PDF
            (aset levels i (car (car stack)))
            (when (and (> (length stack) 1)

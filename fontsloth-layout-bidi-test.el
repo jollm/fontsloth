@@ -205,16 +205,20 @@ abc")
          (nested (cdr (fontsloth-layout-bidi--resolve-explicit
                        (vector 'RLO 'LRI 'RLI) 0)))
          (pdi-rtl (cdr (fontsloth-layout-bidi--resolve-explicit
-                        (vector 'RLO 'PDI) 0)))
+                        (vector 'RLO 'LRI 'PDI) 0)))
          (pdi-ltr (cdr (fontsloth-layout-bidi--resolve-explicit
-                        (vector 'LRO 'PDI) 0))))
+                        (vector 'LRO 'LRI 'PDI) 0)))
+         ;; An unmatched PDI does not match an isolate and is ignored.
+         (pdi-unmatched (cdr (fontsloth-layout-bidi--resolve-explicit
+                              (vector 'RLO 'PDI) 0))))
     (should (eq (aref rtl-lri 1) 'R))
     (should (eq (aref rtl-rli 1) 'R))
     (should (eq (aref ltr-lri 1) 'L))
     (should (eq (aref ltr-rli 1) 'L))
     (should (eq (aref nested 2) 'RLI))
-    (should (eq (aref pdi-rtl 1) 'R))
-    (should (eq (aref pdi-ltr 1) 'L))))
+    (should (eq (aref pdi-rtl 2) 'R))
+    (should (eq (aref pdi-ltr 2) 'L))
+    (should (eq (aref pdi-unmatched 1) 'PDI))))
 
 (ert-deftest fontsloth-layout-bidi-test-w1-original-isolate-type ()
   "W1 recognises overridden isolate controls from their original types."
