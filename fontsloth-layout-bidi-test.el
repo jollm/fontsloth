@@ -139,7 +139,17 @@ abc")
                   (string #x202A #x2066 ?a #x2069 ?a))
                  '(0 2 4 2 2))))
 
+(ert-deftest fontsloth-layout-bidi-test-l1-whitespace ()
+  "Reset whitespace before segment separators to the paragraph level."
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x5D0 ?\s ?\t #x5D0) 'ltr)
+                 '(1 0 0 1)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string ?a ?\s ?\t ?a) 'rtl)
+                 '(2 1 1 2))))
+
 (provide 'fontsloth-layout-bidi-test)
+
 
 
 ;;; fontsloth-layout-bidi-test.el ends here

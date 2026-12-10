@@ -451,21 +451,27 @@ Return (LEVELS . BASE-LEVEL)."
         (aset levels i (aref levels (1- i)))))
     (fontsloth-layout-bidi--resolve-l1 chars levels base-level)
     (fontsloth-layout-bidi--resolve-trailing-whitespace
-     types levels base-level)
+     chars levels base-level)
     (cons levels base-level)))
 
 (defun fontsloth-layout-bidi--resolve-l1 (chars levels base-level)
-  "Reset segment and paragraph separators in CHARS and LEVELS to BASE-LEVEL."
+  "Reset separators and preceding whitespace in CHARS and LEVELS to BASE-LEVEL."
   (dotimes (i (length levels))
     (when (memq (fontsloth-layout-bidi--class (aref chars i)) '(B S))
-      (aset levels i base-level))))
+      (aset levels i base-level)
+      (let ((j (1- i)))
+        (while (and (>= j 0)
+                    (eq (fontsloth-layout-bidi--class (aref chars j)) 'WS))
+          (aset levels j base-level)
+          (setq j (1- j)))))))
 
 (defun fontsloth-layout-bidi--resolve-trailing-whitespace
-    (types levels base-level)
-  "Reset trailing TYPES entries in LEVELS to BASE-LEVEL."
+    (chars levels base-level)
+  "Reset trailing CHARS whitespace in LEVELS to BASE-LEVEL."
   (let ((index (1- (length levels))))
     (while (and (>= index 0)
-                (memq (aref types index) '(WS B S)))
+                (memq (fontsloth-layout-bidi--class (aref chars index))
+                      '(WS B S)))
       (aset levels index base-level)
       (setq index (1- index)))))
 
