@@ -132,7 +132,7 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                              for type = (aref original-types j)
                              when (not (memq type
                                              '(BN LRE RLE LRO RLO PDF
-                                                  LRI RLI FSI PDI)))
+                                                  LRI RLI FSI PDI S B)))
                              return t)))
                (aset levels i (if followed? (car (car stack)) base-level))))
            (let ((override (nth 1 (car stack))))
@@ -163,7 +163,7 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
           (let ((followed?
                  (cl-loop for j from (1+ i) below n
                           for type = (aref original-types j)
-                          when (not (memq type '(BN LRE RLE LRO RLO PDF LRI RLI FSI PDI)))
+                          when (not (memq type '(BN LRE RLE LRO RLO PDF LRI RLI FSI PDI S B)))
                           return t)))
             (unless followed?
               (aset levels i base-level))))))
@@ -497,11 +497,14 @@ Return (LEVELS . BASE-LEVEL)."
     (chars levels base-level)
   "Reset trailing CHARS whitespace in LEVELS to BASE-LEVEL."
   (let ((index (1- (length levels))))
-    (while (and (>= index 0)
-                (memq (fontsloth-layout-bidi--class (aref chars index))
-                      '(WS B S)))
-      (aset levels index base-level)
-      (setq index (1- index)))))
+    (while (>= index 0)
+      (let ((class (fontsloth-layout-bidi--class (aref chars index))))
+        (cond ((fontsloth-layout-bidi--removed-class-p class)
+               (setq index (1- index)))
+              ((memq class '(WS B S))
+               (aset levels index base-level)
+               (setq index (1- index)))
+              (t (setq index -1)))))))
 
 (defun fontsloth-layout-bidi-resolve (text &optional direction)
   "Return (LEVELS . BASE-LEVEL) for TEXT and DIRECTION.
