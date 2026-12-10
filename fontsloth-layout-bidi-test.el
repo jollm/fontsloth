@@ -288,7 +288,59 @@ abc")
                   (string #x202B ?a #x2066 ?a))
                  '(0 2 1 2))))
 
-(provide 'fontsloth-layout-bidi-test)
+;;; Compensating-heuristic regression tests.
+;;
+;; These document behaviors that are not direct one-line TR9 rules but
+;; preserve the intended X5/X6a/X10/L1 outcomes for edge cases.
 
+(ert-deftest fontsloth-layout-bidi-test-heuristic-unmatched-isolate-trailing ()
+  "An unmatched trailing isolate initiator falls back to the base level."
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x202B #x2066))
+                 '(0 0))))
+
+(ert-deftest fontsloth-layout-bidi-test-heuristic-empty-isolate ()
+  "An empty isolate resets to base only when no meaningful text follows."
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x202A #x2066 #x2069))
+                 '(0 0 0)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x202A #x2066 #x2069 ?a))
+                 '(0 2 2 2))))
+
+(ert-deftest fontsloth-layout-bidi-test-heuristic-unmatched-pdi ()
+  "An unmatched PDI uses the embedding level before text and base at line end."
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x202B #x2069 #x2b #x2b))
+                 '(0 1 1 1)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x202A #x2069))
+                 '(0 0))))
+
+(ert-deftest fontsloth-layout-bidi-test-heuristic-pdi-override ()
+  "Only a matched PDI receives the surrounding override type."
+  (let* ((matched (cdr (fontsloth-layout-bidi--resolve-explicit
+                        (vector 'RLO 'LRI 'PDI) 0)))
+         (unmatched (cdr (fontsloth-layout-bidi--resolve-explicit
+                          (vector 'RLO 'PDI) 0))))
+    (should (eq (aref matched 2) 'R))
+    (should (eq (aref unmatched 1) 'PDI))))
+
+(ert-deftest fontsloth-layout-bidi-test-heuristic-l1-before-isolate ()
+  "L1 resets whitespace before an isolate only when no text follows."
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x202A ?\s #x2066 ?a))
+                 '(0 2 2 4)))
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string #x202A ?\s #x2066))
+                 '(0 0 0))))
+
+(ert-deftest fontsloth-layout-bidi-test-heuristic-pdf-level ()
+  "PDF is assigned the level of the preceding resolved character."
+  (should (equal (fontsloth-layout-bidi-test--levels
+                  (string ?a #x202B ?b #x202C ?c))
+                 '(0 0 2 2 0))))
+
+(provide 'fontsloth-layout-bidi-test)
 
 ;;; fontsloth-layout-bidi-test.el ends here
