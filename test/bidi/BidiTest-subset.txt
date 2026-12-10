@@ -4,22 +4,802 @@
 # License: https://www.unicode.org/terms_of_use.html
 # Regenerate from the official file when updating conformance coverage.
 
+@Levels:	x
+@Reorder:
+LRE; 7
+
+@Levels:	x
+@Reorder:
+LRO; 7
+
+@Levels:	x
+@Reorder:
+RLE; 7
+
+@Levels:	x
+@Reorder:
+RLO; 7
+
+@Levels:	x
+@Reorder:
+PDF; 7
+
+@Levels:	x
+@Reorder:
+BN; 7
+
 @Levels:	0
 @Reorder:	0
 L; 3
 
+@Levels:	0
+@Reorder:	0
+EN; 3
+
+@Levels:	0
+@Reorder:	0
+ES; 3
+
+@Levels:	0
+@Reorder:	0
+ET; 3
+
+@Levels:	0
+@Reorder:	0
+CS; 3
+
+@Levels:	0
+@Reorder:	0
+NSM; 3
+
+@Levels:	0
+@Reorder:	0
+B; 3
+
+@Levels:	0
+@Reorder:	0
+S; 3
+
+@Levels:	0
+@Reorder:	0
+WS; 3
+
+@Levels:	0
+@Reorder:	0
+ON; 3
+
+@Levels:	0
+@Reorder:	0
+LRI; 3
+
+@Levels:	0
+@Reorder:	0
+RLI; 3
+
+@Levels:	0
+@Reorder:	0
+FSI; 3
+
+@Levels:	0
+@Reorder:	0
+PDI; 3
+
 @Levels:	1
 @Reorder:	0
-R; 4
+R; 7
 
-@Levels:	0 1
-@Reorder:	0 1
-L R; 3
+@Levels:	1
+@Reorder:	0
+AL; 7
 
-@Levels:	1 0
-@Reorder:	0 1
-R L; 2
+@Levels:	1
+@Reorder:	0
+ES; 4
 
-@Levels:	2 1
-@Reorder:	1 0
-L R; 4
+@Levels:	1
+@Reorder:	0
+ET; 4
+
+@Levels:	1
+@Reorder:	0
+CS; 4
+
+@Levels:	1
+@Reorder:	0
+NSM; 4
+
+@Levels:	1
+@Reorder:	0
+B; 4
+
+@Levels:	1
+@Reorder:	0
+S; 4
+
+@Levels:	1
+@Reorder:	0
+WS; 4
+
+@Levels:	1
+@Reorder:	0
+ON; 4
+
+@Levels:	1
+@Reorder:	0
+LRI; 4
+
+@Levels:	1
+@Reorder:	0
+RLI; 4
+
+@Levels:	1
+@Reorder:	0
+FSI; 4
+
+@Levels:	1
+@Reorder:	0
+PDI; 4
+
+@Levels:	2
+@Reorder:	0
+L; 4
+
+@Levels:	2
+@Reorder:	0
+EN; 4
+
+@Levels:	2
+@Reorder:	0
+AN; 7
+
+@Levels:	x x
+@Reorder:
+LRE LRE; 7
+
+@Levels:	x x
+@Reorder:
+LRE LRO; 7
+
+@Levels:	x x
+@Reorder:
+LRE RLE; 7
+
+@Levels:	x x
+@Reorder:
+LRE RLO; 7
+
+@Levels:	x x
+@Reorder:
+LRE PDF; 7
+
+@Levels:	x x
+@Reorder:
+LRE BN; 7
+
+@Levels:	x x
+@Reorder:
+LRO LRE; 7
+
+@Levels:	x x
+@Reorder:
+LRO LRO; 7
+
+@Levels:	x x
+@Reorder:
+LRO RLE; 7
+
+@Levels:	x x
+@Reorder:
+LRO RLO; 7
+
+@Levels:	x x
+@Reorder:
+LRO PDF; 7
+
+@Levels:	x x
+@Reorder:
+LRO BN; 7
+
+@Levels:	x x
+@Reorder:
+RLE LRE; 7
+
+@Levels:	x x
+@Reorder:
+RLE LRO; 7
+
+@Levels:	x x
+@Reorder:
+RLE RLE; 7
+
+@Levels:	x x
+@Reorder:
+RLE RLO; 7
+
+@Levels:	x x
+@Reorder:
+RLE PDF; 7
+
+@Levels:	x x
+@Reorder:
+RLE BN; 7
+
+@Levels:	x x
+@Reorder:
+RLO LRE; 7
+
+@Levels:	x x
+@Reorder:
+RLO LRO; 7
+
+@Levels:	x x
+@Reorder:
+RLO RLE; 7
+
+@Levels:	x x
+@Reorder:
+RLO RLO; 7
+
+@Levels:	x x
+@Reorder:
+RLO PDF; 7
+
+@Levels:	x x
+@Reorder:
+RLO BN; 7
+
+@Levels:	x x
+@Reorder:
+PDF LRE; 7
+
+@Levels:	x x
+@Reorder:
+PDF LRO; 7
+
+@Levels:	x x
+@Reorder:
+PDF RLE; 7
+
+@Levels:	x x
+@Reorder:
+PDF RLO; 7
+
+@Levels:	x x
+@Reorder:
+PDF PDF; 7
+
+@Levels:	x x
+@Reorder:
+PDF BN; 7
+
+@Levels:	x x
+@Reorder:
+BN LRE; 7
+
+@Levels:	x x
+@Reorder:
+BN LRO; 7
+
+@Levels:	x x
+@Reorder:
+BN RLE; 7
+
+@Levels:	x x
+@Reorder:
+BN RLO; 7
+
+@Levels:	x x
+@Reorder:
+BN PDF; 7
+
+@Levels:	x x
+@Reorder:
+BN BN; 7
+
+@Levels:	0 x
+@Reorder:	0
+L LRE; 3
+
+@Levels:	0 x
+@Reorder:	0
+L LRO; 3
+
+@Levels:	0 x
+@Reorder:	0
+L RLE; 3
+
+@Levels:	0 x
+@Reorder:	0
+L RLO; 3
+
+@Levels:	0 x
+@Reorder:	0
+L PDF; 3
+
+@Levels:	0 x
+@Reorder:	0
+L BN; 3
+
+@Levels:	0 x
+@Reorder:	0
+EN LRE; 3
+
+@Levels:	0 x
+@Reorder:	0
+EN LRO; 3
+
+@Levels:	0 x
+@Reorder:	0
+EN RLE; 3
+
+@Levels:	0 x
+@Reorder:	0
+EN RLO; 3
+
+@Levels:	0 x
+@Reorder:	0
+EN PDF; 3
+
+@Levels:	0 x
+@Reorder:	0
+EN BN; 3
+
+@Levels:	0 x
+@Reorder:	0
+ES LRE; 3
+
+@Levels:	0 x
+@Reorder:	0
+ES LRO; 3
+
+@Levels:	0 x
+@Reorder:	0
+ES RLE; 3
+
+@Levels:	0 x
+@Reorder:	0
+ES RLO; 3
+
+@Levels:	0 x
+@Reorder:	0
+ES PDF; 3
+
+@Levels:	0 x
+@Reorder:	0
+ES BN; 3
+
+@Levels:	0 x
+@Reorder:	0
+ET LRE; 3
+
+@Levels:	0 x
+@Reorder:	0
+ET LRO; 3
+
+@Levels:	0 x
+@Reorder:	0
+ET RLE; 3
+
+@Levels:	0 x
+@Reorder:	0
+ET RLO; 3
+
+@Levels:	0 x
+@Reorder:	0
+ET PDF; 3
+
+@Levels:	0 x
+@Reorder:	0
+ET BN; 3
+
+@Levels:	0 x
+@Reorder:	0
+CS LRE; 3
+
+@Levels:	0 x
+@Reorder:	0
+CS LRO; 3
+
+@Levels:	0 x
+@Reorder:	0
+CS RLE; 3
+
+@Levels:	0 x
+@Reorder:	0
+CS RLO; 3
+
+@Levels:	0 x
+@Reorder:	0
+CS PDF; 3
+
+@Levels:	0 x
+@Reorder:	0
+CS BN; 3
+
+@Levels:	0 x
+@Reorder:	0
+NSM LRE; 3
+
+@Levels:	0 x
+@Reorder:	0
+NSM LRO; 3
+
+@Levels:	0 x
+@Reorder:	0
+NSM RLE; 3
+
+@Levels:	0 x
+@Reorder:	0
+NSM RLO; 3
+
+@Levels:	0 x
+@Reorder:	0
+NSM PDF; 3
+
+@Levels:	0 x
+@Reorder:	0
+NSM BN; 3
+
+@Levels:	0 x
+@Reorder:	0
+S LRE; 3
+
+@Levels:	0 x
+@Reorder:	0
+S LRO; 3
+
+@Levels:	0 x
+@Reorder:	0
+S RLE; 3
+
+@Levels:	0 x
+@Reorder:	0
+S RLO; 3
+
+@Levels:	0 x
+@Reorder:	0
+S PDF; 3
+
+@Levels:	0 x
+@Reorder:	0
+S BN; 3
+
+@Levels:	0 x
+@Reorder:	0
+WS LRE; 3
+
+@Levels:	0 x
+@Reorder:	0
+WS LRO; 3
+
+@Levels:	0 x
+@Reorder:	0
+WS RLE; 3
+
+@Levels:	0 x
+@Reorder:	0
+WS RLO; 3
+
+@Levels:	0 x
+@Reorder:	0
+WS PDF; 3
+
+@Levels:	0 x
+@Reorder:	0
+WS BN; 3
+
+@Levels:	0 x
+@Reorder:	0
+ON LRE; 3
+
+@Levels:	0 x
+@Reorder:	0
+ON LRO; 3
+
+@Levels:	0 x
+@Reorder:	0
+ON RLE; 3
+
+@Levels:	0 x
+@Reorder:	0
+ON RLO; 3
+
+@Levels:	0 x
+@Reorder:	0
+ON PDF; 3
+
+@Levels:	0 x
+@Reorder:	0
+ON BN; 3
+
+@Levels:	0 x
+@Reorder:	0
+LRI LRE; 3
+
+@Levels:	0 x
+@Reorder:	0
+LRI LRO; 3
+
+@Levels:	0 x
+@Reorder:	0
+LRI RLE; 3
+
+@Levels:	0 x
+@Reorder:	0
+LRI RLO; 3
+
+@Levels:	0 x
+@Reorder:	0
+LRI PDF; 3
+
+@Levels:	0 x
+@Reorder:	0
+LRI BN; 3
+
+@Levels:	0 x
+@Reorder:	0
+RLI LRE; 3
+
+@Levels:	0 x
+@Reorder:	0
+RLI LRO; 3
+
+@Levels:	0 x
+@Reorder:	0
+RLI RLE; 3
+
+@Levels:	0 x
+@Reorder:	0
+RLI RLO; 3
+
+@Levels:	0 x
+@Reorder:	0
+RLI PDF; 3
+
+@Levels:	0 x
+@Reorder:	0
+RLI BN; 3
+
+@Levels:	0 x
+@Reorder:	0
+FSI LRE; 3
+
+@Levels:	0 x
+@Reorder:	0
+FSI LRO; 3
+
+@Levels:	0 x
+@Reorder:	0
+FSI RLE; 3
+
+@Levels:	0 x
+@Reorder:	0
+FSI RLO; 3
+
+@Levels:	0 x
+@Reorder:	0
+FSI PDF; 3
+
+@Levels:	0 x
+@Reorder:	0
+FSI BN; 3
+
+@Levels:	0 x
+@Reorder:	0
+PDI LRE; 3
+
+@Levels:	0 x
+@Reorder:	0
+PDI LRO; 3
+
+@Levels:	0 x
+@Reorder:	0
+PDI RLE; 3
+
+@Levels:	0 x
+@Reorder:	0
+PDI RLO; 3
+
+@Levels:	0 x
+@Reorder:	0
+PDI PDF; 3
+
+@Levels:	0 x
+@Reorder:	0
+PDI BN; 3
+
+@Levels:	1 x
+@Reorder:	0
+R LRE; 7
+
+@Levels:	1 x
+@Reorder:	0
+R LRO; 7
+
+@Levels:	1 x
+@Reorder:	0
+R RLE; 7
+
+@Levels:	1 x
+@Reorder:	0
+R RLO; 7
+
+@Levels:	1 x
+@Reorder:	0
+R PDF; 7
+
+@Levels:	1 x
+@Reorder:	0
+R BN; 7
+
+@Levels:	1 x
+@Reorder:	0
+AL LRE; 7
+
+@Levels:	1 x
+@Reorder:	0
+AL LRO; 7
+
+@Levels:	1 x
+@Reorder:	0
+AL RLE; 7
+
+@Levels:	1 x
+@Reorder:	0
+AL RLO; 7
+
+@Levels:	1 x
+@Reorder:	0
+AL PDF; 7
+
+@Levels:	1 x
+@Reorder:	0
+AL BN; 7
+
+@Levels:	1 x
+@Reorder:	0
+ES LRE; 4
+
+@Levels:	1 x
+@Reorder:	0
+ES LRO; 4
+
+@Levels:	1 x
+@Reorder:	0
+ES RLE; 4
+
+@Levels:	1 x
+@Reorder:	0
+ES RLO; 4
+
+@Levels:	1 x
+@Reorder:	0
+ES PDF; 4
+
+@Levels:	1 x
+@Reorder:	0
+ES BN; 4
+
+@Levels:	1 x
+@Reorder:	0
+ET LRE; 4
+
+@Levels:	1 x
+@Reorder:	0
+ET LRO; 4
+
+@Levels:	1 x
+@Reorder:	0
+ET RLE; 4
+
+@Levels:	1 x
+@Reorder:	0
+ET RLO; 4
+
+@Levels:	1 x
+@Reorder:	0
+ET PDF; 4
+
+@Levels:	1 x
+@Reorder:	0
+ET BN; 4
+
+@Levels:	1 x
+@Reorder:	0
+CS LRE; 4
+
+@Levels:	1 x
+@Reorder:	0
+CS LRO; 4
+
+@Levels:	1 x
+@Reorder:	0
+CS RLE; 4
+
+@Levels:	1 x
+@Reorder:	0
+CS RLO; 4
+
+@Levels:	1 x
+@Reorder:	0
+CS PDF; 4
+
+@Levels:	1 x
+@Reorder:	0
+CS BN; 4
+
+@Levels:	1 x
+@Reorder:	0
+NSM LRE; 4
+
+@Levels:	1 x
+@Reorder:	0
+NSM LRO; 4
+
+@Levels:	1 x
+@Reorder:	0
+NSM RLE; 4
+
+@Levels:	1 x
+@Reorder:	0
+NSM RLO; 4
+
+@Levels:	1 x
+@Reorder:	0
+NSM PDF; 4
+
+@Levels:	1 x
+@Reorder:	0
+NSM BN; 4
+
+@Levels:	1 x
+@Reorder:	0
+S LRE; 4
+
+@Levels:	1 x
+@Reorder:	0
+S LRO; 4
+
+@Levels:	1 x
+@Reorder:	0
+S RLE; 4
+
+@Levels:	1 x
+@Reorder:	0
+S RLO; 4
+
+@Levels:	1 x
+@Reorder:	0
+S PDF; 4
+
+@Levels:	1 x
+@Reorder:	0
+S BN; 4
+
+@Levels:	1 x
+@Reorder:	0
+WS LRE; 4
+
+@Levels:	1 x
+@Reorder:	0
+WS LRO; 4
+
+@Levels:	1 x
+@Reorder:	0
+WS RLE; 4
+
+@Levels:	1 x
+@Reorder:	0
+WS RLO; 4
+
+@Levels:	1 x
+@Reorder:	0
+WS PDF; 4
+
+@Levels:	1 x
+@Reorder:	0
+WS BN; 4
+
+@Levels:	1 x
+@Reorder:	0
+ON LRE; 4
