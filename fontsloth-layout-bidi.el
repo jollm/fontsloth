@@ -187,7 +187,10 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                (setq valid-isolate-count
                      (1- valid-isolate-count))))
              (aset levels i
-                   (if (or overflow-match valid-match)
+                   (if (or overflow-match valid-match
+                           (and (> i 0)
+                                (memq (aref original-types (1- i))
+                                      '(LRE RLE LRO RLO))))
                        (car (car stack))
                      (if (fontsloth-layout-bidi--followed-by-text-p
                           original-types (1+ i))

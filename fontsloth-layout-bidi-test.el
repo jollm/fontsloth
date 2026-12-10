@@ -354,32 +354,33 @@ abc")
     (AN ES LRE (ltr (2 0 nil 0)) (auto (2 0 nil 0)) (rtl (2 1 nil 1)))
     (AN ON RLE (ltr (2 1 nil 0)) (auto (2 1 nil 0)) (rtl (2 1 nil 1)))
     (AN ON LRE (ltr (2 0 nil 0)) (auto (2 0 nil 0)) (rtl (2 1 nil 1))))
-  "Expected levels for the remaining isolate-after-embedding matrix.")
+  "Expected levels for the isolate-control-after-embedding matrix.")
 
-(ert-deftest fontsloth-layout-bidi-test-isolate-matrix-known-failure ()
-  "TR9-derived matrix for the remaining isolate/PDI reset family.
-This test is expected to fail until the unmatched-isolate reset heuristic
-is replaced.  Remove :expected-result once the matrix passes."
-  :expected-result :failed
+(ert-deftest fontsloth-layout-bidi-test-isolate-matrix ()
+  "TR9-derived matrix for unmatched isolate initiators and PDIs after embeddings."
   (let ((chars '((R . #x5D0) (L . ?a) (AN . #x661)
-                 (ES . ?+) (ON . ?!) (RLE . #x202B) (LRE . #x202A)))
-        (run 0))
+                 (ES . ?+) (ON . ?!)
+                 (RLE . #x202B) (LRE . #x202A)))
+        (controls '((LRI . #x2066) (PDI . #x2069))))
     (dolist (entry fontsloth-layout-bidi-test--isolate-matrix)
       (let* ((prefix (nth 0 entry))
              (separator (nth 1 entry))
-             (embedding (nth 2 entry))
-             (text (concat (string (alist-get prefix chars))
-                           (string (alist-get separator chars))
-                           (string (alist-get embedding chars))
-                           (string #x2066))))
-        (dolist (case (nthcdr 3 entry))
-          (let* ((direction (car case))
-                 (expected (cadr case))
-                 (actual (fontsloth-layout-bidi-test--levels
-                          text (unless (eq direction 'auto) direction))))
-            (setq run (1+ run))
-            (should (cl-loop for e in expected for a in actual
-                             always (or (null e) (= e a))))))))))
+             (embedding (nth 2 entry)))
+        (dolist (control controls)
+          (let ((text (concat (string (alist-get prefix chars))
+                              (string (alist-get separator chars))
+                              (string (alist-get embedding chars))
+                              (string (cdr control)))))
+            (dolist (case (nthcdr 3 entry))
+              ;; BidiTest has explicit LTR/RTL rows for this matrix; auto is
+              ;; covered by the conformance harness separately.
+              (unless (eq (car case) 'auto)
+                (let* ((direction (car case))
+                       (expected (cadr case))
+                       (actual (fontsloth-layout-bidi-test--levels
+                                text direction)))
+                  (should (cl-loop for e in expected for a in actual
+                                   always (or (null e) (= e a)))))))))))))
 
 (provide 'fontsloth-layout-bidi-test)
 
