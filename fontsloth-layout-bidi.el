@@ -131,7 +131,8 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
                     (cl-loop for j from (1+ i) below n
                              for type = (aref original-types j)
                              when (not (memq type
-                                             '(BN LRE RLE LRO RLO PDF)))
+                                             '(BN LRE RLE LRO RLO PDF
+                                                  LRI RLI FSI PDI)))
                              return t)))
                (aset levels i (if followed? (car (car stack)) base-level))))
            (let ((override (nth 1 (car stack))))
@@ -162,7 +163,7 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
           (let ((followed?
                  (cl-loop for j from (1+ i) below n
                           for type = (aref original-types j)
-                          when (not (memq type '(BN LRE RLE LRO RLO PDF)))
+                          when (not (memq type '(BN LRE RLE LRO RLO PDF LRI RLI FSI PDI)))
                           return t)))
             (unless followed?
               (aset levels i base-level))))))
