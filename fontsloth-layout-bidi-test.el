@@ -103,7 +103,24 @@
       (should (equal (fontsloth-layout-bidi-test--levels text)
                      expected)))))
 
-(provide 'fontsloth-layout-bidi-test)
+(ert-deftest fontsloth-layout-bidi-test-paragraphs ()
+  "Resolve each bidi paragraph with its own base direction."
+  (should (equal (fontsloth-layout-bidi-test--levels "abc
+אבג")
+                 '(0 0 0 0 1 1 1)))
+  (should (equal (fontsloth-layout-bidi-test--levels "אבג
+abc")
+                 '(1 1 1 1 0 0 0)))
+  (should (equal (fontsloth-layout-bidi-test--levels "abc
 
+אבג")
+                 '(0 0 0 0 0 1 1 1))))
+
+(ert-deftest fontsloth-layout-bidi-test-trailing-whitespace ()
+  "Reset trailing whitespace to the paragraph level."
+  (should (equal (fontsloth-layout-bidi-test--levels "abc  " 'rtl)
+                 '(2 2 2 1 1))))
+
+(provide 'fontsloth-layout-bidi-test)
 
 ;;; fontsloth-layout-bidi-test.el ends here

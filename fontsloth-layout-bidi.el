@@ -24,10 +24,10 @@
 
 ;;; Commentary:
 
-;; Core UAX #9 level resolution for fontsloth-layout.  This currently
-;; implements paragraph direction, explicit embeddings and isolates,
-;; weak types, bracket-pair resolution, neutral resolution, and implicit
-;; levels.
+;; Core UAX #9 level resolution for fontsloth-layout.  This implements
+;; paragraph splitting, explicit embeddings and isolates, weak types,
+;; bracket-pair resolution, neutral resolution, implicit levels, and
+;; paragraph-level trailing-whitespace handling.
 
 ;;; Code:
 
@@ -274,9 +274,9 @@ Return (LEVELS . TYPES) with BASE-LEVEL as the paragraph level."
         (when (memq type '(L EN AN))
           (aset levels i (1+ level)))))))
 
-(defun fontsloth-layout-bidi-resolve (text &optional direction)
-  "Return (LEVELS . BASE-LEVEL) for TEXT and DIRECTION.
-DIRECTION is `ltr', `rtl', or nil/`auto'."
+(defun fontsloth-layout-bidi--resolve-single (text &optional direction)
+  "Resolve TEXT as a single B-free paragraph using DIRECTION.
+Return (LEVELS . BASE-LEVEL)."
   (let* ((chars (vconcat text))
          (types (vconcat
                  (cl-loop for character across chars
@@ -297,10 +297,43 @@ DIRECTION is `ltr', `rtl', or nil/`auto'."
     (dotimes (i (length levels))
       (when (and (eq (aref types i) 'PDF) (> i 0))
         (aset levels i (aref levels (1- i)))))
-    (dotimes (i (length levels))
-      (when (memq (aref types i) '(B S))
-        (aset levels i base-level)))
+    (fontsloth-layout-bidi--resolve-trailing-whitespace
+     types levels base-level)
     (cons levels base-level)))
+
+(defun fontsloth-layout-bidi--resolve-trailing-whitespace
+    (types levels base-level)
+  "Reset trailing TYPES entries in LEVELS to BASE-LEVEL."
+  (let ((index (1- (length levels))))
+    (while (and (>= index 0)
+                (memq (aref types index) '(WS B S)))
+      (aset levels index base-level)
+      (setq index (1- index)))))
+
+(defun fontsloth-layout-bidi-resolve (text &optional direction)
+  "Return (LEVELS . BASE-LEVEL) for TEXT and DIRECTION.
+Each paragraph separated by a bidi paragraph separator is resolved
+independently.  DIRECTION is `ltr', `rtl', or nil/`auto'."
+  (let ((chars (vconcat text))
+        (start 0)
+        (levels nil)
+        (first-base nil))
+    (dotimes (i (length chars))
+      (when (eq (fontsloth-layout-bidi--class (aref chars i)) 'B)
+        (let* ((part (substring text start i))
+               (result (fontsloth-layout-bidi--resolve-single
+                        part direction))
+               (base (cdr result)))
+          (unless first-base (setq first-base base))
+          (setq levels (append levels (append (car result) nil)))
+          (setq levels (append levels (list base)))
+          (setq start (1+ i)))))
+    (let* ((part (substring text start))
+           (result (fontsloth-layout-bidi--resolve-single part direction))
+           (base (cdr result)))
+      (unless first-base (setq first-base base))
+      (setq levels (append levels (append (car result) nil))))
+    (cons (vconcat levels) (or first-base 0))))
 
 (provide 'fontsloth-layout-bidi)
 ;;; fontsloth-layout-bidi.el ends here
