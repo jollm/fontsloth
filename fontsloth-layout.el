@@ -69,7 +69,9 @@
                (:copier nil))
   "Describe a position in a text layout."
   (key nil :type 'fontsloth-layout-glyph-raster-config)
-  (parent nil :type 'character)
+  (parent nil :type 'character
+          :documentation
+          "First source character of this glyph's cluster.")
   (x nil :type 'number)
   (y nil :type 'number)
   (width nil :type 'fixed)
@@ -78,7 +80,7 @@
   (font-index 0 :type 'fixed)
   (logical-index 0 :type 'fixed
                  :documentation
-                 "Index of the source character in the appended text.")
+                 "Index of the first source character of this glyph's cluster.")
   (bidi-level 0 :type 'fixed
                :documentation
                "Resolved bidi embedding level for this glyph.")
@@ -375,11 +377,27 @@ raw-glyph-id.  MIRRORed characters are resolved first at odd LVL."
           (cons 'raw-glyph-id
                 (fontsloth-font-glyph-id primary-font character)))))
 
+(defun fontsloth-layout--unit-metrics (unit char-data px)
+  "Return metrics for UNIT, or empty metrics when it has no glyph.
+CHAR-DATA decides whether control characters are zero-width.  PX is the
+font scale."
+  (if (or (null unit)
+          (null (alist-get 'glyph-id unit))
+          (fontsloth-layout-linebreak-char-data-control-p char-data))
+      (fontsloth-metrics-create)
+    (fontsloth-font-metrics (alist-get 'font unit)
+                            (alist-get 'glyph-id unit) px)))
+
 (defun fontsloth-layout--shape-run
     (text start end infos font-index font style unit-at)
   "Shape TEXT from START to END and store the glyph units in UNIT-AT.
 INFOS holds the per-character resolution for TEXT.  FONT is the run's
-font and FONT-INDEX its index.  STYLE supplies the feature overrides."
+font and FONT-INDEX its index.  STYLE supplies the feature overrides.
+
+UNIT-AT entries are lists of units.  A glyph whose cluster matches the
+previous glyph's cluster is appended at the same source character
+instead of replacing it, and a cluster that regresses is clamped to the
+previous unit's start, so no shaped glyph is dropped."
   (let* ((run-text
           (apply #'string
                  (cl-loop for index from start below end
@@ -388,29 +406,34 @@ font and FONT-INDEX its index.  STYLE supplies the feature overrides."
          (glyphs (fontsloth-shape-glyphs
                   font run-text nil nil
                   (fontsloth-layout-text-style-feature-tags style))))
-    (cl-loop for glyph in glyphs
-             for next in (append (cdr glyphs) (list nil))
-             for cluster = (fontsloth-shape-glyph-cluster glyph)
-             for next-cluster = (if next
-                                    (fontsloth-shape-glyph-cluster next)
-                                  (- end start))
-             for unit-start = (+ start cluster)
-             for unit-end = (min end (+ start (max (1+ cluster)
-                                                   next-cluster)))
-             when (< unit-start end)
-             do (aset unit-at unit-start
-                      (list (cons 'start unit-start)
-                            (cons 'end unit-end)
-                            (cons 'glyph-id
-                                  (fontsloth-shape-glyph-glyph-id glyph))
-                            (cons 'font-index font-index)
-                            (cons 'font font)
-                            (cons 'real t)
-                            (cons 'display-character
-                                  (alist-get 'display-character
-                                             (aref infos unit-start)))
-                            (cons 'last-character
-                                  (aref text (1- unit-end))))))))
+    (let ((previous-start -1))
+      (cl-loop for glyph in glyphs
+               for next in (append (cdr glyphs) (list nil))
+               for cluster = (fontsloth-shape-glyph-cluster glyph)
+               for next-cluster = (if next
+                                      (fontsloth-shape-glyph-cluster next)
+                                    (- end start))
+               for unit-start = (max previous-start (+ start cluster))
+               for unit-end = (max (1+ unit-start)
+                                   (min end (+ start next-cluster)))
+               when (< unit-start end)
+               do (aset unit-at unit-start
+                        (append
+                         (aref unit-at unit-start)
+                         (list
+                          (list (cons 'start unit-start)
+                                (cons 'end unit-end)
+                                (cons 'glyph-id
+                                      (fontsloth-shape-glyph-glyph-id glyph))
+                                (cons 'font-index font-index)
+                                (cons 'font font)
+                                (cons 'real t)
+                                (cons 'display-character
+                                      (alist-get 'display-character
+                                                 (aref infos unit-start)))
+                                (cons 'last-character
+                                      (aref text (1- unit-end)))))))
+               do (setq previous-start unit-start)))))
 
 (defun fontsloth-layout--shape-units (text levels fonts font-indices
                                            primary-font style)
@@ -437,15 +460,16 @@ font, bidi level, and non-real-glyph boundaries."
           (if (not (alist-get 'real info))
               (progn
                 (aset unit-at i
-                      (list (cons 'start i)
-                            (cons 'end (1+ i))
-                            (cons 'glyph-id (alist-get 'glyph-id info))
-                            (cons 'font-index font-index)
-                            (cons 'font (alist-get 'font info))
-                            (cons 'real nil)
-                            (cons 'display-character
-                                  (alist-get 'display-character info))
-                            (cons 'last-character (aref text i))))
+                      (list
+                       (list (cons 'start i)
+                             (cons 'end (1+ i))
+                             (cons 'glyph-id (alist-get 'glyph-id info))
+                             (cons 'font-index font-index)
+                             (cons 'font (alist-get 'font info))
+                             (cons 'real nil)
+                             (cons 'display-character
+                                   (alist-get 'display-character info))
+                             (cons 'last-character (aref text i)))))
                 (setq i (1+ i)))
             (let ((end (1+ i)))
               (while (and (< end n)
@@ -506,7 +530,7 @@ font, bidi level, and non-real-glyph boundaries."
              for level = (aref levels logical-index)
              for base = (aref bases logical-index)
              for info = (aref infos logical-index)
-             for unit = (aref unit-at logical-index)
+             for units = (aref unit-at logical-index)
              with prev-char = nil
              with prev-font-index = nil
              with prev-real? = nil
@@ -521,19 +545,8 @@ font, bidi level, and non-real-glyph boundaries."
                       (if (alist-get 'real info)
                           (alist-get 'glyph-id info)
                         (or (alist-get 'raw-glyph-id info) 0))))
-                    (glyph-id (and unit (alist-get 'glyph-id unit)))
-                    (selected-font-index
-                     (and unit (alist-get 'font-index unit)))
-                    (selected-font (and unit (alist-get 'font unit)))
-                    (display-character
-                     (and unit (alist-get 'display-character unit)))
-                    ((cl-struct fontsloth-metrics
-                                width height advance-width bounds)
-                     (if (or (not glyph-id)
-                             (fontsloth-layout-linebreak-char-data-control-p
-                              char-data))
-                         (fontsloth-metrics-create)
-                       (fontsloth-font-metrics selected-font glyph-id px)))
+                    ((cl-struct fontsloth-metrics advance-width)
+                     (fontsloth-layout--unit-metrics (car units) char-data px))
                     (advance (round advance-width)))
                (when (<= (fontsloth-layout-linebreak-data-bits
                           (fontsloth-layout-linebreak-prev layout))
@@ -571,52 +584,65 @@ font, bidi level, and non-real-glyph boundaries."
                        (fontsloth-layout-line-metrics layout))
                  (setf (fontsloth-layout-start-pos layout)
                        (fontsloth-layout-linebreak-pos layout)))
-               (when glyph-id
-                 (pcase-let* (((cl-struct fontsloth-glyph-outline-bounds
+               (dolist (unit units)
+                 (when-let* ((glyph-id (alist-get 'glyph-id unit))
+                             (selected-font (alist-get 'font unit))
+                             (selected-font-index
+                              (alist-get 'font-index unit)))
+                   (pcase-let* (((cl-struct fontsloth-metrics
+                                            width height advance-width bounds)
+                                 (fontsloth-layout--unit-metrics
+                                  unit char-data px))
+                                ((cl-struct fontsloth-glyph-outline-bounds
                                           xmin ymin (height bounds.height))
-                               bounds)
-                              (y (if flip
-                                     (floor (- (* -1 bounds.height) ymin))
-                                   (floor ymin)))
-                              (should-kern? (and horizontal-kern?
-                                                 (not line-start?) prev-char
-                                                 prev-real?
-                                                 (eq prev-font-index
-                                                     selected-font-index)))
-                              (kern (if should-kern?
-                                        (fontsloth-font-horizontal-kern-by-code-point
-                                         selected-font prev-char
-                                         display-character px)
-                                      0)))
-                   (when (/= 0 kern)
-                     (fontsloth:verbose* fontsloth-log "kerning %s %s by %s"
-                                         prev-char character kern))
-                   (push
-                    (fontsloth-layout-glyph-position-create
-                     :key (fontsloth-layout-glyph-raster-config-create
-                           :glyph-id glyph-id
-                           :px px
-                           :font-identity (fontsloth-font-identity selected-font))
-                     :parent character
-                     :x (floor (+ (fontsloth-layout-current-pos layout)
-                                  xmin kern))
-                     :y y
-                     :width width
-                     :height height
-                     :char-data char-data
-                     :font-index selected-font-index
-                     :logical-index logical-index
-                     :bidi-level level
-                     :bidi-base-level base
-                     :advance advance
-                     :x-offset (+ xmin kern)
-                     :user-data user-data)
-                    (fontsloth-layout-glyphs layout))
-                   (setf (fontsloth-layout-current-pos layout)
-                         (+ kern advance (fontsloth-layout-current-pos layout))
-                         prev-char (alist-get 'last-character unit)
-                         prev-font-index selected-font-index
-                         prev-real? (alist-get 'real info))))))
+                                 bounds)
+                                (y (if flip
+                                       (floor (- (* -1 bounds.height) ymin))
+                                     (floor ymin)))
+                                (advance (round advance-width))
+                                (display-character
+                                 (alist-get 'display-character unit))
+                                (should-kern? (and horizontal-kern?
+                                                   (not line-start?) prev-char
+                                                   prev-real?
+                                                   (eq prev-font-index
+                                                       selected-font-index)))
+                                (kern (if should-kern?
+                                          (fontsloth-font-horizontal-kern-by-code-point
+                                           selected-font prev-char
+                                           display-character px)
+                                        0)))
+                     (when (/= 0 kern)
+                       (fontsloth:verbose* fontsloth-log "kerning %s %s by %s"
+                                           prev-char character kern))
+                     (push
+                      (fontsloth-layout-glyph-position-create
+                       :key (fontsloth-layout-glyph-raster-config-create
+                             :glyph-id glyph-id
+                             :px px
+                             :font-identity (fontsloth-font-identity
+                                             selected-font))
+                       :parent character
+                       :x (floor (+ (fontsloth-layout-current-pos layout)
+                                    xmin kern))
+                       :y y
+                       :width width
+                       :height height
+                       :char-data char-data
+                       :font-index selected-font-index
+                       :logical-index logical-index
+                       :bidi-level level
+                       :bidi-base-level base
+                       :advance advance
+                       :x-offset (+ xmin kern)
+                       :user-data user-data)
+                      (fontsloth-layout-glyphs layout))
+                     (setf (fontsloth-layout-current-pos layout)
+                           (+ kern advance
+                              (fontsloth-layout-current-pos layout))
+                           prev-char (alist-get 'last-character unit)
+                           prev-font-index selected-font-index
+                           prev-real? (alist-get 'real unit)))))))
     (when-let* ((line (car (fontsloth-layout-line-metrics layout))))
       (setf (fontsloth-layout-line-metrics-padding line)
             (- max-width (- (fontsloth-layout-current-pos layout)

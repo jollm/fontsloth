@@ -63,6 +63,8 @@
   multiple lines.
 - Layout linebreak indices use the live glyph count instead of a stale
   local value.
+- Shaped glyphs that share a source cluster are all emitted.  The layout
+  unit map no longer overwrites them.
 
 * 0.21.1
 

@@ -255,6 +255,39 @@ EUSER-DATA expected user data"
                     (nth 1 output))))
       (should (eq ?k (fontsloth-layout-glyph-position-parent (nth 1 output)))))))
 
+(ert-deftest fontsloth-layout-test-shaping-duplicate-clusters ()
+  "Glyphs sharing a cluster are all emitted instead of overwritten."
+  (skip-unless (f-exists-p fontsloth-layout-test--font))
+  (let* ((font (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+         (layout (fontsloth-layout-create)))
+    (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+    (cl-letf (((symbol-function 'fontsloth-shape-glyphs)
+               (lambda (run-font text &optional _script _lang _tags)
+                 (unless (equal text "ab")
+                   (error "Unexpected shaping run %S" text))
+                 (list (fontsloth-shape-glyph-create
+                        :glyph-id (fontsloth-font-glyph-id run-font ?a)
+                        :cluster 0)
+                       (fontsloth-shape-glyph-create
+                        :glyph-id (fontsloth-font-glyph-id run-font ?b)
+                        :cluster 0)))))
+      (fontsloth-layout-append
+       layout `(,font)
+       (fontsloth-layout-text-style-create
+        :text "ab" :px 35.0 :font-index 0
+        :horizontal-kern? nil)))
+    (let ((output (fontsloth-layout-finalize layout)))
+      (should (= 2 (length output)))
+      (should (equal (list (fontsloth-font-glyph-id font ?a)
+                           (fontsloth-font-glyph-id font ?b))
+                     (mapcar (lambda (position)
+                               (fontsloth-layout-glyph-raster-config-glyph-id
+                                (fontsloth-layout-glyph-position-key position)))
+                             output)))
+      (should (equal '(0 0)
+                     (mapcar #'fontsloth-layout-glyph-position-logical-index
+                             output))))))
+
 (ert-deftest fontsloth-layout-test-missing-glyph-linebreak ()
   "A missing glyph must still advance the linebreak state."
   (skip-unless (f-exists-p fontsloth-layout-test--font))
