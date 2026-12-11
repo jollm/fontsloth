@@ -33,6 +33,7 @@
     "fontsloth-layout-lb-tables.el"
     "fontsloth-layout-linebreak.el"
     "fontsloth-line.el"
+    "fontsloth-shape.el"
     "fontsloth-log.el"
     "fontsloth-otf--mac-names.el"
     "fontsloth-otf-.el"
