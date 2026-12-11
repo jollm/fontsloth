@@ -756,5 +756,24 @@ single-subtable lookup."
                                     (cons (cons 'mark-filtering-set 1)
                                           mark-lookup)))))))))
 
+(ert-deftest fontsloth-shape-test-script-tag ()
+  "Map characters to OpenType script tags."
+  (should (equal "latn" (fontsloth-shape-script-tag ?a)))
+  (should (equal "arab" (fontsloth-shape-script-tag ?ب)))
+  (should-not (fontsloth-shape-script-tag ?\s))
+  (should-not (fontsloth-shape-script-tag ?\u064e)))
+
+(ert-deftest fontsloth-shape-test-script-runs ()
+  "Segment text into script runs, extending runs with Common characters."
+  (should (equal '((0 3 "latn"))
+                 (fontsloth-shape-script-runs "abc")))
+  (should (equal '((0 2 "latn") (2 4 "arab"))
+                 (fontsloth-shape-script-runs "abبب")))
+  (should (equal '((0 3 "arab"))
+                 (fontsloth-shape-script-runs " بب")))
+  (should (equal '((0 3 "arab") (3 5 "latn"))
+                 (fontsloth-shape-script-runs "بب ab")))
+  (should-not (fontsloth-shape-script-runs "")))
+
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here

@@ -25,6 +25,10 @@
   mark attachment type, and marks outside its mark filtering set are
   skipped, including when matching contextual input, backtrack, and
   lookahead sequences.
+- Script itemization: `fontsloth-shape-script-tag` maps a character to
+  an OpenType script tag, and `fontsloth-shape-script-runs` segments
+  text into (START END SCRIPT-TAG) runs, extending each run through
+  Common and Inherited characters.
 - Per-character font fallback through
   `fontsloth-layout-text-style-fallback-font-indices`.  Each character
   uses the first font in the primary-plus-fallback list with a real

@@ -957,5 +957,54 @@ when listed in `fontsloth-shape-default-feature-tags'."
          (lookups (fontsloth-shape--lookups data script lang feature-tags)))
     (fontsloth-shape-apply-lookups glyphs lookups lookup-list)))
 
+(defconst fontsloth-shape-script-tags
+  '((latin . "latn") (greek . "grek") (cyrillic . "cyrl")
+    (arabic . "arab") (hebrew . "hebr") (armenian . "armn")
+    (georgian . "geor") (devanagari . "deva") (bengali . "beng")
+    (thai . "thai") (han . "hani") (kana . "kana") (hangul . "hang")
+    (khmer . "khmr") (myanmar . "mymr") (tamil . "taml")
+    (telugu . "telu") (kannada . "knda") (malayalam . "mlym")
+    (gujarati . "gujr") (gurmukhi . "guru") (oriya . "orya")
+    (sinhala . "sinh") (lao . "lao ") (tibetan . "tibt"))
+  "Emacs script symbols mapped to OpenType script tags.")
+
+(defconst fontsloth-shape--common-categories
+  '(Zs Zl Zp Cc Cf Co Cn Cs Nd Nl No Mc Me Mn
+    Pc Pd Pe Pf Pi Po Ps Sc Sk Sm So)
+  "Unicode general categories treated as Common or Inherited script.")
+
+(defun fontsloth-shape-script-tag (character)
+  "Return CHARACTER's OpenType script tag, or nil for Common/Inherited."
+  (unless (memq (get-char-code-property character 'general-category)
+                fontsloth-shape--common-categories)
+    (cdr (assq (aref char-script-table character)
+               fontsloth-shape-script-tags))))
+
+(defun fontsloth-shape-script-runs (text)
+  "Return script runs for TEXT as (START END SCRIPT-TAG) lists.
+Characters whose script is Common or Inherited extend the preceding
+run, or the following run when they begin TEXT.  SCRIPT-TAG is nil when
+TEXT has no character with a concrete script.  Returns nil for empty
+TEXT."
+  (when (> (length text) 0)
+    (let ((runs nil)
+          (start 0)
+          (current nil))
+      (dotimes (i (length text))
+        (let ((tag (fontsloth-shape-script-tag (aref text i))))
+          (when tag
+            (when (and current (not (equal tag current)))
+              (push (list start i current) runs)
+              (setq start i))
+            (setq current tag))))
+      (push (list start (length text) current) runs)
+      (let* ((runs (nreverse runs))
+             (first (cl-loop for run in runs
+                             when (nth 2 run) return (nth 2 run))))
+        (mapcar (lambda (run)
+                  (list (nth 0 run) (nth 1 run)
+                        (or (nth 2 run) first)))
+                runs)))))
+
 (provide 'fontsloth-shape)
 ;;; fontsloth-shape.el ends here
