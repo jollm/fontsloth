@@ -463,13 +463,6 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos'")
       (aset values i (fontsloth-otf-typo--read-u16 data (+ offset (* i 2)))))
     values))
 
-(defun fontsloth-otf-typo--gsub-offset-valid-p (data relative offset)
-  "Return non-nil when RELATIVE offset OFFSET is usable in DATA.
-A zero or out-of-range relative offset is treated as an absent table,
-which matches HarfBuzz and fontTools tolerance for pruned subtables."
-  (and (> relative 0)
-       (< offset (length data))))
-
 (defun fontsloth-otf-typo--parse-gsub-class-def (data offset)
   "Parse a GSUB class definition table from DATA at OFFSET."
   (let ((format (fontsloth-otf-typo--read-u16 data offset)))
@@ -638,6 +631,13 @@ which matches HarfBuzz and fontTools tolerance for pruned subtables."
                 (fontsloth-otf-typo--parse-gsub-lookup-records
                  data subst-offset subst-count)))))
 
+(defun fontsloth-otf-typo--gsub-offset-valid-p (data relative offset)
+  "Return non-nil when RELATIVE offset OFFSET is usable in DATA.
+A zero or out-of-range relative offset is treated as an absent table,
+which matches HarfBuzz and fontTools tolerance for pruned subtables."
+  (and (> relative 0)
+       (< offset (length data))))
+
 (defun fontsloth-otf-typo--parse-gsub-chain-rule-set (data offset)
   "Parse one GSUB ChainSubRuleSet or ChainSubClassSet from DATA at OFFSET."
   (let* ((count (fontsloth-otf-typo--read-u16 data offset))
@@ -645,9 +645,12 @@ which matches HarfBuzz and fontTools tolerance for pruned subtables."
                    data (+ offset 2) count))
          (rules (make-vector count nil)))
     (dotimes (i count)
-      (aset rules i
-            (fontsloth-otf-typo--parse-gsub-chain-rule
-             data (+ offset (aref offsets i)))))
+      (let ((relative (aref offsets i)))
+        (aset rules i
+              (when (fontsloth-otf-typo--gsub-offset-valid-p
+                     data relative (+ offset relative))
+                (fontsloth-otf-typo--parse-gsub-chain-rule
+                 data (+ offset relative))))))
     (list (cons 'rule-count count)
           (cons 'rule-offsets offsets)
           (cons 'rules rules))))
@@ -662,9 +665,12 @@ DATA is the GSUB table and OFFSET is the subtable offset."
                        data (+ offset 6) set-count))
          (sets (make-vector set-count nil)))
     (dotimes (i set-count)
-      (aset sets i
-            (fontsloth-otf-typo--parse-gsub-chain-rule-set
-             data (+ offset (aref set-offsets i)))))
+      (let ((relative (aref set-offsets i)))
+        (aset sets i
+              (when (fontsloth-otf-typo--gsub-offset-valid-p
+                     data relative (+ offset relative))
+                (fontsloth-otf-typo--parse-gsub-chain-rule-set
+                 data (+ offset relative))))))
     (list (cons 'format 1)
           (cons 'coverage-offset coverage-offset)
           (cons 'coverage
@@ -690,9 +696,12 @@ DATA is the GSUB table and OFFSET is the subtable offset."
                        data (+ offset 12) set-count))
          (sets (make-vector set-count nil)))
     (dotimes (i set-count)
-      (aset sets i
-            (fontsloth-otf-typo--parse-gsub-chain-rule-set
-             data (+ offset (aref set-offsets i)))))
+      (let ((relative (aref set-offsets i)))
+        (aset sets i
+              (when (fontsloth-otf-typo--gsub-offset-valid-p
+                     data relative (+ offset relative))
+                (fontsloth-otf-typo--parse-gsub-chain-rule-set
+                 data (+ offset relative))))))
     (list (cons 'format 2)
           (cons 'coverage-offset coverage-offset)
           (cons 'coverage

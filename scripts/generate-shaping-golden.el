@@ -64,6 +64,44 @@
     (:label "source-sans-hello"
      :font "SourceSansVariable-Roman-subset.ttf"
      :text "Hello")
+    (:label "firacode-ligature-eqeq"
+     :font "FiraCode-Regular-subset.ttf"
+     :text "==")
+    (:label "firacode-ligature-fatarrow"
+     :font "FiraCode-Regular-subset.ttf"
+     :text "=>")
+    (:label "firacode-ligature-neq"
+     :font "FiraCode-Regular-subset.ttf"
+     :text "!=")
+    (:label "firacode-ligature-triple-eq"
+     :font "FiraCode-Regular-subset.ttf"
+     :text "===")
+    (:label "firacode-no-ligature"
+     :font "FiraCode-Regular-subset.ttf"
+     :text "-")
+    (:label "firacode-colon-colon"
+     :font "FiraCode-Regular-subset.ttf"
+     :text "::")
+    (:label "firacode-ligature-disabled"
+     :font "FiraCode-Regular-subset.ttf"
+     :text "=="
+     :feature-tags (("calt" . nil))
+     :hb-features "-calt")
+    (:label "arabic-isolated"
+     :font "NotoSansArabic-Regular-subset.otf"
+     :text "ا")
+    (:label "arabic-joining"
+     :font "NotoSansArabic-Regular-subset.otf"
+     :text "بب")
+    (:label "arabic-lam-alef"
+     :font "NotoSansArabic-Regular-subset.otf"
+     :text "لا")
+    (:label "arabic-mark"
+     :font "NotoSansArabic-Regular-subset.otf"
+     :text "مَ")
+    (:label "arabic-word"
+     :font "NotoSansArabic-Regular-subset.otf"
+     :text "سلام")
     (:label "combining-mark-cluster"
      :font "IBMPlexSerif-Regular-subset.otf"
      :text "e\u0301x")

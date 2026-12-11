@@ -501,6 +501,21 @@ lookup must both report -5."
     (should (= 1 (alist-get 'format wrapped)))
     (should (= 200 (aref (alist-get 'substitute-glyph-ids wrapped) 0)))))
 
+(ert-deftest fontsloth-otf-typo-test-gsub-chain-pruned-offsets ()
+  "Treat zero or out-of-range chain rule-set and rule offsets as absent."
+  (let* ((format2 (vconcat
+                   (list 0 2 0 16 0 0 0 0 0 0 0 2 0 0 0 0) ; pruned sets
+                   (list 0 1 0 1 0 100)))                  ; coverage at 16
+         (subtable
+          (fontsloth-otf-typo--parse-gsub-chain-context-subtable format2 0))
+         (rule-set (fontsloth-otf-typo--parse-gsub-chain-rule-set
+                    (vconcat (list 0 1 0 0)) 0)))
+    (should (= 2 (alist-get 'chain-sub-class-set-count subtable)))
+    (should (equal [nil nil]
+                   (alist-get 'chain-sub-class-sets subtable)))
+    (should (= 1 (alist-get 'rule-count rule-set)))
+    (should (equal [nil] (alist-get 'rules rule-set)))))
+
 (ert-deftest fontsloth-otf-typo-test-gsub-extension ()
   "Parse a GSUB type-7 extension subtable wrapping a type-1 subtable."
   (let* ((bytes (vconcat

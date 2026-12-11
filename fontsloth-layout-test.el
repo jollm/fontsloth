@@ -288,6 +288,31 @@ EUSER-DATA expected user data"
                      (mapcar #'fontsloth-layout-glyph-position-logical-index
                              output))))))
 
+(ert-deftest fontsloth-layout-test-fira-code-ligature ()
+  "Layout uses the shaped calt glyphs from the Fira Code fixture."
+  (skip-unless (fontsloth-test--fixture-font-p "FiraCode-Regular-subset.ttf"))
+  (let* ((path (fontsloth-test--fixture-font "FiraCode-Regular-subset.ttf"))
+         (font (fontsloth-load-font path :cache 'bypass))
+         (layout (fontsloth-layout-create))
+         (shaped (fontsloth-shape-glyphs font "=>" nil nil nil)))
+    (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+    (fontsloth-layout-append
+     layout `(,font)
+     (fontsloth-layout-text-style-create
+      :text "=>" :px 20.0 :font-index 0
+      :horizontal-kern? nil))
+    (let ((output (fontsloth-layout-finalize layout)))
+      (should (= 2 (length shaped)))
+      (should (= 2 (length output)))
+      (should (equal (mapcar #'fontsloth-shape-glyph-glyph-id shaped)
+                     (mapcar (lambda (position)
+                               (fontsloth-layout-glyph-raster-config-glyph-id
+                                (fontsloth-layout-glyph-position-key position)))
+                             output)))
+      (should (equal '(0 1)
+                     (mapcar #'fontsloth-layout-glyph-position-logical-index
+                             output))))))
+
 (ert-deftest fontsloth-layout-test-missing-glyph-linebreak ()
   "A missing glyph must still advance the linebreak state."
   (skip-unless (f-exists-p fontsloth-layout-test--font))

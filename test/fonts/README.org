@@ -84,3 +84,56 @@ pyftsubset SourceSansVariable-Roman.ttf \
   --output-file=test/fonts/SourceSansVariable-Roman-subset.ttf \
   --unicodes='U+0020-007E' --layout-features='' --name-IDs='*'
 #+end_src
+
+* Fira Code subset
+
+=FiraCode-Regular-subset.ttf= is a subset of Fira Code 6.002, used for
+GSUB =calt= programming-ligature tests.  It keeps the printable ASCII
+range and the =calt= and =ccmp= features, so representative ligature
+families (=="==, ===, =>, !=, ...=) still substitute.  It is
+redistributed under the SIL Open Font License 1.1.  See =OFL.txt=.
+
+Copyright 2014-2021 The Fira Code Project Authors
+(https://github.com/tonsky/FiraCode).
+
+Regenerate from =FiraCode-Regular.ttf= with:
+
+#+begin_src shell
+pyftsubset FiraCode-Regular.ttf \
+  --output-file=test/fonts/FiraCode-Regular-subset.ttf \
+  --unicodes='U+0020-007E' \
+  --layout-features='calt,ccmp,liga,clig,kern,mark,mkmk' \
+  --name-IDs='*' --name-legacy --name-languages='*' \
+  --glyph-names --notdef-outline --recommended-glyphs
+#+end_src
+
+The subsetting leaves an empty =ChainSubClassSet= with a zero offset,
+which real shapers tolerate.  The fixture therefore also covers
+fontsloth's tolerance of pruned contextual rule sets.
+
+* Noto Sans Arabic subset
+
+=NotoSansArabic-Regular-subset.otf= is a subset of Noto Sans Arabic
+2.013, used for Arabic shaping tests.  It keeps the Arabic block plus
+ZWNJ/ZWJ and the =init=, =medi=, =fina=, =rlig=, =ccmp=, and =liga=
+features, plus =kern=, =mark=, and =mkmk= positioning.  It is
+redistributed under the SIL Open Font License 1.1.  See =OFL.txt=.
+
+Copyright 2022 The Noto Project Authors
+(https://github.com/notofonts/arabic).
+
+Regenerate from =NotoSansArabic-Regular.otf= with:
+
+#+begin_src shell
+pyftsubset NotoSansArabic-Regular.otf \
+  --output-file=test/fonts/NotoSansArabic-Regular-subset.otf \
+  --unicodes='U+0020,U+0600-06FF,U+200C-200D' \
+  --layout-features='ccmp,init,medi,fina,rlig,liga,calt,mark,mkmk,curs,kern,rtlm,locl' \
+  --name-IDs='*' --name-legacy --name-languages='*' \
+  --glyph-names --notdef-outline --recommended-glyphs
+#+end_src
+
+The subset covers isolated, initial, medial, and final joining forms,
+the mandatory lam-alef ligature, and combining marks.  HarfBuzz performs
+joining analysis and RTL reordering, so the shaping oracle marks those
+cases =:expected-fail= until fontsloth implements them.

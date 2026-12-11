@@ -32,6 +32,12 @@
   cases record known gaps (combining-mark cluster merging, RTL
   mirroring) and fail once they start matching.  Regenerate with
   `scripts/generate-shaping-golden.el`.
+- Two shaping fixtures: `test/fonts/FiraCode-Regular-subset.ttf`
+  (Fira Code 6.002; `calt` programming ligatures such as `==`, `===`,
+  `=>`, and `!=`) and `test/fonts/NotoSansArabic-Regular-subset.otf`
+  (Noto Sans Arabic 2.013; joining forms, lam-alef, and combining
+  marks).  Both are SIL OFL 1.1 subsets; the oracle exercises them and
+  records the Arabic joining and RTL cases as `:expected-fail`.
 - `fontsloth-font-identity`, a stable identity incorporating source
   hash, TTC collection index, variation coordinates, and glyph scale.
 - `fontsloth-layout-glyph-position-font-index`, recording which font
@@ -71,6 +77,9 @@
   local value.
 - Shaped glyphs that share a source cluster are all emitted.  The layout
   unit map no longer overwrites them.
+- GSUB chain-context parsing tolerates zero or out-of-range rule-set and
+  rule offsets, which subset tools leave behind when they prune rules.
+  Such offsets are treated as absent instead of crashing font loading.
 
 * 0.21.1
 
