@@ -26,6 +26,12 @@
 - A `feature-tags` alist option for `fontsloth-layout-text-style`, for
   enabling or disabling OpenType features by tag, e.g.
   `(("liga" . t) ("calt" . t) ("ss01" . nil))`.
+- A HarfBuzz shaping oracle: `fontsloth-shape-hb-test.el` compares
+  `fontsloth-shape` glyph ids and clusters against committed
+  `hb-shape` output in `test/data/shaping-golden.el`.  `:expected-fail`
+  cases record known gaps (combining-mark cluster merging, RTL
+  mirroring) and fail once they start matching.  Regenerate with
+  `scripts/generate-shaping-golden.el`.
 - `fontsloth-font-identity`, a stable identity incorporating source
   hash, TTC collection index, variation coordinates, and glyph scale.
 - `fontsloth-layout-glyph-position-font-index`, recording which font

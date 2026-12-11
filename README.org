@@ -398,6 +398,17 @@ outline algorithm change:
 emacs --batch -L . -l scripts/generate-outline-golden.el
 #+end_src
 
+Shaping is checked against a committed HarfBuzz oracle in
+=fontsloth-shape-hb-test.el=.  =test/data/shaping-golden.el= records the
+glyph ids and clusters produced by =hb-shape=.  =:pass= cases must match
+=fontsloth-shape=, and =:expected-fail= cases document known gaps and
+start failing once they are fixed.  Regenerating the oracle requires
+=hb-shape= on =PATH=:
+
+#+begin_src shell
+emacs --batch -L . -l scripts/generate-shaping-golden.el
+#+end_src
+
 ** Benchmark
 #+begin_src shell
 # fixtures only
