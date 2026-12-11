@@ -52,6 +52,11 @@
   or 0 disables the tag, and contextual records inherit the outer
   lookup's value.  The Fira Code fixture now keeps `aalt`, and the
   HarfBuzz oracle covers `aalt=0`, `aalt=1`, and `aalt=2`.
+- Shaping applies context (type-5) and reverse chaining (type-8)
+  substitutions, in contextual records as well as at the top level.
+  Type-5 formats 1, 2, and 3 match input sequences, classes, or
+  coverages.  type-8 walks the sequence from the end and matches
+  backtrack and lookahead coverages before replacing the covered glyph.
 - `fontsloth-font-identity`, a stable identity incorporating source
   hash, TTC collection index, variation coordinates, and glyph scale.
 - `fontsloth-layout-glyph-position-font-index`, recording which font

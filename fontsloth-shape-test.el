@@ -111,6 +111,14 @@
   (list (cons 'lookup-type 6)
         (cons 'subtables (vector subtable))))
 
+(defun fontsloth-shape-test--context-lookup (subtable)
+  (list (cons 'lookup-type 5)
+        (cons 'subtables (vector subtable))))
+
+(defun fontsloth-shape-test--reverse-chain-lookup (subtable)
+  (list (cons 'lookup-type 8)
+        (cons 'subtables (vector subtable))))
+
 (defun fontsloth-shape-test--chain-format1-lookup ()
   (fontsloth-shape-test--chain-lookup
    (list (cons 'format 1)
@@ -429,6 +437,136 @@ Coverage only gates the start glyph.  The class value selects the set."
     (should (= 2 (length output)))
     (should (= 9 (fontsloth-shape-glyph-glyph-id (nth 0 output))))
     (should (= 3 (fontsloth-shape-glyph-glyph-id (nth 1 output))))))
+
+(ert-deftest fontsloth-shape-test-context-substitution-format1 ()
+  "Apply a type-5 format-1 context rule."
+  (let* ((glyphs (list (fontsloth-shape-test--glyph 1 0)
+                       (fontsloth-shape-test--glyph 7 1)
+                       (fontsloth-shape-test--glyph 2 2)))
+         (rule (list (cons 'glyph-count 2)
+                     (cons 'input-sequence (vector 7))
+                     (cons 'subst-count 1)
+                     (cons 'subst-lookup-records
+                           (vector (fontsloth-shape-test--record)))))
+         (subtable (list (cons 'format 1)
+                         (cons 'coverage (fontsloth-shape-test--coverage 1))
+                         (cons 'sub-rule-set-count 1)
+                         (cons 'sub-rule-sets
+                               (vector (list (cons 'rule-count 1)
+                                             (cons 'rules (vector rule)))))))
+         (output (fontsloth-shape-apply-context-lookup
+                  glyphs (fontsloth-shape-test--context-lookup subtable)
+                  (vector (fontsloth-shape-test--single-lookup)))))
+    (should (equal '(101 7 2)
+                   (mapcar #'fontsloth-shape-glyph-glyph-id output)))))
+
+(ert-deftest fontsloth-shape-test-context-substitution-format2 ()
+  "Apply a type-5 format-2 class rule selected by the first glyph class."
+  (let* ((glyphs (list (fontsloth-shape-test--glyph 1 0)
+                       (fontsloth-shape-test--glyph 2 1)
+                       (fontsloth-shape-test--glyph 7 2)))
+         (class-def (list (cons 'format 1)
+                          (cons 'start-glyph-id 1)
+                          (cons 'glyph-count 2)
+                          (cons 'class-value-array (vector 1 3))))
+         (rule (list (cons 'glyph-count 2)
+                     (cons 'input-sequence (vector 3))
+                     (cons 'subst-count 1)
+                     (cons 'subst-lookup-records
+                           (vector (fontsloth-shape-test--record)))))
+         (subtable (list (cons 'format 2)
+                         (cons 'coverage (fontsloth-shape-test--coverage 1))
+                         (cons 'class-def class-def)
+                         (cons 'sub-class-set-count 2)
+                         (cons 'sub-class-sets
+                               (vector
+                                nil
+                                (list (cons 'rule-count 1)
+                                      (cons 'rules (vector rule)))))))
+         (output (fontsloth-shape-apply-context-lookup
+                  glyphs (fontsloth-shape-test--context-lookup subtable)
+                  (vector (fontsloth-shape-test--single-lookup)))))
+    (should (equal '(101 2 7)
+                   (mapcar #'fontsloth-shape-glyph-glyph-id output)))))
+
+(ert-deftest fontsloth-shape-test-context-substitution-format3 ()
+  "Apply a type-5 format-3 coverage rule."
+  (let* ((glyphs (list (fontsloth-shape-test--glyph 1 0)
+                       (fontsloth-shape-test--glyph 2 1)
+                       (fontsloth-shape-test--glyph 7 2)))
+         (subtable (list (cons 'format 3)
+                         (cons 'glyph-count 2)
+                         (cons 'input-coverages
+                               (vector
+                                (fontsloth-shape-test--coverage 1)
+                                (fontsloth-shape-test--coverage 2)))
+                         (cons 'subst-count 1)
+                         (cons 'subst-lookup-records
+                               (vector (fontsloth-shape-test--record)))))
+         (output (fontsloth-shape-apply-context-lookup
+                  glyphs (fontsloth-shape-test--context-lookup subtable)
+                  (vector (fontsloth-shape-test--single-lookup)))))
+    (should (equal '(101 2 7)
+                   (mapcar #'fontsloth-shape-glyph-glyph-id output)))))
+
+(ert-deftest fontsloth-shape-test-reverse-chain-substitution ()
+  "Apply a type-8 reverse chain substitution with backtrack and lookahead."
+  (let* ((glyphs (list (fontsloth-shape-test--glyph 5 0)
+                       (fontsloth-shape-test--glyph 1 1)
+                       (fontsloth-shape-test--glyph 6 2)))
+         (subtable (list (cons 'format 1)
+                         (cons 'coverage (fontsloth-shape-test--coverage 1))
+                         (cons 'backtrack-coverages
+                               (vector (fontsloth-shape-test--coverage 5)))
+                         (cons 'lookahead-coverages
+                               (vector (fontsloth-shape-test--coverage 6)))
+                         (cons 'glyph-count 1)
+                         (cons 'substitute-glyph-ids (vector 101))))
+         (lookup (fontsloth-shape-test--reverse-chain-lookup subtable))
+         (output (fontsloth-shape-apply-reverse-chain-lookup glyphs lookup))
+         (miss (fontsloth-shape-apply-reverse-chain-lookup
+                (list (fontsloth-shape-test--glyph 5 0)
+                      (fontsloth-shape-test--glyph 1 1)
+                      (fontsloth-shape-test--glyph 5 2))
+                lookup)))
+    (should (equal '(5 101 6)
+                   (mapcar #'fontsloth-shape-glyph-glyph-id output)))
+    (should (equal '(5 1 5)
+                   (mapcar #'fontsloth-shape-glyph-glyph-id miss)))))
+
+(ert-deftest fontsloth-shape-test-chain-context-nested-context ()
+  "Apply a nested type-5 context lookup from a chain record."
+  (let* ((glyphs (list (fontsloth-shape-test--glyph 1 0)
+                       (fontsloth-shape-test--glyph 2 1)
+                       (fontsloth-shape-test--glyph 7 2)))
+         (nested (list (cons 'format 3)
+                       (cons 'glyph-count 2)
+                       (cons 'input-coverages
+                             (vector
+                              (fontsloth-shape-test--coverage 1)
+                              (fontsloth-shape-test--coverage 2)))
+                       (cons 'subst-count 1)
+                       (cons 'subst-lookup-records
+                             (vector
+                              (fontsloth-shape-test--record-at 0 1)))))
+         (chain-subtable
+          (list (cons 'format 1)
+                (cons 'coverage (fontsloth-shape-test--coverage 1))
+                (cons 'chain-sub-rule-set-count 1)
+                (cons 'chain-sub-rule-sets
+                      (vector
+                       (list (cons 'rule-count 1)
+                             (cons 'rules
+                                   (vector
+                                    (fontsloth-shape-test--chain-rule
+                                     nil nil nil))))))))
+         (output (fontsloth-shape-apply-chain-context-lookup
+                  glyphs
+                  (fontsloth-shape-test--chain-lookup chain-subtable)
+                  (vector (fontsloth-shape-test--context-lookup nested)
+                          (fontsloth-shape-test--single-lookup)))))
+    (should (equal '(101 2 7)
+                   (mapcar #'fontsloth-shape-glyph-glyph-id output)))))
 
 (defun fontsloth-shape-test--glyph (glyph-id cluster)
   (fontsloth-shape-glyph-create :glyph-id glyph-id :cluster cluster))
