@@ -642,7 +642,12 @@ single-subtable lookup."
          (script (list (cons 'tag "DFLT")
                        (cons 'default-lang-sys lang-sys)))
          (gsub (list (cons 'script-list
-                           (list (cons 'scripts (vector script))))
+                           (list (cons 'scripts
+                                       (vector
+                                        script
+                                        (list (cons 'tag "arab")
+                                              (cons 'default-lang-sys
+                                                    lang-sys))))))
                      (cons 'feature-list
                            (list (cons 'features feature-vector)))
                      (cons 'lookup-list
@@ -815,6 +820,33 @@ single-subtable lookup."
     (should (equal '(2 200) (funcall ids "fina")))
     (should (equal '(2 2) (funcall ids "medi")))
     (should (equal '(200 200) (funcall ids "ccmp")))))
+
+
+(ert-deftest fontsloth-shape-test-script-defaults ()
+  "Arabic script enables joining features by default."
+  (should (equal fontsloth-shape-arabic-feature-tags
+                 (fontsloth-shape-default-feature-tags-for-script "arab")))
+  (should (equal fontsloth-shape-default-feature-tags
+                 (fontsloth-shape-default-feature-tags-for-script nil)))
+  (should (= 1 (fontsloth-shape-feature-value
+                "init" nil fontsloth-shape-arabic-feature-tags)))
+  (should-not (fontsloth-shape-feature-value "init" nil))
+  (let* ((font (fontsloth-shape-test--gsub-font
+                '(("ccmp" . 1) ("init" . 1) ("medi" . 2)
+                  ("fina" . 3) ("rlig" . 4) ("liga" . 6))))
+         (types (lambda (script tags)
+                  (mapcar (lambda (lookup) (alist-get 'lookup-type lookup))
+                          (fontsloth-shape--lookups font script nil tags)))))
+    (should (equal '(1 4 6) (funcall types nil nil)))
+    (should (equal '(1 1 2 3 4 6) (funcall types "arab" nil)))
+    (should (equal '(1 2 3 4 6)
+                   (funcall types "arab" '(("init" . nil)))))))
+
+(ert-deftest fontsloth-shape-test-text-script ()
+  "Infer the script of a text run."
+  (should (equal "latn" (fontsloth-shape-text-script "abc")))
+  (should (equal "arab" (fontsloth-shape-text-script " بب")))
+  (should-not (fontsloth-shape-text-script " ")))
 
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here

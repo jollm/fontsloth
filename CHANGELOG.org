@@ -39,6 +39,11 @@
   only on glyphs whose Arabic joining form matches, including in
   contextual and reverse-chain scans.  Shaped glyphs carry the joining
   form of their source character.
+- Script-aware feature defaults: Arabic runs enable `init`, `medi`,
+  `fina`, `locl`, `isol`, and `rlig` in addition to the default tags,
+  still overridable through `feature-tags`.
+  `fontsloth-shape-text-script` infers the script when the caller does
+  not select one.
 - Per-character font fallback through
   `fontsloth-layout-text-style-fallback-font-indices`.  Each character
   uses the first font in the primary-plus-fallback list with a real

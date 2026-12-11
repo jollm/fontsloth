@@ -50,6 +50,16 @@
 (defconst fontsloth-shape-default-feature-tags '("ccmp" "calt" "liga" "rlig")
   "GSUB feature tags enabled when no override is given.")
 
+(defconst fontsloth-shape-arabic-feature-tags
+  '("ccmp" "locl" "isol" "fina" "medi" "init" "rlig" "calt" "liga")
+  "GSUB feature tags enabled by default for Arabic script.")
+
+(defun fontsloth-shape-default-feature-tags-for-script (script)
+  "Return the default GSUB feature tags for SCRIPT."
+  (if (equal script "arab")
+      fontsloth-shape-arabic-feature-tags
+    fontsloth-shape-default-feature-tags))
+
 (defvar fontsloth-shape--nested-depth 0
   "Current nesting depth of contextual substitution application.")
 
@@ -149,18 +159,19 @@
     (setq position (1- position)))
   position)
 
-(defun fontsloth-shape-feature-value (tag feature-tags)
+(defun fontsloth-shape-feature-value (tag feature-tags &optional defaults)
   "Return TAG's enabled feature value from FEATURE-TAGS, or nil.
 A value of t means 1, a positive integer is used as given, and nil or
 0 disables the tag.  Tags without an entry take value 1 when listed in
-`fontsloth-shape-default-feature-tags'."
-  (let ((entry (assoc tag feature-tags)))
+DEFAULTS, which defaults to `fontsloth-shape-default-feature-tags'."
+  (let ((entry (assoc tag feature-tags))
+        (defaults (or defaults fontsloth-shape-default-feature-tags)))
     (if entry
         (let ((value (cdr entry)))
           (cond ((eq value t) 1)
                 ((and (integerp value) (> value 0)) value)
                 (t nil)))
-      (and (member tag fontsloth-shape-default-feature-tags) 1))))
+      (and (member tag defaults) 1))))
 
 (defun fontsloth-shape-feature-enabled-p (tag feature-tags)
   "Return non-nil when TAG is enabled by FEATURE-TAGS.
@@ -183,14 +194,15 @@ an alternate by feature value."
               (lookups (alist-get 'lookups
                                   (fontsloth-otf--get-table-value
                                    'lookup-list "GSUB" data))))
-    (let (entries)
+    (let ((defaults (fontsloth-shape-default-feature-tags-for-script script))
+          entries)
       (cl-loop for feature-index in (append feature-indices nil)
                for feature = (and (< feature-index (length features))
                                   (aref features feature-index))
                for tag = (and feature (alist-get 'tag feature))
                for value = (and tag
                                 (fontsloth-shape-feature-value
-                                 tag feature-tags))
+                                 tag feature-tags defaults))
                when value
                do (dolist (lookup-index
                            (append (alist-get 'lookup-indices feature) nil))
@@ -972,6 +984,7 @@ tag, and the integer selects an alternate for alternate substitutions;
 nil or 0 disables it.  Tags without an entry are enabled with value 1
 when listed in `fontsloth-shape-default-feature-tags'."
   (let* ((data (fontsloth--font-data font))
+         (script (or script (fontsloth-shape-text-script text)))
          (fontsloth-shape--gdef (fontsloth-shape--gdef-tables data))
          (joining (fontsloth-shape-joining-forms text))
          (glyphs
@@ -1010,6 +1023,12 @@ when listed in `fontsloth-shape-default-feature-tags'."
                 fontsloth-shape--common-categories)
     (cdr (assq (aref char-script-table character)
                fontsloth-shape-script-tags))))
+
+(defun fontsloth-shape-text-script (text)
+  "Return the first concrete OpenType script tag in TEXT, or nil."
+  (cl-loop for character across text
+           for tag = (fontsloth-shape-script-tag character)
+           when tag return tag))
 
 (defun fontsloth-shape-script-runs (text)
   "Return script runs for TEXT as (START END SCRIPT-TAG) lists.
