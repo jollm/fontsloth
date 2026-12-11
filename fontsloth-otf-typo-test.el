@@ -128,6 +128,43 @@ lookup must both report -5."
     (should (= 0 (alist-get 'range-count lookup)))
     (should (vectorp (alist-get 'subtables lookup)))))
 
+(ert-deftest fontsloth-otf-typo-test-gsub-ligature-lookup ()
+  "Parse a GSUB type-4 ligature lookup and its subtable."
+  (let* ((bytes (vconcat
+                 ;; GSUB header: script@10, feature@12, lookup@14
+                 (list 0 1 0 0 0 10 0 12 0 14)
+                 ;; empty script list and feature list
+                 (list 0 0 0 0)
+                 ;; lookup list: one lookup at offset 4
+                 (list 0 1 0 4)
+                 ;; lookup: type 4, flag 0, one subtable at offset 8
+                 (list 0 4 0 0 0 1 0 8)
+                 ;; ligature subtable
+                 (list 0 1        ; format 1
+                       0 8        ; coverage offset
+                       0 1        ; ligature set count
+                       0 14)      ; ligature set offset
+                 ;; coverage format 1: one glyph, id 100
+                 (list 0 1 0 1 0 100)
+                 ;; ligature set: one ligature at offset 4
+                 (list 0 1 0 4)
+                 ;; ligature: glyph 200, two components, second id 101
+                 (list 0 200 0 2 0 101)))
+         (gsub (fontsloth-otf-typo--parse-gsub bytes))
+         (lookup (aref (alist-get 'lookups (alist-get 'lookup-list gsub)) 0))
+         (subtable (aref (alist-get 'subtables lookup) 0))
+         (coverage (alist-get 'coverage subtable))
+         (set (aref (alist-get 'ligature-sets subtable) 0))
+         (ligature (aref (alist-get 'ligatures set) 0)))
+    (should (= 4 (alist-get 'lookup-type lookup)))
+    (should (= 1 (alist-get 'format subtable)))
+    (should (= 100 (aref (alist-get 'glyphs coverage) 0)))
+    (should (= 1 (alist-get 'ligature-count set)))
+    (should (= 200 (alist-get 'ligature-glyph ligature)))
+    (should (= 2 (alist-get 'component-count ligature)))
+    (should (= 101 (aref (alist-get 'component-glyph-ids ligature) 0)))))
+
 (provide 'fontsloth-otf-typo-test)
+
 
 ;;; fontsloth-otf-typo-test.el ends here

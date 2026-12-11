@@ -543,6 +543,91 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos'")
           (cons 'feature-offsets feature-offsets)
           (cons 'features features))))
 
+(defun fontsloth-otf-typo--parse-gsub-coverage (data offset)
+  "Parse a GSUB Coverage table from DATA at OFFSET."
+  (let ((format (fontsloth-otf-typo--read-u16 data offset)))
+    (pcase format
+      (1
+       (let* ((count (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+              (glyphs (make-vector count 0)))
+         (dotimes (i count)
+           (aset glyphs i
+                 (fontsloth-otf-typo--read-u16 data (+ offset 4 (* i 2)))))
+         (list (cons 'format 1)
+               (cons 'glyph-count count)
+               (cons 'glyphs glyphs))))
+      (2
+       (let* ((count (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+              (ranges (make-vector count nil)))
+         (dotimes (i count)
+           (let ((record (+ offset 4 (* i 6))))
+             (aset ranges i
+                   (list (cons 'start-glyph-id
+                               (fontsloth-otf-typo--read-u16 data record))
+                         (cons 'end-glyph-id
+                               (fontsloth-otf-typo--read-u16
+                                data (+ record 2)))
+                         (cons 'index
+                               (fontsloth-otf-typo--read-u16
+                                data (+ record 4)))))))
+         (list (cons 'format 2)
+               (cons 'range-count count)
+               (cons 'ranges ranges))))
+      (_ nil))))
+
+(defun fontsloth-otf-typo--parse-gsub-ligature-subtable (data offset)
+  "Parse a GSUB type-4 LigatureSubst format-1 subtable from DATA at OFFSET."
+  (let ((format (fontsloth-otf-typo--read-u16 data offset)))
+    (when (= format 1)
+      (let* ((coverage-offset
+              (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+             (set-count
+              (fontsloth-otf-typo--read-u16 data (+ offset 4)))
+             (set-offsets (make-vector set-count 0))
+             (sets (make-vector set-count nil)))
+        (dotimes (i set-count)
+          (aset set-offsets i
+                (fontsloth-otf-typo--read-u16 data (+ offset 6 (* i 2)))))
+        (dotimes (i set-count)
+          (let* ((set-offset (+ offset (aref set-offsets i)))
+                 (ligature-count
+                  (fontsloth-otf-typo--read-u16 data set-offset))
+                 (ligature-offsets (make-vector ligature-count 0))
+                 (ligatures (make-vector ligature-count nil)))
+            (dotimes (j ligature-count)
+              (aset ligature-offsets j
+                    (fontsloth-otf-typo--read-u16
+                     data (+ set-offset 2 (* j 2)))))
+            (dotimes (j ligature-count)
+              (let* ((ligature-offset
+                      (+ set-offset (aref ligature-offsets j)))
+                     (glyph (fontsloth-otf-typo--read-u16 data ligature-offset))
+                     (component-count
+                      (fontsloth-otf-typo--read-u16
+                       data (+ ligature-offset 2)))
+                     (component-ids
+                      (make-vector (max 0 (1- component-count)) 0)))
+                (dotimes (k (length component-ids))
+                  (aset component-ids k
+                        (fontsloth-otf-typo--read-u16
+                         data (+ ligature-offset 4 (* k 2)))))
+                (aset ligatures j
+                      (list (cons 'ligature-glyph glyph)
+                            (cons 'component-count component-count)
+                            (cons 'component-glyph-ids component-ids)))))
+            (aset sets i
+                  (list (cons 'ligature-count ligature-count)
+                        (cons 'ligature-offsets ligature-offsets)
+                        (cons 'ligatures ligatures)))))
+        (list (cons 'format format)
+              (cons 'coverage-offset coverage-offset)
+              (cons 'coverage
+                    (fontsloth-otf-typo--parse-gsub-coverage
+                     data (+ offset coverage-offset)))
+              (cons 'ligature-set-count set-count)
+              (cons 'ligature-set-offsets set-offsets)
+              (cons 'ligature-sets sets))))))
+
 (defun fontsloth-otf-typo--parse-gsub-lookup-list (data offset)
   "Parse a GSUB LookupList from DATA at OFFSET."
   (let* ((count (fontsloth-otf-typo--read-u16 data offset))
@@ -566,13 +651,19 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos'")
           (aset range-offsets j
                 (fontsloth-otf-typo--read-u16
                  data (+ lookup-offset 6 (* j 2)))))
-        (aset lookups i
-              (list (cons 'lookup-offset lookup-offset)
-                    (cons 'lookup-type lookup-type)
-                    (cons 'flag (fontsloth-otf-typo--decode-lookup-flag flag))
-                    (cons 'range-count range-count)
-                    (cons 'range-offsets range-offsets)
-                    (cons 'subtables (make-vector range-count nil))))))
+        (let ((subtables (make-vector range-count nil)))
+          (when (= lookup-type 4)
+            (dotimes (j range-count)
+              (aset subtables j
+                    (fontsloth-otf-typo--parse-gsub-ligature-subtable
+                     data (+ lookup-offset (aref range-offsets j))))))
+          (aset lookups i
+                (list (cons 'lookup-offset lookup-offset)
+                      (cons 'lookup-type lookup-type)
+                      (cons 'flag (fontsloth-otf-typo--decode-lookup-flag flag))
+                      (cons 'range-count range-count)
+                      (cons 'range-offsets range-offsets)
+                      (cons 'subtables subtables))))))
     (list (cons 'lookup-list-offset offset)
           (cons 'count count)
           (cons 'lookup-offsets lookup-offsets)
