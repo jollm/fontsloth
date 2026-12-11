@@ -228,6 +228,60 @@ lookup must both report -5."
                    (fontsloth-otf-typo-gsub-get-lookup-tables
                     nil nil "liga" 4 font)))))
 
-(provide 'fontsloth-otf-typo-test)
+(ert-deftest fontsloth-otf-typo-test-gsub-single-substitution ()
+  "Parse GSUB type-1 SingleSubst formats 1 and 2."
+  (let* ((format1 (vconcat
+                   (list 0 1 0 6 0 5) ; format, coverage offset, delta
+                   (list 0 1 0 1 0 100))) ; coverage: glyph 100
+         (format2 (vconcat
+                   (list 0 2 0 8 0 1) ; format, coverage offset, count
+                   (list 0 200)       ; substitute glyph
+                   (list 0 1 0 1 0 100))) ; coverage
+         (single1 (fontsloth-otf-typo--parse-gsub-single-subtable format1 0))
+         (single2 (fontsloth-otf-typo--parse-gsub-single-subtable format2 0)))
+    (should (= 1 (alist-get 'format single1)))
+    (should (= 5 (alist-get 'delta-glyph-id single1)))
+    (should (= 100 (aref (alist-get 'glyphs (alist-get 'coverage single1)) 0)))
+    (should (= 2 (alist-get 'format single2)))
+    (should (= 200 (aref (alist-get 'substitute-glyph-ids single2) 0)))))
 
+(ert-deftest fontsloth-otf-typo-test-gsub-chain-context ()
+  "Parse GSUB type-6 ChainContextSubst formats 1, 2, and 3."
+  (let* ((format1 (vconcat
+                   (list 0 1 0 8 0 1 0 14) ; format, coverage, set count, set offset
+                   (list 0 1 0 1 0 100)    ; coverage
+                   (list 0 1 0 4)          ; rule set: one rule at offset 4
+                   (list 0 0 0 1 0 0 0 1 0 0 0 5)))
+         (format2 (vconcat
+                   (list 0 2 0 14 0 0 0 0 0 0 0 1 0 20)
+                   (list 0 1 0 1 0 100)    ; coverage
+                   (list 0 1 0 4)          ; class rule set
+                   (list 0 0 0 1 0 0 0 1 0 0 0 5)))
+         (format3 (vconcat
+                   (list 0 3 0 0 0 1 0 16 0 0 0 1 0 0 0 5)
+                   (list 0 1 0 1 0 100)))
+         (c1 (fontsloth-otf-typo--parse-gsub-chain-context-subtable format1 0))
+         (c2 (fontsloth-otf-typo--parse-gsub-chain-context-subtable format2 0))
+         (c3 (fontsloth-otf-typo--parse-gsub-chain-context-subtable format3 0))
+         (r1 (aref (alist-get 'rules
+                              (aref (alist-get 'chain-sub-rule-sets c1) 0))
+                   0))
+         (r2 (aref (alist-get 'rules
+                              (aref (alist-get 'chain-sub-class-sets c2) 0))
+                   0))
+         (record (aref (alist-get 'subst-lookup-records c3) 0)))
+    (should (= 1 (alist-get 'format c1)))
+    (should (= 1 (alist-get 'input-glyph-count r1)))
+    (should (= 5 (alist-get 'lookup-list-index
+                            (aref (alist-get 'subst-lookup-records r1) 0))))
+    (should (= 2 (alist-get 'format c2)))
+    (should (= 5 (alist-get 'lookup-list-index
+                            (aref (alist-get 'subst-lookup-records r2) 0))))
+    (should (= 3 (alist-get 'format c3)))
+    (should (= 100 (aref (alist-get 'glyphs
+                                    (aref (alist-get 'input-coverages c3) 0))
+                         0)))
+    (should (= 5 (alist-get 'lookup-list-index record)))))
+
+(provide 'fontsloth-otf-typo-test)
 ;;; fontsloth-otf-typo-test.el ends here
