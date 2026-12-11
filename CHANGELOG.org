@@ -10,6 +10,10 @@
   Unsupported subtable formats are retained as raw payloads without
   mappings.  Normal font loading now uses the new parser, while the
   legacy `fontsloth-otf-kern-spec` remains available.
+- GSUB type-5 ContextSubst (formats 1, 2, and 3) and type-8
+  ReverseChainSingleSubst parsing, including chain rule/rule-set tables
+  and lookup-record arrays.  Both are wired into the lookup list and
+  into type-7 extension subtable dispatch.
 - Per-character font fallback through
   `fontsloth-layout-text-style-fallback-font-indices`.  Each character
   uses the first font in the primary-plus-fallback list with a real

@@ -349,6 +349,117 @@ lookup must both report -5."
                          0)))
     (should (= 5 (alist-get 'lookup-list-index record)))))
 
+(ert-deftest fontsloth-otf-typo-test-gsub-context-substitution ()
+  "Parse GSUB type-5 ContextSubst formats 1, 2, and 3."
+  (let* ((format1 (vconcat
+                   (list 0 1 0 8 0 1 0 14)  ; format, coverage, set count, set offset
+                   (list 0 1 0 1 0 100)     ; coverage at 8
+                   (list 0 1 0 4)           ; rule set at 14
+                   (list 0 2 0 1 0 7 0 0 0 5))) ; rule at 18
+         (format2 (vconcat
+                   (list 0 2 0 10 0 16 0 1 0 24) ; format, coverage, class def, set
+                   (list 0 1 0 1 0 100)          ; coverage at 10
+                   (list 0 1 0 100 0 1 0 3)      ; class def at 16
+                   (list 0 1 0 4)                ; rule set at 24
+                   (list 0 2 0 1 0 4 0 0 0 5)))  ; rule at 28
+         (format3 (vconcat
+                   (list 0 3 0 1 0 1 0 12 0 0 0 2) ; format, glyph count, records
+                   (list 0 1 0 1 0 100)))          ; coverage at 12
+         (c1 (fontsloth-otf-typo--parse-gsub-context-subtable format1 0))
+         (c2 (fontsloth-otf-typo--parse-gsub-context-subtable format2 0))
+         (c3 (fontsloth-otf-typo--parse-gsub-context-subtable format3 0))
+         (r1 (aref (alist-get 'rules
+                              (aref (alist-get 'sub-rule-sets c1) 0))
+                   0))
+         (r2 (aref (alist-get 'rules
+                              (aref (alist-get 'sub-class-sets c2) 0))
+                   0)))
+    (should (= 1 (alist-get 'format c1)))
+    (should (= 100 (aref (alist-get 'glyphs (alist-get 'coverage c1)) 0)))
+    (should (= 2 (alist-get 'glyph-count r1)))
+    (should (= 7 (aref (alist-get 'input-sequence r1) 0)))
+    (should (= 5 (alist-get 'lookup-list-index
+                            (aref (alist-get 'subst-lookup-records r1) 0))))
+    (should (= 2 (alist-get 'format c2)))
+    (should (= 100 (alist-get 'start-glyph-id (alist-get 'class-def c2))))
+    (should (= 4 (aref (alist-get 'input-sequence r2) 0)))
+    (should (= 5 (alist-get 'lookup-list-index
+                            (aref (alist-get 'subst-lookup-records r2) 0))))
+    (should (= 3 (alist-get 'format c3)))
+    (should (= 100 (aref (alist-get 'glyphs
+                                    (aref (alist-get 'input-coverages c3) 0))
+                         0)))
+    (should (= 2 (alist-get 'lookup-list-index
+                            (aref (alist-get 'subst-lookup-records c3) 0))))))
+
+(ert-deftest fontsloth-otf-typo-test-gsub-reverse-chain ()
+  "Parse a GSUB type-8 ReverseChainSingleSubst subtable."
+  (let* ((bytes (vconcat
+                 (list 0 1 0 16 0 1 0 22 0 1 0 28 0 1 0 200)
+                 (list 0 1 0 1 0 100)  ; coverage at 16
+                 (list 0 1 0 1 0 50)   ; backtrack at 22
+                 (list 0 1 0 1 0 60))) ; lookahead at 28
+         (subtable
+          (fontsloth-otf-typo--parse-gsub-reverse-chain-subtable bytes 0)))
+    (should (= 1 (alist-get 'format subtable)))
+    (should (= 100 (aref (alist-get 'glyphs
+                                    (alist-get 'coverage subtable))
+                         0)))
+    (should (= 50 (aref (alist-get 'glyphs
+                                   (aref (alist-get 'backtrack-coverages
+                                                    subtable)
+                                         0))
+                        0)))
+    (should (= 60 (aref (alist-get 'glyphs
+                                   (aref (alist-get 'lookahead-coverages
+                                                    subtable)
+                                         0))
+                        0)))
+    (should (= 1 (alist-get 'glyph-count subtable)))
+    (should (= 200 (aref (alist-get 'substitute-glyph-ids subtable) 0)))))
+
+(ert-deftest fontsloth-otf-typo-test-gsub-context-lookup-list ()
+  "Parse type-5 and type-8 lookups from the GSUB lookup list."
+  (let* ((bytes (vconcat
+                 (list 0 2)             ; lookup count
+                 (list 0 6 0 32)        ; lookup offsets
+                 (list 0 5 0 0 0 1 0 8) ; lookup 0: type 5 at 6
+                 (list 0 3 0 1 0 1 0 12 0 0 0 0) ; format 3 at 14
+                 (list 0 1 0 1 0 100)   ; coverage at 26
+                 (list 0 8 0 0 0 1 0 8) ; lookup 1: type 8 at 32
+                 (list 0 1 0 16 0 1 0 22 0 1 0 28 0 1 0 200) ; type 8 at 40
+                 (list 0 1 0 1 0 100)   ; coverage at 56
+                 (list 0 1 0 1 0 50)    ; backtrack at 62
+                 (list 0 1 0 1 0 60)))  ; lookahead at 68
+         (lookup-list (fontsloth-otf-typo--parse-gsub-lookup-list bytes 0))
+         (lookups (alist-get 'lookups lookup-list)))
+    (should (= 5 (alist-get 'lookup-type (aref lookups 0))))
+    (should (= 3 (alist-get 'format
+                            (aref (alist-get 'subtables (aref lookups 0)) 0))))
+    (should (= 8 (alist-get 'lookup-type (aref lookups 1))))
+    (should (= 1 (alist-get 'format
+                            (aref (alist-get 'subtables (aref lookups 1)) 0))))
+    (should (= 200 (aref (alist-get 'substitute-glyph-ids
+                                    (aref (alist-get 'subtables
+                                                     (aref lookups 1))
+                                          0))
+                         0)))))
+
+(ert-deftest fontsloth-otf-typo-test-gsub-extension-reverse-chain ()
+  "Parse a type-7 extension subtable wrapping a type-8 subtable."
+  (let* ((bytes (vconcat
+                 (list 0 1 0 8 0 0 0 8) ; format, ext type, ext offset
+                 (list 0 1 0 16 0 1 0 22 0 1 0 28 0 1 0 200)
+                 (list 0 1 0 1 0 100)
+                 (list 0 1 0 1 0 50)
+                 (list 0 1 0 1 0 60)))
+         (extension (fontsloth-otf-typo--parse-gsub-extension-subtable
+                     bytes 0))
+         (wrapped (alist-get 'extension-subtable extension)))
+    (should (= 8 (alist-get 'extension-lookup-type extension)))
+    (should (= 1 (alist-get 'format wrapped)))
+    (should (= 200 (aref (alist-get 'substitute-glyph-ids wrapped) 0)))))
+
 (ert-deftest fontsloth-otf-typo-test-gsub-extension ()
   "Parse a GSUB type-7 extension subtable wrapping a type-1 subtable."
   (let* ((bytes (vconcat
