@@ -164,7 +164,28 @@ lookup must both report -5."
     (should (= 2 (alist-get 'component-count ligature)))
     (should (= 101 (aref (alist-get 'component-glyph-ids ligature) 0)))))
 
-(provide 'fontsloth-otf-typo-test)
+(ert-deftest fontsloth-otf-typo-test-generic-selection ()
+  "The generic selection helpers work for GPOS and GSUB table tags."
+  (let* ((path (fontsloth-test--fixture-font
+                "IBMPlexSerif-Regular-subset.otf"))
+         (font (fontsloth-otf-load-font-data path)))
+    (skip-unless font)
+    (let ((script (fontsloth-otf-typo-get-script-table "GPOS" "DFLT" font)))
+      (should script)
+      (should (eq script
+                  (fontsloth-otf-typo-gpos-get-script-table "DFLT" font))))
+    (let ((lookups (fontsloth-otf-typo-get-lookup-tables
+                    "GPOS" nil "DFLT" "kern" 2 font)))
+      (should lookups)
+      (should (equal lookups
+                     (fontsloth-otf-typo-gpos-get-lookup-tables
+                      nil "DFLT" "kern" 2 font)))))
+  (let* ((path (fontsloth-test--fixture-font
+                "Cantarell-VF-subset.otf"))
+         (font (fontsloth-otf-load-font-data path)))
+    (skip-unless font)
+    (should (fontsloth-otf-typo-get-script-table "GSUB" "DFLT" font))))
 
+(provide 'fontsloth-otf-typo-test)
 
 ;;; fontsloth-otf-typo-test.el ends here

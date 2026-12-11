@@ -698,38 +698,43 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos'")
 
 (declare-function fontsloth-otf--get-table-value "fontsloth-otf" (key tag &optional font))
 
-(defun fontsloth-otf-typo-gpos-get-script-table (script &optional font)
-  "Given SCRIPT try to find the corresponding GPOS script table.
+(defun fontsloth-otf-typo-get-script-table (table script &optional font)
+  "Find TABLE's script entry for SCRIPT.
+TABLE is a tag such as \"GPOS\" or \"GSUB\".
 If SCRIPT is nil it will be the default script.
 FONT an optional `fontsloth-otf-font'; defaults to the current context."
   (when-let* ((script (or script "DFLT"))
               (script-list (fontsloth-otf--get-table-value
-                            'script-list "GPOS" font))
+                            'script-list table font))
               (scripts (alist-get 'scripts script-list)))
     (seq-find (lambda (l) (equal script (alist-get 'tag l))) scripts)))
 
-(defun fontsloth-otf-typo-gpos-get-lang-sys-table (script lang &optional font)
-  "Given SCRIPT and LANG try to find the corresponding GPOS lang sys table.
+(defun fontsloth-otf-typo-get-lang-sys-table
+    (table script lang &optional font)
+  "Find TABLE's language-system table for SCRIPT and LANG.
+TABLE is a tag such as \"GPOS\" or \"GSUB\".
 If SCRIPT is nil it will be the default script.
 If LANG is nil it will be the default lang sys.
 FONT an optional `fontsloth-otf-font'; defaults to the current context."
-  (when-let* ((script (fontsloth-otf-typo-gpos-get-script-table script font))
-             (lang (or lang "DFLT")))
+  (when-let* ((script (fontsloth-otf-typo-get-script-table table script font))
+              (lang (or lang "DFLT")))
     (if (equal "DFLT" lang)
         (alist-get 'default-lang-sys script)
       (when-let* ((langs (alist-get 'langs script)))
         (seq-find (lambda (l) (equal lang (alist-get 'tag l))) langs)))))
 
-(defun fontsloth-otf-typo-gpos-get-feature-table (script lang feature &optional font)
-  "Given SCRIPT, LANG, and FEATURE try to find a GPOS feature table.
+(defun fontsloth-otf-typo-get-feature-table
+    (table script lang feature &optional font)
+  "Find TABLE's feature table for SCRIPT, LANG, and FEATURE.
+TABLE is a tag such as \"GPOS\" or \"GSUB\".
 If SCRIPT is nil it will be the default script.
 If LANG is nil it will be the default lang sys.
 FONT an optional `fontsloth-otf-font'; defaults to the current context."
-  (when-let* ((lang-sys (fontsloth-otf-typo-gpos-get-lang-sys-table
-                         script lang font))
+  (when-let* ((lang-sys (fontsloth-otf-typo-get-lang-sys-table
+                         table script lang font))
               (feature-indices (alist-get 'feature-indices lang-sys))
               (feature-list (fontsloth-otf--get-table-value
-                             'feature-list "GPOS" font))
+                             'feature-list table font))
               (features (alist-get 'features feature-list))
               (feature-idx (seq-find (lambda (i)
                                        (when-let* ((f (elt features i)))
@@ -737,23 +742,53 @@ FONT an optional `fontsloth-otf-font'; defaults to the current context."
                                      feature-indices)))
     (elt features feature-idx)))
 
-(defun fontsloth-otf-typo-gpos-get-lookup-tables
-    (script lang feature type &optional font)
-  "Given SCRIPT and LANG find all FEATURE's GPOS lookup tables of TYPE.
+(defun fontsloth-otf-typo-get-lookup-tables
+    (table script lang feature type &optional font)
+  "Find TABLE's FEATURE lookup tables of TYPE.
+TABLE is a tag such as \"GPOS\" or \"GSUB\".
 If SCRIPT is nil it will be the default script.
 If LANG is nil it will be the default lang sys.
 FONT an optional `fontsloth-otf-font'; defaults to the current context."
-  (when-let* ((feature (fontsloth-otf-typo-gpos-get-feature-table
-                        script lang feature font))
+  (when-let* ((feature (fontsloth-otf-typo-get-feature-table
+                        table script lang feature font))
               (lookup-indices (alist-get 'lookup-indices feature))
               (lookup-list (fontsloth-otf--get-table-value
-                            'lookup-list "GPOS" font))
+                            'lookup-list table font))
               (lookups (alist-get 'lookups lookup-list)))
     (cl-loop for i in (seq-filter (lambda (i)
                                     (when-let* ((l (elt lookups i)))
                                       (equal type (alist-get 'lookup-type l))))
                                   lookup-indices)
              collect (elt lookups i))))
+
+(defun fontsloth-otf-typo-gpos-get-script-table (script &optional font)
+  "Given SCRIPT try to find the corresponding GPOS script table.
+If SCRIPT is nil it will be the default script.
+FONT an optional `fontsloth-otf-font'; defaults to the current context."
+  (fontsloth-otf-typo-get-script-table "GPOS" script font))
+
+(defun fontsloth-otf-typo-gpos-get-lang-sys-table (script lang &optional font)
+  "Given SCRIPT and LANG try to find the corresponding GPOS lang sys table.
+If SCRIPT is nil it will be the default script.
+If LANG is nil it will be the default lang sys.
+FONT an optional `fontsloth-otf-font'; defaults to the current context."
+  (fontsloth-otf-typo-get-lang-sys-table "GPOS" script lang font))
+
+(defun fontsloth-otf-typo-gpos-get-feature-table (script lang feature &optional font)
+  "Given SCRIPT, LANG, and FEATURE try to find a GPOS feature table.
+If SCRIPT is nil it will be the default script.
+If LANG is nil it will be the default lang sys.
+FONT an optional `fontsloth-otf-font'; defaults to the current context."
+  (fontsloth-otf-typo-get-feature-table "GPOS" script lang feature font))
+
+(defun fontsloth-otf-typo-gpos-get-lookup-tables
+    (script lang feature type &optional font)
+  "Given SCRIPT and LANG find all FEATURE's GPOS lookup tables of TYPE.
+If SCRIPT is nil it will be the default script.
+If LANG is nil it will be the default lang sys.
+FONT an optional `fontsloth-otf-font'; defaults to the current context."
+  (fontsloth-otf-typo-get-lookup-tables
+   "GPOS" script lang feature type font))
 
 (defsubst fontsloth-otf-typo-gpos-kerning-tables (script lang &optional font)
   "Find all GPOS \"kern\" feature lookup tables for SCRIPT and LANG.
