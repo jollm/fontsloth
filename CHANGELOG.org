@@ -34,6 +34,11 @@
   `fontsloth-shape-joining-forms` derives :isolated, :initial, :medial,
   or :final per character, treating marks as transparent and ZWNJ/ZWJ
   as a break or join-causer.
+- Feature-tagged lookups: the lookup collector records the feature tag
+  that enabled each lookup, and `init`/`medi`/`fina` substitutions run
+  only on glyphs whose Arabic joining form matches, including in
+  contextual and reverse-chain scans.  Shaped glyphs carry the joining
+  form of their source character.
 - Per-character font fallback through
   `fontsloth-layout-text-style-fallback-font-indices`.  Each character
   uses the first font in the primary-plus-fallback list with a real

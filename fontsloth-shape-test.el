@@ -568,8 +568,9 @@ Coverage only gates the start glyph.  The class value selects the set."
     (should (equal '(101 2 7)
                    (mapcar #'fontsloth-shape-glyph-glyph-id output)))))
 
-(defun fontsloth-shape-test--glyph (glyph-id cluster)
-  (fontsloth-shape-glyph-create :glyph-id glyph-id :cluster cluster))
+(defun fontsloth-shape-test--glyph (glyph-id cluster &optional joining)
+  (fontsloth-shape-glyph-create :glyph-id glyph-id :cluster cluster
+                                :joining joining))
 
 (defun fontsloth-shape-test--lookup ()
   (let* ((coverage (list (cons 'format 1)
@@ -799,6 +800,21 @@ single-subtable lookup."
                  (fontsloth-shape-joining-forms "اب")))
   (should (equal [:isolated nil :isolated]
                  (fontsloth-shape-joining-forms "ب\u200cب"))))
+
+(ert-deftest fontsloth-shape-test-joining-feature-gating ()
+  "Apply init/medi/fina features only to matching joining forms."
+  (let* ((glyphs (list (fontsloth-shape-test--glyph 2 0 :initial)
+                       (fontsloth-shape-test--glyph 2 1 :final)))
+         (lookup (fontsloth-shape-test--single-format2-lookup 2 200))
+         (ids (lambda (tag)
+                (mapcar #'fontsloth-shape-glyph-glyph-id
+                        (fontsloth-shape-apply-lookup
+                         glyphs (cons (cons 'feature-tag tag)
+                                      lookup))))))
+    (should (equal '(200 2) (funcall ids "init")))
+    (should (equal '(2 200) (funcall ids "fina")))
+    (should (equal '(2 2) (funcall ids "medi")))
+    (should (equal '(200 200) (funcall ids "ccmp")))))
 
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here

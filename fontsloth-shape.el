@@ -43,7 +43,9 @@
   (glyph-id 0 :type 'fixed)
   (cluster 0 :type 'fixed
            :documentation "Logical index of the first source character.")
-  (ligature? nil :type 'boolean))
+  (ligature? nil :type 'boolean)
+  (joining nil :type 'symbol
+           :documentation "Arabic joining form this glyph came from."))
 
 (defconst fontsloth-shape-default-feature-tags '("ccmp" "calt" "liga" "rlig")
   "GSUB feature tags enabled when no override is given.")
@@ -120,6 +122,19 @@
   "Return a predicate that is non-nil for glyphs LOOKUP's flags ignore."
   (lambda (glyph) (fontsloth-shape--ignored-p glyph lookup)))
 
+(defun fontsloth-shape--feature-joining-form (lookup)
+  "Return the joining form LOOKUP's feature applies to, or nil."
+  (pcase (alist-get 'feature-tag lookup)
+    ("init" :initial)
+    ("medi" :medial)
+    ("fina" :final)
+    (_ nil)))
+
+(defun fontsloth-shape--joining-ignored-p (glyph lookup)
+  "Return non-nil when GLYPH's joining form excludes LOOKUP's feature."
+  (let ((form (fontsloth-shape--feature-joining-form lookup)))
+    (and form (not (eq form (fontsloth-shape-glyph-joining glyph))))))
+
 (defun fontsloth-shape--next-position (glyphs position skip)
   "Return the first position from POSITION whose glyph SKIP does not ignore."
   (while (and (< position (length glyphs))
@@ -180,12 +195,14 @@ an alternate by feature value."
                do (dolist (lookup-index
                            (append (alist-get 'lookup-indices feature) nil))
                     (unless (assq lookup-index entries)
-                      (push (cons lookup-index value) entries))))
-      (cl-loop for (lookup-index . value)
+                      (push (list lookup-index value tag) entries))))
+      (cl-loop for (lookup-index value tag)
                in (sort entries (lambda (a b) (< (car a) (car b))))
                for lookup = (and (< lookup-index (length lookups))
                                  (aref lookups lookup-index))
-               when lookup collect (cons (cons 'feature-value value) lookup)))))
+               when lookup collect (append (list (cons 'feature-value value)
+                                                 (cons 'feature-tag tag))
+                                           lookup)))))
 
 (defun fontsloth-shape--coverage-index (coverage glyph-id)
   "Return COVERAGE's index for GLYPH-ID, or nil."
@@ -244,14 +261,16 @@ The result is a vector; an empty vector means the glyph is deleted."
   (fontsloth-shape-glyph-create
    :glyph-id glyph-id
    :cluster (fontsloth-shape-glyph-cluster glyph)
-   :ligature? (fontsloth-shape-glyph-ligature? glyph)))
+   :ligature? (fontsloth-shape-glyph-ligature? glyph)
+   :joining (fontsloth-shape-glyph-joining glyph)))
 
 (defun fontsloth-shape--apply-single-substitute (glyph substitute)
   "Return GLYPH with its glyph id replaced by SUBSTITUTE."
   (fontsloth-shape-glyph-create
    :glyph-id substitute
    :cluster (fontsloth-shape-glyph-cluster glyph)
-   :ligature? (fontsloth-shape-glyph-ligature? glyph)))
+   :ligature? (fontsloth-shape-glyph-ligature? glyph)
+   :joining (fontsloth-shape-glyph-joining glyph)))
 
 (defun fontsloth-shape-apply-single-lookup (glyphs lookup)
   "Apply GSUB type-1 LOOKUP to GLYPHS and return the shaped glyph list."
@@ -263,6 +282,7 @@ The result is a vector; an empty vector means the glyph is deleted."
       (dolist (glyph glyphs)
         (let ((substitute
                (and (not (funcall skip glyph))
+                    (not (fontsloth-shape--joining-ignored-p glyph lookup))
                     (fontsloth-shape--single-substitute
                      (fontsloth-shape-glyph-glyph-id glyph) subtables))))
           (push (if substitute
@@ -281,6 +301,7 @@ The result is a vector; an empty vector means the glyph is deleted."
       (dolist (glyph glyphs)
         (let ((substitutes
                (and (not (funcall skip glyph))
+                    (not (fontsloth-shape--joining-ignored-p glyph lookup))
                     (fontsloth-shape--multiple-substitute
                      (fontsloth-shape-glyph-glyph-id glyph) subtables))))
           (if substitutes
@@ -306,6 +327,7 @@ leaves the glyph unchanged."
         (let ((substitute
                (and (>= value 1)
                     (not (funcall skip glyph))
+                    (not (fontsloth-shape--joining-ignored-p glyph lookup))
                     (fontsloth-shape--alternate-substitute
                      (fontsloth-shape-glyph-glyph-id glyph) subtables
                      (1- value)))))
@@ -521,7 +543,8 @@ Extension lookups are applied as the subtable type they wrap."
                                     (append subtables nil)))))
         (list (cons 'lookup-type (or type 7))
               (cons 'subtables (vconcat wrapped))
-              (cons 'feature-value (alist-get 'feature-value lookup))))
+              (cons 'feature-value (alist-get 'feature-value lookup))
+              (cons 'feature-tag (alist-get 'feature-tag lookup))))
     lookup))
 
 (defun fontsloth-shape--lookup-glyph-at (glyphs index)
@@ -691,7 +714,9 @@ records in matched rules."
           (index 0)
           (result glyphs))
       (while (< index (length result))
-        (if (funcall skip (nth index result))
+        (if (or (funcall skip (nth index result))
+                (fontsloth-shape--joining-ignored-p
+                 (nth index result) lookup))
             (setq index (1+ index))
           (let ((match nil))
             (cl-loop for subtable across subtables
@@ -785,7 +810,9 @@ Coverage gates the first glyph.  Its class value selects the rule set."
           (index 0)
           (result glyphs))
       (while (< index (length result))
-        (if (funcall skip (nth index result))
+        (if (or (funcall skip (nth index result))
+                (fontsloth-shape--joining-ignored-p
+                 (nth index result) lookup))
             (setq index (1+ index))
           (let ((match nil))
             (cl-loop for subtable across subtables
@@ -832,7 +859,9 @@ Reverse chaining substitutions run from the end of the sequence."
     (let ((result (copy-sequence glyphs))
           (skip (fontsloth-shape--lookup-skip lookup)))
       (cl-loop for index from (1- (length result)) downto 0 do
-               (unless (funcall skip (nth index result))
+               (unless (or (funcall skip (nth index result))
+                           (fontsloth-shape--joining-ignored-p
+                            (nth index result) lookup))
                  (when-let* ((match (fontsloth-shape--match-reverse-chain-at
                                      result index lookup skip))
                              (substitutes
@@ -944,12 +973,14 @@ nil or 0 disables it.  Tags without an entry are enabled with value 1
 when listed in `fontsloth-shape-default-feature-tags'."
   (let* ((data (fontsloth--font-data font))
          (fontsloth-shape--gdef (fontsloth-shape--gdef-tables data))
+         (joining (fontsloth-shape-joining-forms text))
          (glyphs
           (cl-loop for character across text
                    for cluster from 0
                    for glyph-id = (or (fontsloth-font-glyph-id font character) 0)
                    collect (fontsloth-shape-glyph-create
-                            :glyph-id glyph-id :cluster cluster)))
+                            :glyph-id glyph-id :cluster cluster
+                            :joining (and joining (aref joining cluster)))))
          (lookup-list (alist-get
                        'lookups
                        (fontsloth-otf--get-table-value
