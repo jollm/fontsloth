@@ -23,6 +23,9 @@
 - A `placeholder-character` option for `fontsloth-layout-text-style`.
   Missing glyphs are omitted by default. A configured placeholder is
   positioned as a missing glyph and never treated as real coverage.
+- A `feature-tags` alist option for `fontsloth-layout-text-style`, for
+  enabling or disabling OpenType features by tag, e.g.
+  `(("liga" . t) ("calt" . t) ("ss01" . nil))`.
 - `fontsloth-font-identity`, a stable identity incorporating source
   hash, TTC collection index, variation coordinates, and glyph scale.
 - `fontsloth-layout-glyph-position-font-index`, recording which font

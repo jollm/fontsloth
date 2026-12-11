@@ -109,7 +109,13 @@
                   :documentation
                   "Paragraph direction: auto, ltr, or rtl.")
   (user-data nil)
-  (horizontal-kern? t :type 'boolean))
+  (horizontal-kern? t :type 'boolean)
+  (feature-tags nil :type 'list
+                :documentation
+                "Alist of OpenType feature tags to enable or disable.
+Each element is (TAG . ENABLED), where TAG is a feature tag such as
+\"liga\" and ENABLED is non-nil to enable the feature or nil to disable
+it.  Tags without an entry keep their default state."))
 
 (cl-defstruct (fontsloth-layout-line-metrics
                (:constructor fontsloth-layout-line-metrics-create)

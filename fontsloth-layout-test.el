@@ -203,6 +203,16 @@ EUSER-DATA expected user data"
     (should (equal '(1 2 0)
                    (fontsloth-layout-text-style-fallback-font-indices styled)))))
 
+(ert-deftest fontsloth-layout-test-text-style-feature-tags ()
+  "Check that text styles retain an OpenType feature tag alist."
+  (let ((default (fontsloth-layout-text-style-create :text "x"))
+        (styled (fontsloth-layout-text-style-create
+                 :text "x"
+                 :feature-tags '(("liga" . t) ("calt" . t) ("ss01" . nil)))))
+    (should-not (fontsloth-layout-text-style-feature-tags default))
+    (should (equal '(("liga" . t) ("calt" . t) ("ss01" . nil))
+                   (fontsloth-layout-text-style-feature-tags styled)))))
+
 (ert-deftest fontsloth-layout-test-missing-glyph-linebreak ()
   "A missing glyph must still advance the linebreak state."
   (skip-unless (f-exists-p fontsloth-layout-test--font))
