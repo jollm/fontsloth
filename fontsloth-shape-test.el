@@ -10,6 +10,191 @@
 (require 'ert)
 (require 'fontsloth-shape)
 
+(defun fontsloth-shape-test--coverage (&rest glyph-ids)
+  (list (cons 'format 1)
+        (cons 'glyph-count (length glyph-ids))
+        (cons 'glyphs (vconcat glyph-ids))))
+
+(defun fontsloth-shape-test--single-lookup ()
+  "Return a type-1 lookup mapping glyph 1 to 101."
+  (list (cons 'lookup-type 1)
+        (cons 'subtables
+              (vector (list (cons 'format 1)
+                            (cons 'coverage
+                                  (fontsloth-shape-test--coverage 1))
+                            (cons 'delta-glyph-id 100))))))
+
+(defun fontsloth-shape-test--nested-lookup ()
+  "Return a type-1 format-2 lookup mapping glyph 2 to 200."
+  (list (cons 'lookup-type 1)
+        (cons 'subtables
+              (vector (list (cons 'format 2)
+                            (cons 'coverage
+                                  (fontsloth-shape-test--coverage 2))
+                            (cons 'glyph-count 1)
+                            (cons 'substitute-glyph-ids (vector 200)))))))
+
+(defun fontsloth-shape-test--record ()
+  (list (cons 'sequence-index 0)
+        (cons 'lookup-list-index 0)))
+
+(defun fontsloth-shape-test--chain-rule (backtrack input lookahead)
+  (list (cons 'backtrack-glyph-count (length backtrack))
+        (cons 'backtrack-sequence (vconcat backtrack))
+        (cons 'input-glyph-count (1+ (length input)))
+        (cons 'input-sequence (vconcat input))
+        (cons 'lookahead-glyph-count (length lookahead))
+        (cons 'lookahead-sequence (vconcat lookahead))
+        (cons 'subst-count 1)
+        (cons 'subst-lookup-records
+              (vector (fontsloth-shape-test--record)))))
+
+(defun fontsloth-shape-test--chain-lookup (subtable)
+  (list (cons 'lookup-type 6)
+        (cons 'subtables (vector subtable))))
+
+(defun fontsloth-shape-test--chain-format1-lookup ()
+  (fontsloth-shape-test--chain-lookup
+   (list (cons 'format 1)
+         (cons 'coverage (fontsloth-shape-test--coverage 1))
+         (cons 'chain-sub-rule-set-count 1)
+         (cons 'chain-sub-rule-sets
+               (vector
+                (list (cons 'rule-count 1)
+                      (cons 'rules
+                            (vector (fontsloth-shape-test--chain-rule
+                                     (vector 5) nil (vector 6))))))))))
+
+(ert-deftest fontsloth-shape-test-single-substitution ()
+  "Substitute glyphs from type-1 lookups and keep their clusters."
+  (let* ((glyphs (list (fontsloth-shape-test--glyph 1 0)
+                       (fontsloth-shape-test--glyph 2 1)))
+         (output (fontsloth-shape-apply-single-lookup
+                  glyphs (fontsloth-shape-test--single-lookup)))
+         (format2 (fontsloth-shape-apply-single-lookup
+                   glyphs (fontsloth-shape-test--nested-lookup))))
+    (should (= 2 (length output)))
+    (should (= 101 (fontsloth-shape-glyph-glyph-id (nth 0 output))))
+    (should (= 0 (fontsloth-shape-glyph-cluster (nth 0 output))))
+    (should (= 2 (fontsloth-shape-glyph-glyph-id (nth 1 output))))
+    (should (= 200 (fontsloth-shape-glyph-glyph-id (nth 1 format2))))))
+
+(ert-deftest fontsloth-shape-test-single-lookup-ignores-other-types ()
+  "Leave glyphs unchanged for non-type-1 lookups."
+  (let ((glyphs (list (fontsloth-shape-test--glyph 1 0))))
+    (should (eq glyphs
+                (fontsloth-shape-apply-single-lookup
+                 glyphs (list (cons 'lookup-type 4)))))))
+
+(ert-deftest fontsloth-shape-test-chain-context-format1 ()
+  "Apply a format-1 contextual rule with backtrack and lookahead."
+  (let* ((glyphs (list (fontsloth-shape-test--glyph 5 0)
+                       (fontsloth-shape-test--glyph 1 1)
+                       (fontsloth-shape-test--glyph 6 2)))
+         (lookup-list (vector (fontsloth-shape-test--single-lookup)))
+         (output (fontsloth-shape-apply-chain-context-lookup
+                  glyphs (fontsloth-shape-test--chain-format1-lookup)
+                  lookup-list))
+         (miss (fontsloth-shape-apply-chain-context-lookup
+                (list (fontsloth-shape-test--glyph 7 0)
+                      (fontsloth-shape-test--glyph 1 1)
+                      (fontsloth-shape-test--glyph 6 2))
+                (fontsloth-shape-test--chain-format1-lookup)
+                lookup-list)))
+    (should (= 3 (length output)))
+    (should (= 101 (fontsloth-shape-glyph-glyph-id (nth 1 output))))
+    (should (= 1 (fontsloth-shape-glyph-cluster (nth 1 output))))
+    (should (= 5 (fontsloth-shape-glyph-glyph-id (nth 0 output))))
+    (should (= 6 (fontsloth-shape-glyph-glyph-id (nth 2 output))))
+    (should (= 1 (fontsloth-shape-glyph-glyph-id (nth 1 miss))))))
+
+(defun fontsloth-shape-test--class-def (start class-value)
+  (list (cons 'format 1)
+        (cons 'start-glyph-id start)
+        (cons 'glyph-count 1)
+        (cons 'class-value-array (vector class-value))))
+
+(ert-deftest fontsloth-shape-test-chain-context-format2 ()
+  "Apply a format-2 chain class rule."
+  (let* ((glyphs (list (fontsloth-shape-test--glyph 10 0)
+                       (fontsloth-shape-test--glyph 2 1)
+                       (fontsloth-shape-test--glyph 20 2)))
+         (subtable (list (cons 'format 2)
+                         (cons 'coverage (fontsloth-shape-test--coverage 2))
+                         (cons 'backtrack-class-def
+                               (fontsloth-shape-test--class-def 10 1))
+                         (cons 'input-class-def
+                               (fontsloth-shape-test--class-def 20 3))
+                         (cons 'chain-sub-class-set-count 1)
+                         (cons 'chain-sub-class-sets
+                               (vector
+                                (list (cons 'rule-count 1)
+                                      (cons 'rules
+                                            (vector
+                                             (fontsloth-shape-test--chain-rule
+                                              (vector 1) (vector 3) nil))))))))
+         (output (fontsloth-shape-apply-chain-context-lookup
+                  glyphs (fontsloth-shape-test--chain-lookup subtable)
+                  (vector (fontsloth-shape-test--nested-lookup))))
+         (miss (fontsloth-shape-apply-chain-context-lookup
+                (list (fontsloth-shape-test--glyph 11 0)
+                      (fontsloth-shape-test--glyph 2 1)
+                      (fontsloth-shape-test--glyph 20 2))
+                (fontsloth-shape-test--chain-lookup subtable)
+                (vector (fontsloth-shape-test--nested-lookup)))))
+    (should (= 200 (fontsloth-shape-glyph-glyph-id (nth 1 output))))
+    (should (= 10 (fontsloth-shape-glyph-glyph-id (nth 0 output))))
+    (should (= 20 (fontsloth-shape-glyph-glyph-id (nth 2 output))))
+    (should (= 2 (fontsloth-shape-glyph-glyph-id (nth 1 miss))))))
+
+(ert-deftest fontsloth-shape-test-chain-context-format3 ()
+  "Apply a format-3 coverage-based chain rule."
+  (let* ((glyphs (list (fontsloth-shape-test--glyph 10 0)
+                       (fontsloth-shape-test--glyph 2 1)
+                       (fontsloth-shape-test--glyph 20 2)))
+         (subtable (list (cons 'format 3)
+                         (cons 'backtrack-glyph-count 1)
+                         (cons 'backtrack-coverages
+                               (vector (fontsloth-shape-test--coverage 10)))
+                         (cons 'input-glyph-count 1)
+                         (cons 'input-coverages
+                               (vector (fontsloth-shape-test--coverage 2)))
+                         (cons 'lookahead-glyph-count 1)
+                         (cons 'lookahead-coverages
+                               (vector (fontsloth-shape-test--coverage 20)))
+                         (cons 'subst-count 1)
+                         (cons 'subst-lookup-records
+                               (vector (fontsloth-shape-test--record)))))
+         (output (fontsloth-shape-apply-chain-context-lookup
+                  glyphs (fontsloth-shape-test--chain-lookup subtable)
+                  (vector (fontsloth-shape-test--nested-lookup))))
+         (miss (fontsloth-shape-apply-chain-context-lookup
+                (list (fontsloth-shape-test--glyph 10 0)
+                      (fontsloth-shape-test--glyph 2 1)
+                      (fontsloth-shape-test--glyph 21 2))
+                (fontsloth-shape-test--chain-lookup subtable)
+                (vector (fontsloth-shape-test--nested-lookup)))))
+    (should (= 200 (fontsloth-shape-glyph-glyph-id (nth 1 output))))
+    (should (= 1 (fontsloth-shape-glyph-cluster (nth 1 output))))
+    (should (= 2 (fontsloth-shape-glyph-glyph-id (nth 1 miss))))))
+
+(ert-deftest fontsloth-shape-test-lookup-dispatch ()
+  "Dispatch type-1 and type-6 lookups and leave other types alone."
+  (let ((glyphs (list (fontsloth-shape-test--glyph 5 0)
+                      (fontsloth-shape-test--glyph 1 1)
+                      (fontsloth-shape-test--glyph 6 2)))
+        (lookup-list (vector (fontsloth-shape-test--single-lookup))))
+    (should (= 101 (fontsloth-shape-glyph-glyph-id
+                    (nth 1 (fontsloth-shape-apply-lookup
+                            glyphs (fontsloth-shape-test--single-lookup))))))
+    (should (= 101 (fontsloth-shape-glyph-glyph-id
+                    (nth 1 (fontsloth-shape-apply-lookups
+                            glyphs (list (fontsloth-shape-test--chain-format1-lookup))
+                            lookup-list)))))
+    (should (eq glyphs
+                (fontsloth-shape-apply-lookup
+                 glyphs (list (cons 'lookup-type 2)))))))
+
 (defun fontsloth-shape-test--glyph (glyph-id cluster)
   (fontsloth-shape-glyph-create :glyph-id glyph-id :cluster cluster))
 

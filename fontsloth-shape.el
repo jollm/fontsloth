@@ -24,10 +24,10 @@
 
 ;;; Commentary:
 
-;; A small first-pass shaper.  It currently applies GSUB type-4 ligature
-;; substitutions from the selected liga/rlig lookups.  It intentionally does
-;; not yet handle contextual substitutions, Arabic joining, marks, or
-;; positioning.
+;; A small first-pass shaper.  It applies GSUB ccmp/calt single (type-1) and
+;; contextual (type-6) substitutions, then liga/rlig type-4 ligature
+;; substitutions.  It intentionally does not yet handle Arabic joining, marks,
+;; or positioning.
 
 ;;; Code:
 
@@ -48,6 +48,220 @@
 (defun fontsloth-shape--coverage-index (coverage glyph-id)
   "Return COVERAGE's index for GLYPH-ID, or nil."
   (fontsloth-otf-typo-gpos-get-coverage-index coverage glyph-id))
+
+(defun fontsloth-shape--glyph-id-at (glyphs index)
+  "Return the glyph id of GLYPHS at INDEX, or nil."
+  (when (and (>= index 0) (< index (length glyphs)))
+    (fontsloth-shape-glyph-glyph-id (nth index glyphs))))
+
+(defun fontsloth-shape--single-substitute (glyph-id subtables)
+  "Return the substitute glyph id for GLYPH-ID from SUBTABLES, or nil."
+  (cl-loop for subtable across subtables
+           for coverage-index =
+           (fontsloth-shape--coverage-index (alist-get 'coverage subtable)
+                                            glyph-id)
+           when coverage-index
+           return (pcase (alist-get 'format subtable)
+                    (1 (+ glyph-id (alist-get 'delta-glyph-id subtable)))
+                    (2 (when-let* ((substitutes
+                                    (alist-get 'substitute-glyph-ids subtable))
+                                   ((< coverage-index (length substitutes))))
+                         (aref substitutes coverage-index)))
+                    (_ nil))))
+
+(defun fontsloth-shape--apply-single-substitute (glyph substitute)
+  "Return GLYPH with its glyph id replaced by SUBSTITUTE."
+  (fontsloth-shape-glyph-create
+   :glyph-id substitute
+   :cluster (fontsloth-shape-glyph-cluster glyph)
+   :ligature? (fontsloth-shape-glyph-ligature? glyph)))
+
+(defun fontsloth-shape-apply-single-lookup (glyphs lookup)
+  "Apply GSUB type-1 LOOKUP to GLYPHS and return the shaped glyph list."
+  (if (or (null glyphs) (/= 1 (alist-get 'lookup-type lookup)))
+      glyphs
+    (let ((subtables (alist-get 'subtables lookup))
+          (result nil))
+      (dolist (glyph glyphs)
+        (let ((substitute
+               (fontsloth-shape--single-substitute
+                (fontsloth-shape-glyph-glyph-id glyph) subtables)))
+          (push (if substitute
+                    (fontsloth-shape--apply-single-substitute glyph substitute)
+                  glyph)
+                result)))
+      (nreverse result))))
+
+(defun fontsloth-shape--match-backtrack (glyphs index ids)
+  "Return non-nil when IDS match GLYPHS before INDEX, nearest first."
+  (cl-loop for glyph-id across ids
+           for k from 1
+           always (eql glyph-id (fontsloth-shape--glyph-id-at
+                                 glyphs (- index k)))))
+
+(defun fontsloth-shape--match-forward (glyphs index ids)
+  "Return non-nil when IDS match GLYPHS starting at INDEX."
+  (cl-loop for glyph-id across ids
+           for k from 0
+           always (eql glyph-id (fontsloth-shape--glyph-id-at
+                                 glyphs (+ index k)))))
+
+(defun fontsloth-shape--class-at (class-def glyphs index)
+  "Return the CLASS-DEF class of GLYPHS at INDEX, or nil."
+  (when-let* ((glyph-id (fontsloth-shape--glyph-id-at glyphs index)))
+    (fontsloth-otf-typo-gpos-get-glyph-class class-def glyph-id)))
+
+(defun fontsloth-shape--match-class-backtrack (glyphs index classes class-def)
+  "Return non-nil when CLASSES match GLYPHS before INDEX, nearest first."
+  (cl-loop for class across classes
+           for k from 1
+           always (eql class (fontsloth-shape--class-at
+                              class-def glyphs (- index k)))))
+
+(defun fontsloth-shape--match-class-forward (glyphs index classes class-def)
+  "Return non-nil when CLASSES match GLYPHS starting at INDEX."
+  (cl-loop for class across classes
+           for k from 0
+           always (eql class (fontsloth-shape--class-at
+                              class-def glyphs (+ index k)))))
+
+(defun fontsloth-shape--match-coverage-at (coverage glyphs index)
+  "Return COVERAGE's index for GLYPHS at INDEX, or nil."
+  (when-let* ((glyph-id (fontsloth-shape--glyph-id-at glyphs index)))
+    (fontsloth-shape--coverage-index coverage glyph-id)))
+
+(defun fontsloth-shape--match-chain-rule (glyphs index rule)
+  "Return RULE when it matches GLYPHS at INDEX, or nil."
+  (let ((backtrack (alist-get 'backtrack-sequence rule))
+        (input (alist-get 'input-sequence rule))
+        (lookahead (alist-get 'lookahead-sequence rule)))
+    (when (and (fontsloth-shape--match-backtrack glyphs index backtrack)
+               (fontsloth-shape--match-forward glyphs (1+ index) input)
+               (fontsloth-shape--match-forward
+                glyphs (+ index 1 (length input)) lookahead))
+      rule)))
+
+(defun fontsloth-shape--match-chain-class-rule (glyphs index rule subtable)
+  "Return RULE when it matches GLYPHS at INDEX, comparing classes."
+  (let ((backtrack (alist-get 'backtrack-sequence rule))
+        (input (alist-get 'input-sequence rule))
+        (lookahead (alist-get 'lookahead-sequence rule)))
+    (when (and (fontsloth-shape--match-class-backtrack
+                glyphs index backtrack
+                (alist-get 'backtrack-class-def subtable))
+               (fontsloth-shape--match-class-forward
+                glyphs (1+ index) input
+                (alist-get 'input-class-def subtable))
+               (fontsloth-shape--match-class-forward
+                glyphs (+ index 1 (length input)) lookahead
+                (alist-get 'lookahead-class-def subtable)))
+      rule)))
+
+(defun fontsloth-shape--match-chain-format1 (glyphs index subtable)
+  "Return the matching format-1 chain rule for SUBTABLE, or nil."
+  (when-let* ((coverage-index
+               (fontsloth-shape--match-coverage-at
+                (alist-get 'coverage subtable) glyphs index))
+              (sets (alist-get 'chain-sub-rule-sets subtable))
+              ((< coverage-index (length sets))))
+    (cl-loop for rule across (alist-get 'rules (aref sets coverage-index))
+             when (fontsloth-shape--match-chain-rule glyphs index rule)
+             return rule)))
+
+(defun fontsloth-shape--match-chain-format2 (glyphs index subtable)
+  "Return the matching format-2 chain class rule for SUBTABLE, or nil."
+  (when-let* ((coverage-index
+               (fontsloth-shape--match-coverage-at
+                (alist-get 'coverage subtable) glyphs index))
+              (sets (alist-get 'chain-sub-class-sets subtable))
+              ((< coverage-index (length sets))))
+    (cl-loop for rule across (alist-get 'rules (aref sets coverage-index))
+             when (fontsloth-shape--match-chain-class-rule
+                   glyphs index rule subtable)
+             return rule)))
+
+(defun fontsloth-shape--match-chain-format3 (glyphs index subtable)
+  "Return SUBTABLE when its coverages match GLYPHS at INDEX, or nil."
+  (let ((backtrack (alist-get 'backtrack-coverages subtable))
+        (input (alist-get 'input-coverages subtable))
+        (lookahead (alist-get 'lookahead-coverages subtable)))
+    (when (and (cl-loop for coverage across backtrack
+                        for k from 1
+                        always (fontsloth-shape--match-coverage-at
+                                coverage glyphs (- index k)))
+               (cl-loop for coverage across input
+                        for k from 0
+                        always (fontsloth-shape--match-coverage-at
+                                coverage glyphs (+ index k)))
+               (cl-loop for coverage across lookahead
+                        for k from 0
+                        always (fontsloth-shape--match-coverage-at
+                                coverage glyphs (+ index (length input) k))))
+      subtable)))
+
+(defun fontsloth-shape--match-chain-subtable (glyphs index subtable)
+  "Return the match for SUBTABLE at INDEX in GLYPHS, or nil.
+The match is the rule or subtable carrying the substitution records."
+  (pcase (alist-get 'format subtable)
+    (1 (fontsloth-shape--match-chain-format1 glyphs index subtable))
+    (2 (fontsloth-shape--match-chain-format2 glyphs index subtable))
+    (3 (fontsloth-shape--match-chain-format3 glyphs index subtable))
+    (_ nil)))
+
+(defun fontsloth-shape--apply-lookup-at (glyphs index lookup)
+  "Apply single-substitution LOOKUP at INDEX in GLYPHS.
+Return GLYPHS, replacing the glyph at INDEX when it matches."
+  (if (or (null lookup) (/= 1 (alist-get 'lookup-type lookup)))
+      glyphs
+    (let* ((glyph (nth index glyphs))
+           (substitute
+            (when glyph
+              (fontsloth-shape--single-substitute
+               (fontsloth-shape-glyph-glyph-id glyph)
+               (alist-get 'subtables lookup)))))
+      (if (null substitute)
+          glyphs
+        (let ((result (copy-sequence glyphs)))
+          (setcar (nthcdr index result)
+                  (fontsloth-shape--apply-single-substitute glyph substitute))
+          result)))))
+
+(defun fontsloth-shape--apply-chain-records (glyphs index records lookup-list)
+  "Apply RECORDS to GLYPHS at INDEX, resolving lookups in LOOKUP-LIST."
+  (cl-loop for record across records
+           for lookup = (let ((lookup-index
+                               (alist-get 'lookup-list-index record)))
+                          (when (and lookup-list
+                                     (< lookup-index (length lookup-list)))
+                            (aref lookup-list lookup-index)))
+           do (setq glyphs
+                    (fontsloth-shape--apply-lookup-at
+                     glyphs (+ index (alist-get 'sequence-index record)) lookup))
+           finally return glyphs))
+
+(defun fontsloth-shape-apply-chain-context-lookup
+    (glyphs lookup &optional lookup-list)
+  "Apply GSUB type-6 LOOKUP to GLYPHS and return the shaped glyph list.
+LOOKUP-LIST is the GSUB lookup vector used to resolve the substitution
+records in matched rules."
+  (if (or (null glyphs) (/= 6 (alist-get 'lookup-type lookup)))
+      glyphs
+    (let ((subtables (alist-get 'subtables lookup))
+          (index 0)
+          (result glyphs))
+      (while (< index (length result))
+        (let ((match nil))
+          (cl-loop for subtable across subtables
+                   while (null match) do
+                   (setq match (fontsloth-shape--match-chain-subtable
+                                result index subtable)))
+          (when match
+            (setq result (fontsloth-shape--apply-chain-records
+                          result index
+                          (alist-get 'subst-lookup-records match)
+                          lookup-list)))
+          (setq index (1+ index))))
+      result)))
 
 (defun fontsloth-shape--match-ligature (glyphs index ligature)
   "Return the matching LIGATURE for GLYPHS at INDEX, or nil."
@@ -109,14 +323,26 @@ Return (LIGATURE-GLYPH-ID . COMPONENT-COUNT) or nil."
             (setq index (1+ index)))))
       (nreverse result))))
 
-(defun fontsloth-shape-apply-lookups (glyphs lookups)
-  "Apply GSUB LOOKUPS in order to GLYPHS."
+(defun fontsloth-shape-apply-lookup (glyphs lookup &optional lookup-list)
+  "Apply one GSUB LOOKUP to GLYPHS.
+LOOKUP-LIST resolves the substitution records of contextual lookups."
+  (pcase (alist-get 'lookup-type lookup)
+    (1 (fontsloth-shape-apply-single-lookup glyphs lookup))
+    (4 (fontsloth-shape-apply-ligature-lookup glyphs lookup))
+    (6 (fontsloth-shape-apply-chain-context-lookup
+        glyphs lookup lookup-list))
+    (_ glyphs)))
+
+(defun fontsloth-shape-apply-lookups (glyphs lookups &optional lookup-list)
+  "Apply GSUB LOOKUPS in order to GLYPHS.
+LOOKUP-LIST resolves the substitution records of contextual lookups."
   (let ((result glyphs))
     (dolist (lookup lookups result)
-      (setq result (fontsloth-shape-apply-ligature-lookup result lookup)))))
+      (setq result (fontsloth-shape-apply-lookup
+                    result lookup lookup-list)))))
 
 (defun fontsloth-shape-glyphs (font text &optional script lang)
-  "Return shape glyphs for TEXT using FONT's type-4 ligature lookups.
+  "Return shape glyphs for TEXT using FONT's ccmp/calt and liga/rlig lookups.
 SCRIPT and LANG select the GSUB language system."
   (let* ((data (fontsloth--font-data font))
          (glyphs
@@ -125,9 +351,17 @@ SCRIPT and LANG select the GSUB language system."
                    for glyph-id = (or (fontsloth-font-glyph-id font character) 0)
                    collect (fontsloth-shape-glyph-create
                             :glyph-id glyph-id :cluster cluster)))
-         (lookups (fontsloth-otf-typo-gsub-ligature-lookups
-                   script lang data)))
-    (fontsloth-shape-apply-lookups glyphs lookups)))
+         (lookup-list (alist-get
+                       'lookups
+                       (fontsloth-otf--get-table-value
+                        'lookup-list "GSUB" data)))
+         (contextual (fontsloth-otf-typo-gsub-contextual-lookups
+                      script lang data))
+         (ligatures (fontsloth-otf-typo-gsub-ligature-lookups
+                     script lang data)))
+    (fontsloth-shape-apply-lookups
+     (fontsloth-shape-apply-lookups glyphs contextual lookup-list)
+     ligatures lookup-list)))
 
 (provide 'fontsloth-shape)
 ;;; fontsloth-shape.el ends here

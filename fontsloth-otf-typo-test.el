@@ -228,6 +228,47 @@ lookup must both report -5."
                    (fontsloth-otf-typo-gsub-get-lookup-tables
                     nil nil "liga" 4 font)))))
 
+(ert-deftest fontsloth-otf-typo-test-gsub-contextual-lookups ()
+  "Select ccmp/calt type-1 and type-6 GSUB lookups."
+  (let* ((ccmp-single (list (cons 'lookup-type 1)
+                            (cons 'subtables (vector))))
+         (calt-chain (list (cons 'lookup-type 6)
+                           (cons 'subtables (vector))))
+         (liga-lookup (list (cons 'lookup-type 4)
+                            (cons 'subtables (vector))))
+         (lang-sys (list (cons 'feature-indices (vector 0 1 2))))
+         (script (list (cons 'tag "DFLT")
+                       (cons 'default-lang-sys lang-sys)))
+         (feature-list
+          (list (cons 'features
+                      (vector
+                       (list (cons 'tag "ccmp")
+                             (cons 'lookup-indices (vector 0)))
+                       (list (cons 'tag "calt")
+                             (cons 'lookup-indices (vector 1)))
+                       (list (cons 'tag "liga")
+                             (cons 'lookup-indices (vector 2)))))))
+         (gsub (list
+                (cons 'script-list
+                      (list (cons 'scripts (vector script))))
+                (cons 'feature-list feature-list)
+                (cons 'lookup-list
+                      (list (cons 'lookups
+                                  (vector ccmp-single calt-chain
+                                          liga-lookup))))))
+         (tables (make-hash-table :test 'equal))
+         (font nil))
+    (puthash "GSUB" gsub tables)
+    (setq font (fontsloth-otf-font-create :tables tables))
+    (should (equal (list ccmp-single calt-chain)
+                   (fontsloth-otf-typo-gsub-contextual-lookups
+                    nil nil font)))
+    (should-not (fontsloth-otf-typo-gsub-contextual-lookups
+                 "arab" "DFLT" font))
+    (should-not (memq liga-lookup
+                      (fontsloth-otf-typo-gsub-contextual-lookups
+                       nil nil font)))))
+
 (ert-deftest fontsloth-otf-typo-test-gsub-single-substitution ()
   "Parse GSUB type-1 SingleSubst formats 1 and 2."
   (let* ((format1 (vconcat

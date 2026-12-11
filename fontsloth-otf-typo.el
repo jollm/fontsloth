@@ -1364,6 +1364,18 @@ current context."
      script lang "rlig" 4 font))
    :test #'eq))
 
+(defun fontsloth-otf-typo-gsub-contextual-lookups (&optional script lang font)
+  "Return GSUB type-1 and type-6 lookups for ccmp and calt.
+SCRIPT and LANG select the language system.  FONT defaults to the
+current context."
+  (cl-remove-duplicates
+   (append
+    (fontsloth-otf-typo-gsub-get-lookup-tables script lang "ccmp" 1 font)
+    (fontsloth-otf-typo-gsub-get-lookup-tables script lang "ccmp" 6 font)
+    (fontsloth-otf-typo-gsub-get-lookup-tables script lang "calt" 1 font)
+    (fontsloth-otf-typo-gsub-get-lookup-tables script lang "calt" 6 font))
+   :test #'eq))
+
 (defsubst fontsloth-otf-typo-gpos-kerning-tables (script lang &optional font)
   "Find all GPOS \"kern\" feature lookup tables for SCRIPT and LANG.
 If SCRIPT is nil it will be the default script.
