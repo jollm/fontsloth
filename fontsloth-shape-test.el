@@ -775,5 +775,30 @@ single-subtable lookup."
                  (fontsloth-shape-script-runs "بب ab")))
   (should-not (fontsloth-shape-script-runs "")))
 
+(ert-deftest fontsloth-shape-test-joining-types ()
+  "Classify Arabic joining types."
+  (should (eq 'D (fontsloth-shape--joining-type ?ب)))
+  (should (eq 'R (fontsloth-shape--joining-type ?ا)))
+  (should (eq 'T (fontsloth-shape--joining-type ?\u064e)))
+  (should (eq 'N (fontsloth-shape--joining-type ?\u200c)))
+  (should (eq 'C (fontsloth-shape--joining-type ?\u200d)))
+  (should-not (fontsloth-shape--joining-type ?a)))
+
+(ert-deftest fontsloth-shape-test-joining-forms ()
+  "Compute Arabic joining forms, skipping transparent marks."
+  (should (equal [:isolated] (fontsloth-shape-joining-forms "ب")))
+  (should (equal [:initial :final]
+                 (fontsloth-shape-joining-forms "بب")))
+  (should (equal [:initial :medial :final]
+                 (fontsloth-shape-joining-forms "ببب")))
+  (should (equal [:initial nil :final]
+                 (fontsloth-shape-joining-forms "بَب")))
+  (should (equal [:initial :final]
+                 (fontsloth-shape-joining-forms "با")))
+  (should (equal [:isolated :isolated]
+                 (fontsloth-shape-joining-forms "اب")))
+  (should (equal [:isolated nil :isolated]
+                 (fontsloth-shape-joining-forms "ب\u200cب"))))
+
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here

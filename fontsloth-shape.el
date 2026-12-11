@@ -1006,5 +1006,63 @@ TEXT."
                         (or (nth 2 run) first)))
                 runs)))))
 
+(defconst fontsloth-shape-joining-types
+  '((?ء . R) (?آ . R) (?أ . R) (?ؤ . R) (?إ . R) (?ئ . D)
+    (?ا . R) (?ب . D) (?ة . R) (?ت . D) (?ث . D) (?ج . D)
+    (?ح . D) (?خ . D) (?د . R) (?ذ . R) (?ر . R) (?ز . R)
+    (?س . D) (?ش . D) (?ص . D) (?ض . D) (?ط . D) (?ظ . D)
+    (?ع . D) (?غ . D) (?ف . D) (?ق . D) (?ك . D) (?ل . D)
+    (?م . D) (?ن . D) (?ه . D) (?و . R) (?ى . R) (?ي . D)
+    (?ٮ . D) (?پ . D) (?چ . D) (?ژ . R) (?ک . D) (?گ . D)
+    (?ں . D) (?ھ . D) (?ے . D) (?ی . D)
+    (?\u200c . N) (?\u200d . C))
+  "Arabic joining types: D dual, R right, L left, C join-causing,
+N non-joining, T transparent.")
+
+(defconst fontsloth-shape--joining-transparent-ranges
+  '((#x0610 . #x061A) (#x064B . #x065F) (#x0670 . #x0670)
+    (#x06D6 . #x06DC) (#x06DF . #x06E4) (#x06E7 . #x06E8)
+    (#x06EA . #x06ED))
+  "Character ranges with Arabic joining type T (transparent).")
+
+(defun fontsloth-shape--joining-type (character)
+  "Return CHARACTER's Arabic joining type symbol, or nil."
+  (or (cdr (assq character fontsloth-shape-joining-types))
+      (when (cl-loop for (start . end) in
+                     fontsloth-shape--joining-transparent-ranges
+                     thereis (and (>= character start)
+                                  (<= character end)))
+        'T)))
+
+(defun fontsloth-shape-joining-forms (text)
+  "Return a vector of Arabic joining forms for TEXT.
+Each entry is :isolated, :initial, :medial, :final, or nil for
+join-transparent and non-joining characters."
+  (let* ((n (length text))
+         (types (make-vector n nil))
+         (forms (make-vector n nil)))
+    (dotimes (i n)
+      (aset types i (fontsloth-shape--joining-type (aref text i))))
+    (dotimes (i n)
+      (let ((type (aref types i)))
+        (when (memq type '(D R L))
+          (let ((prev (cl-loop for j from (1- i) downto 0
+                               for other = (aref types j)
+                               unless (or (null other) (eq other 'T))
+                               return other))
+                (next (cl-loop for j from (1+ i) below n
+                               for other = (aref types j)
+                               unless (or (null other) (eq other 'T))
+                               return other)))
+            (let ((joins-prev (memq prev '(D L C)))
+                  (joins-next (memq next '(D R C))))
+              (aset forms i
+                    (cond ((and (eq type 'D) joins-prev joins-next)
+                           :medial)
+                          ((and (memq type '(D R)) joins-prev) :final)
+                          ((and (memq type '(D L)) joins-next) :initial)
+                          (t :isolated))))))))
+    forms))
+
 (provide 'fontsloth-shape)
 ;;; fontsloth-shape.el ends here

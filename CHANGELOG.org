@@ -29,6 +29,11 @@
   an OpenType script tag, and `fontsloth-shape-script-runs` segments
   text into (START END SCRIPT-TAG) runs, extending each run through
   Common and Inherited characters.
+- Arabic joining analysis: `fontsloth-shape-joining-types` records the
+  Unicode joining types for the Arabic block, and
+  `fontsloth-shape-joining-forms` derives :isolated, :initial, :medial,
+  or :final per character, treating marks as transparent and ZWNJ/ZWJ
+  as a break or join-causer.
 - Per-character font fallback through
   `fontsloth-layout-text-style-fallback-font-indices`.  Each character
   uses the first font in the primary-plus-fallback list with a real
