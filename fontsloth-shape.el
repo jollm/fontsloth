@@ -253,36 +253,103 @@ The match is the rule or subtable carrying the substitution records."
     (3 (fontsloth-shape--match-chain-format3 glyphs index subtable))
     (_ nil)))
 
+(defun fontsloth-shape--normalized-lookup (lookup)
+  "Return LOOKUP with type-7 extension subtables unwrapped.
+Extension lookups are applied as the subtable type they wrap."
+  (if (and lookup (= 7 (alist-get 'lookup-type lookup)))
+      (let* ((subtables (alist-get 'subtables lookup))
+             (type (cl-loop for subtable across subtables
+                            for type = (alist-get 'extension-lookup-type
+                                                  subtable)
+                            when type return type))
+             (wrapped (delq nil
+                            (mapcar (lambda (subtable)
+                                      (alist-get 'extension-subtable subtable))
+                                    (append subtables nil)))))
+        (list (cons 'lookup-type (or type 7))
+              (cons 'subtables (vconcat wrapped))))
+    lookup))
+
+(defun fontsloth-shape--lookup-glyph-at (glyphs index)
+  "Return GLYPHS' glyph at INDEX, or nil."
+  (and (>= index 0) (< index (length glyphs))
+       (nth index glyphs)))
+
+(defun fontsloth-shape--match-ligature-at (glyphs index lookup)
+  "Return (LIGATURE-GLYPH-ID . COMPONENT-COUNT) matching at INDEX, or nil."
+  (cl-loop for subtable across (alist-get 'subtables lookup)
+           for match = (fontsloth-shape--apply-subtable glyphs index subtable)
+           when match return match))
+
 (defun fontsloth-shape--apply-lookup-at (glyphs index lookup)
-  "Apply single-substitution LOOKUP at INDEX in GLYPHS.
-Return GLYPHS, replacing the glyph at INDEX when it matches."
-  (if (or (null lookup) (/= 1 (alist-get 'lookup-type lookup)))
-      glyphs
-    (let* ((glyph (nth index glyphs))
-           (substitute
-            (when glyph
-              (fontsloth-shape--single-substitute
-               (fontsloth-shape-glyph-glyph-id glyph)
-               (alist-get 'subtables lookup)))))
-      (if (null substitute)
-          glyphs
-        (let ((result (copy-sequence glyphs)))
-          (setcar (nthcdr index result)
-                  (fontsloth-shape--apply-single-substitute glyph substitute))
-          result)))))
+  "Apply LOOKUP at INDEX in GLYPHS.
+Return (GLYPHS . REMOVED) when the substitution applies, where REMOVED
+is the number of glyphs it deleted, or nil when nothing matched.
+Single substitutions replace one glyph; ligature substitutions consume
+the glyphs that follow INDEX."
+  (let* ((lookup (fontsloth-shape--normalized-lookup lookup))
+         (type (and lookup (alist-get 'lookup-type lookup)))
+         (glyph (fontsloth-shape--lookup-glyph-at glyphs index)))
+    (when glyph
+      (pcase type
+        (1
+         (let ((substitute
+                (fontsloth-shape--single-substitute
+                 (fontsloth-shape-glyph-glyph-id glyph)
+                 (alist-get 'subtables lookup))))
+           (when substitute
+             (let ((result (copy-sequence glyphs)))
+               (setcar (nthcdr index result)
+                       (fontsloth-shape--apply-single-substitute
+                        glyph substitute))
+               (cons result 0)))))
+        (4
+         (when-let* ((match (fontsloth-shape--match-ligature-at
+                             glyphs index lookup)))
+           (let* ((count (cdr match))
+                  (ligature (fontsloth-shape-glyph-create
+                             :glyph-id (car match)
+                             :cluster (fontsloth-shape-glyph-cluster glyph)
+                             :ligature? t)))
+             (cons (append (cl-subseq glyphs 0 index)
+                           (list ligature)
+                           (nthcdr (+ index count) glyphs))
+                   (1- count)))))
+        (_ nil)))))
 
 (defun fontsloth-shape--apply-chain-records (glyphs index records lookup-list)
-  "Apply RECORDS to GLYPHS at INDEX, resolving lookups in LOOKUP-LIST."
-  (cl-loop for record across records
-           for lookup = (let ((lookup-index
-                               (alist-get 'lookup-list-index record)))
-                          (when (and lookup-list
-                                     (< lookup-index (length lookup-list)))
-                            (aref lookup-list lookup-index)))
-           do (setq glyphs
-                    (fontsloth-shape--apply-lookup-at
-                     glyphs (+ index (alist-get 'sequence-index record)) lookup))
-           finally return glyphs))
+  "Apply RECORDS to GLYPHS at INDEX, resolving lookups in LOOKUP-LIST.
+Nested substitutions can delete glyphs: later records are shifted to
+their surviving positions, and records whose target glyph was consumed
+are skipped."
+  (let ((positions (make-vector (length glyphs) 0)))
+    (dotimes (i (length positions))
+      (aset positions i (+ index i)))
+    (dolist (record (append records nil) glyphs)
+      (let ((sequence-index (alist-get 'sequence-index record))
+            (lookup-index (alist-get 'lookup-list-index record)))
+        (when (and lookup-list
+                   (< lookup-index (length lookup-list))
+                   (< sequence-index (length positions)))
+          (let ((position (aref positions sequence-index)))
+            (when position
+              (let ((applied (fontsloth-shape--apply-lookup-at
+                              glyphs position
+                              (aref lookup-list lookup-index))))
+                (when applied
+                  (setq glyphs (car applied))
+                  (let ((removed (cdr applied)))
+                    (when (> removed 0)
+                      ;; Glyphs position+1 .. position+removed are gone.
+                      (dotimes (i (length positions))
+                        (let ((current (aref positions i)))
+                          (when current
+                            (cond
+                             ((and (> current position)
+                                   (<= current (+ position removed)))
+                              (aset positions i nil))
+                             ((> current (+ position removed))
+                              (aset positions i (- current removed))))))))))))))))))
 
 (defun fontsloth-shape-apply-chain-context-lookup
     (glyphs lookup &optional lookup-list)
@@ -370,13 +437,16 @@ Return (LIGATURE-GLYPH-ID . COMPONENT-COUNT) or nil."
 
 (defun fontsloth-shape-apply-lookup (glyphs lookup &optional lookup-list)
   "Apply one GSUB LOOKUP to GLYPHS.
-LOOKUP-LIST resolves the substitution records of contextual lookups."
-  (pcase (alist-get 'lookup-type lookup)
-    (1 (fontsloth-shape-apply-single-lookup glyphs lookup))
-    (4 (fontsloth-shape-apply-ligature-lookup glyphs lookup))
-    (6 (fontsloth-shape-apply-chain-context-lookup
-        glyphs lookup lookup-list))
-    (_ glyphs)))
+LOOKUP-LIST resolves the substitution records of contextual lookups.
+Type-7 extension lookups dispatch as the subtable type they wrap."
+  (let* ((lookup (fontsloth-shape--normalized-lookup lookup))
+         (type (and lookup (alist-get 'lookup-type lookup))))
+    (pcase type
+      (1 (fontsloth-shape-apply-single-lookup glyphs lookup))
+      (4 (fontsloth-shape-apply-ligature-lookup glyphs lookup))
+      (6 (fontsloth-shape-apply-chain-context-lookup
+          glyphs lookup lookup-list))
+      (_ glyphs))))
 
 (defun fontsloth-shape-apply-lookups (glyphs lookups &optional lookup-list)
   "Apply GSUB LOOKUPS in order to GLYPHS.
