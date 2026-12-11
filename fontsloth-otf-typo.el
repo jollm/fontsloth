@@ -874,6 +874,25 @@ DATA is the GSUB table and OFFSET is the subtable offset."
               (cons 'ligature-set-offsets set-offsets)
               (cons 'ligature-sets sets))))))
 
+(defun fontsloth-otf-typo--parse-gsub-extension-subtable (data offset)
+  "Parse a GSUB type-7 ExtensionSubst subtable from DATA at OFFSET."
+  (when (= 1 (fontsloth-otf-typo--read-u16 data offset))
+    (let ((lookup-type (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+          (extension-offset
+           (fontsloth-otf-typo--read-u32 data (+ offset 4))))
+      (list (cons 'format 1)
+            (cons 'extension-lookup-type lookup-type)
+            (cons 'extension-offset extension-offset)
+            (cons 'extension-subtable
+                  (pcase lookup-type
+                    (1 (fontsloth-otf-typo--parse-gsub-single-subtable
+                        data (+ offset extension-offset)))
+                    (4 (fontsloth-otf-typo--parse-gsub-ligature-subtable
+                        data (+ offset extension-offset)))
+                    (6 (fontsloth-otf-typo--parse-gsub-chain-context-subtable
+                        data (+ offset extension-offset)))
+                    (_ nil)))))))
+
 (defun fontsloth-otf-typo--parse-gsub-lookup-list (data offset)
   "Parse a GSUB LookupList from DATA at OFFSET."
   (let* ((count (fontsloth-otf-typo--read-u16 data offset))
@@ -906,6 +925,8 @@ DATA is the GSUB table and OFFSET is the subtable offset."
                     (4 (fontsloth-otf-typo--parse-gsub-ligature-subtable
                         data (+ lookup-offset (aref range-offsets j))))
                     (6 (fontsloth-otf-typo--parse-gsub-chain-context-subtable
+                        data (+ lookup-offset (aref range-offsets j))))
+                    (7 (fontsloth-otf-typo--parse-gsub-extension-subtable
                         data (+ lookup-offset (aref range-offsets j))))
                     (_ nil))))
           (aset lookups i

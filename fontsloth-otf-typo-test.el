@@ -283,5 +283,19 @@ lookup must both report -5."
                          0)))
     (should (= 5 (alist-get 'lookup-list-index record)))))
 
+(ert-deftest fontsloth-otf-typo-test-gsub-extension ()
+  "Parse a GSUB type-7 extension subtable wrapping a type-1 subtable."
+  (let* ((bytes (vconcat
+                 (list 0 1 0 1 0 0 0 8) ; format, ext type, ext offset
+                 (list 0 2 0 8 0 1 0 200) ; type-1 format 2
+                 (list 0 1 0 1 0 100))) ; coverage
+         (extension (fontsloth-otf-typo--parse-gsub-extension-subtable
+                     bytes 0))
+         (single (alist-get 'extension-subtable extension)))
+    (should (= 1 (alist-get 'format extension)))
+    (should (= 1 (alist-get 'extension-lookup-type extension)))
+    (should (= 2 (alist-get 'format single)))
+    (should (= 200 (aref (alist-get 'substitute-glyph-ids single) 0)))))
+
 (provide 'fontsloth-otf-typo-test)
 ;;; fontsloth-otf-typo-test.el ends here
