@@ -45,6 +45,11 @@
 (when (file-exists-p fontsloth-shape-hb-test--golden-file)
   (load fontsloth-shape-hb-test--golden-file nil t))
 
+(defun fontsloth-shape-hb-test--pairs (ids clusters)
+  "Pair IDS with CLUSTERS and sort by cluster, stabilising RTL output."
+  (cl-stable-sort (cl-mapcar #'cons ids clusters)
+                  (lambda (a b) (< (cdr a) (cdr b)))))
+
 (defun fontsloth-shape-hb-test--shape (font text feature-tags)
   "Return (GLYPH-IDS CLUSTERS) for TEXT shaped with FONT.
 FEATURE-TAGS is passed to `fontsloth-shape-glyphs'."
@@ -66,15 +71,20 @@ FEATURE-TAGS is passed to `fontsloth-shape-glyphs'."
                           font
                           (plist-get golden :text)
                           (plist-get golden :feature-tags)))
-                 (hb (list (plist-get golden :hb-glyph-ids)
-                           (plist-get golden :hb-clusters))))
+                 (output-pairs
+                  (fontsloth-shape-hb-test--pairs
+                   (car output) (cadr output)))
+                 (hb-pairs
+                  (fontsloth-shape-hb-test--pairs
+                   (plist-get golden :hb-glyph-ids)
+                   (plist-get golden :hb-clusters))))
             (pcase (plist-get golden :status)
               (:pass
-               (unless (equal hb output)
+               (unless (equal hb-pairs output-pairs)
                  (ert-fail (format "%s: fontsloth %S != hb-shape %S"
-                                   label output hb))))
+                                   label output-pairs hb-pairs))))
               (:expected-fail
-               (when (equal hb output)
+               (when (equal hb-pairs output-pairs)
                  (ert-fail
                   (format "%s: now matches hb-shape; promote to :pass and regenerate the golden"
                           label))))

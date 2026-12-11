@@ -389,10 +389,11 @@ font scale."
                             (alist-get 'glyph-id unit) px)))
 
 (defun fontsloth-layout--shape-run
-    (text start end infos font-index font style unit-at)
+    (text start end infos font-index font style unit-at script)
   "Shape TEXT from START to END and store the glyph units in UNIT-AT.
 INFOS holds the per-character resolution for TEXT.  FONT is the run's
 font and FONT-INDEX its index.  STYLE supplies the feature overrides.
+SCRIPT is the run's OpenType script tag.
 
 UNIT-AT entries are lists of units.  A glyph whose cluster matches the
 previous glyph's cluster is appended at the same source character
@@ -404,7 +405,7 @@ previous unit's start, so no shaped glyph is dropped."
                           collect (alist-get 'display-character
                                              (aref infos index)))))
          (glyphs (fontsloth-shape-glyphs
-                  font run-text nil nil
+                  font run-text script nil
                   (fontsloth-layout-text-style-feature-tags style))))
     (let ((previous-start -1))
       (cl-loop for glyph in glyphs
@@ -471,17 +472,26 @@ font, bidi level, and non-real-glyph boundaries."
                                    (alist-get 'display-character info))
                              (cons 'last-character (aref text i)))))
                 (setq i (1+ i)))
-            (let ((end (1+ i)))
+            (let ((end (1+ i))
+                  (script (fontsloth-shape-script-tag (aref text i))))
               (while (and (< end n)
                           (let ((next (aref infos end)))
                             (and (alist-get 'real next)
                                  (eql font-index
                                       (alist-get 'font-index next))
-                                 (eql level (aref levels end)))))
+                                 (eql level (aref levels end))
+                                 (let ((tag (fontsloth-shape-script-tag
+                                             (aref text end))))
+                                   (or (null tag)
+                                       (null script)
+                                       (equal tag script))))))
+                (unless script
+                  (setq script (fontsloth-shape-script-tag
+                                (aref text end))))
                 (setq end (1+ end)))
               (fontsloth-layout--shape-run
                text i end infos font-index (alist-get 'font info) style
-               unit-at)
+               unit-at script)
               (setq i end))))))
     (list infos unit-at)))
 

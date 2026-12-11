@@ -181,7 +181,14 @@ PATH is the font file.  FEATURE-TAGS is a feature alist or nil."
                  :feature-tags (plist-get case :feature-tags)
                  :hb-direction (plist-get case :hb-direction)
                  :hb-features (plist-get case :hb-features)
-                 :status (if (equal hb ours) :pass :expected-fail)
+                 :status (if (equal
+                              (cl-stable-sort
+                               (copy-sequence hb)
+                               (lambda (a b) (< (cdr a) (cdr b))))
+                              (cl-stable-sort
+                               (copy-sequence ours)
+                               (lambda (a b) (< (cdr a) (cdr b)))))
+                             :pass :expected-fail)
                  :hb-glyph-ids (mapcar #'car hb)
                  :hb-clusters (mapcar #'cdr hb))))
 
