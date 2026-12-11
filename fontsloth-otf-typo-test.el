@@ -591,5 +591,22 @@ lookup must both report -5."
       (should-not (fontsloth-otf--get-table-value
                    'mark-glyph-sets-def "GDEF" data)))))
 
+(ert-deftest fontsloth-otf-typo-test-gpos-mark-array-anchors ()
+  "Resolve anchors in a GPOS mark array."
+  (let* ((bytes (concat (unibyte-string 0 1   ; mark count
+                                        0 1   ; mark record: class
+                                        0 6)  ; mark record: anchor offset
+                        (unibyte-string 0 1   ; anchor format 1
+                                        0 100 ; x
+                                        0 200))) ; y
+         (result (bindat-unpack fontsloth-otf-typo--mark-array-spec
+                                bytes 0))
+         (anchors (alist-get 'anchors result)))
+    (should (= 1 (alist-get 'mark-count result)))
+    (should (= 1 (alist-get 'mark-class
+                            (aref (alist-get 'mark-records result) 0))))
+    (should (= 100 (alist-get 'x-coord (aref anchors 0))))
+    (should (= 200 (alist-get 'y-coord (aref anchors 0))))))
+
 (provide 'fontsloth-otf-typo-test)
 ;;; fontsloth-otf-typo-test.el ends here

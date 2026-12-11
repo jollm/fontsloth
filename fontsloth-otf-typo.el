@@ -322,17 +322,6 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-t
   "A spec for a GPOS pair positioning lookup subtable.
 see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-type-2-pair-adjustment-positioning-subtable")
 
-(defvar fontsloth-otf-typo--mark-array-spec
-  (bindat-type
-    (mark-base-offset unit bindat-idx)
-    (mark-count uint 16)
-    (mark-records vec mark-count type
-                  (bindat-type
-                    (mark-class uint 16)
-                    (anchor-offset uint 16))))
-  "A spec for a GPOS mark array.
-see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#markArrayTable'")
-
 (defvar fontsloth-otf-typo--anchor-spec
   (bindat-type
     (anchor-format uint 16)
@@ -349,6 +338,23 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#markArra
                             (bindat-type unit nil))))
   "A spec for a GPOS anchor table.
 see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#anchor-tables'")
+
+(defvar fontsloth-otf-typo--mark-array-spec
+  (bindat-type
+    (mark-base-offset unit bindat-idx)
+    (mark-count uint 16)
+    (mark-records vec mark-count type
+                  (bindat-type
+                    (mark-class uint 16)
+                    (anchor-offset uint 16)))
+    (anchors vec mark-count type
+             (fontsloth-otf-typo--offset-spec
+              (+ mark-base-offset
+                 (alist-get 'anchor-offset (elt mark-records bindat--i)))
+              fontsloth-otf-typo--anchor-spec)))
+  "A spec for a GPOS mark array.
+The resolved `anchors' are parallel to `mark-records'.
+see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#markArrayTable'")
 
 (defvar fontsloth-otf-typo--base-array-spec
   (bindat-type
