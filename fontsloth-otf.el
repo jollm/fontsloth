@@ -903,7 +903,10 @@ COLL-INDEX selects a face when BYTES is a font collection."
       (put-table "cmap" (unpack-table "cmap" fontsloth-otf--cmap-spec))
       (put-table "post" (unpack-table "post" fontsloth-otf--post-spec))
       (when (gethash "fvar" props)
-        (put-table "fvar" (unpack-table "fvar" fontsloth-otf-var--fvar-spec)))
+        (put-table "fvar"
+                   (fontsloth-otf-var--parse-fvar
+                    (fontsloth-otf--table-data
+                     "fvar" props fontsloth-otf--current-font-bytes))))
       (when (gethash "HVAR" props)
         (put-table "HVAR"
                    (fontsloth-otf-hvar--parse

@@ -69,52 +69,6 @@
                (v sint ,bl nil :pack-val v)
                :unpack-val (/ v 16384.0)))))
 
-(defvar fontsloth-otf-var--fvar-axis-type-cache
-  (make-hash-table :test #'eql)
-  "Memoized fvar axis type objects keyed by axis size.")
-
-(defun fontsloth-otf-var--fvar-axis-type (axis-size)
-  "Return the memoized bindat type for an fvar axis of AXIS-SIZE bytes."
-  (or (gethash axis-size fontsloth-otf-var--fvar-axis-type-cache)
-      (puthash axis-size
-               (bindat-type
-                 (tag str 4)
-                 (min-value fontsloth-otf-var--fixed)
-                 (default-value fontsloth-otf-var--fixed)
-                 (max-value fontsloth-otf-var--fixed)
-                 (flags uint 16)
-                 (name-id uint 16)
-                 (_ fill (max 0 (- axis-size 20))))
-               fontsloth-otf-var--fvar-axis-type-cache)))
-
-(defvar fontsloth-otf-var--fvar-instance-type-cache
-  (make-hash-table :test #'equal)
-  "Memoized fvar instance type objects keyed by (size . axis-count).")
-
-(defun fontsloth-otf-var--fvar-instance-type (instance-size axis-count)
-  "Return the memoized bindat type for an fvar instance.
-INSTANCE-SIZE is the instance record size and AXIS-COUNT is the number
-of axis coordinates."
-  (let ((key (cons instance-size axis-count)))
-    (or (gethash key fontsloth-otf-var--fvar-instance-type-cache)
-        (puthash key
-                 (bindat-type
-                   (subfamily-name-id uint 16)
-                   (flags uint 16)
-                   (coordinates vec axis-count
-                                fontsloth-otf-var--fixed)
-                   (postscript-name-id
-                    unit
-                    (if (> instance-size (+ 4 (* axis-count 4)))
-                        (bindat--unpack-u16)
-                      nil))
-                   (_ fill (max 0 (- instance-size
-                                     (+ 4 (* axis-count 4)
-                                        (if (> instance-size
-                                               (+ 4 (* axis-count 4)))
-                                            2 0))))))
-                 fontsloth-otf-var--fvar-instance-type-cache))))
-
 (defvar fontsloth-otf-var--region-axis-type
   (bindat-type
     (start-coord fontsloth-otf-var--f2dot14)
@@ -161,36 +115,89 @@ and BYTE-DELTA-COUNT are the two delta counts."
                       (bindat-type (_ sint 8 nil)))))
                  fontsloth-otf-var--delta-type-cache))))
 
-(defvar fontsloth-otf-var--fvar-spec
-  (bindat-type
-    (table-start unit bindat-idx)
-    (major-version uint 16)
-    (minor-version uint 16)
-    (axes-array-offset uint 16)
-    (reserved uint 16)
-    (axis-count uint 16)
-    (axis-size uint 16)
-    (instance-count uint 16)
-    (instance-size uint 16)
-    (axes
-     type
-     (fontsloth-otf--with-offset
-      (+ table-start axes-array-offset)
-      nil
-      (bindat-type
-        (axes vec axis-count type
-              (fontsloth-otf-var--fvar-axis-type axis-size)))))
-    (instances
-     type
-     (fontsloth-otf--with-offset
-      (+ table-start axes-array-offset (* axis-count axis-size))
-      nil
-      (bindat-type
-        (instances vec instance-count
-                   type (fontsloth-otf-var--fvar-instance-type
-                         instance-size axis-count))))))
-  "Bindat spec for the fvar table.
-see URL https://learn.microsoft.com/en-us/typography/opentype/spec/fvar")
+(defsubst fontsloth-otf-var--read-u16 (data offset)
+  "Read a big-endian uint16 from DATA at OFFSET."
+  (logior (ash (aref data offset) 8)
+          (aref data (1+ offset))))
+
+(defsubst fontsloth-otf-var--read-s32 (data offset)
+  "Read a big-endian signed 32-bit integer from DATA at OFFSET."
+  (let ((value (logior (ash (aref data offset) 24)
+                       (ash (aref data (+ offset 1)) 16)
+                       (ash (aref data (+ offset 2)) 8)
+                       (aref data (+ offset 3)))))
+    (if (>= value #x80000000)
+        (- value #x100000000)
+      value)))
+
+(defun fontsloth-otf-var--read-fixed (data offset)
+  "Read a 16.16 fixed-point number from DATA at OFFSET."
+  (/ (fontsloth-otf-var--read-s32 data offset) 65536.0))
+
+(defun fontsloth-otf-var--read-tag (data offset)
+  "Read a four-byte tag from DATA at OFFSET as a unibyte string."
+  (let ((tag (substring data offset (+ offset 4))))
+    (if (stringp tag)
+        tag
+      (apply #'unibyte-string (append tag nil)))))
+
+(defun fontsloth-otf-var--parse-fvar (data)
+  "Parse fvar table DATA into the same alist shape as the old bindat spec."
+  (let* ((major-version (fontsloth-otf-var--read-u16 data 0))
+         (minor-version (fontsloth-otf-var--read-u16 data 2))
+         (axes-array-offset (fontsloth-otf-var--read-u16 data 4))
+         (reserved (fontsloth-otf-var--read-u16 data 6))
+         (axis-count (fontsloth-otf-var--read-u16 data 8))
+         (axis-size (fontsloth-otf-var--read-u16 data 10))
+         (instance-count (fontsloth-otf-var--read-u16 data 12))
+         (instance-size (fontsloth-otf-var--read-u16 data 14))
+         (axes (make-vector axis-count nil))
+         (instances (make-vector instance-count nil))
+         (axis-data-offset axes-array-offset)
+         (instance-data-offset (+ axes-array-offset
+                                  (* axis-count axis-size))))
+    (dotimes (i axis-count)
+      (let ((offset (+ axis-data-offset (* i axis-size))))
+        (aset axes i
+              (list (cons 'tag (fontsloth-otf-var--read-tag data offset))
+                    (cons 'min-value
+                          (fontsloth-otf-var--read-fixed data (+ offset 4)))
+                    (cons 'default-value
+                          (fontsloth-otf-var--read-fixed data (+ offset 8)))
+                    (cons 'max-value
+                          (fontsloth-otf-var--read-fixed data (+ offset 12)))
+                    (cons 'flags
+                          (fontsloth-otf-var--read-u16 data (+ offset 16)))
+                    (cons 'name-id
+                          (fontsloth-otf-var--read-u16 data (+ offset 18)))))))
+    (dotimes (i instance-count)
+      (let* ((offset (+ instance-data-offset (* i instance-size)))
+             (coordinates (make-vector axis-count 0.0)))
+        (dotimes (j axis-count)
+          (aset coordinates j
+                (fontsloth-otf-var--read-fixed data
+                                               (+ offset 4 (* j 4)))))
+        (aset instances i
+              (list (cons 'subfamily-name-id
+                          (fontsloth-otf-var--read-u16 data offset))
+                    (cons 'flags
+                          (fontsloth-otf-var--read-u16 data (+ offset 2)))
+                    (cons 'coordinates coordinates)
+                    (cons 'postscript-name-id
+                          (when (> instance-size (+ 4 (* axis-count 4)))
+                            (fontsloth-otf-var--read-u16
+                             data (+ offset 4 (* axis-count 4)))))))))
+    (list (cons 'table-start 0)
+          (cons 'major-version major-version)
+          (cons 'minor-version minor-version)
+          (cons 'axes-array-offset axes-array-offset)
+          (cons 'reserved reserved)
+          (cons 'axis-count axis-count)
+          (cons 'axis-size axis-size)
+          (cons 'instance-count instance-count)
+          (cons 'instance-size instance-size)
+          (cons 'axes (list (cons 'axes axes)))
+          (cons 'instances (list (cons 'instances instances))))))
 
 (defvar fontsloth-otf-var--item-variation-store-spec
   (bindat-type

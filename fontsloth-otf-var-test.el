@@ -55,8 +55,8 @@
     (fontsloth-otf-var-test--u16 260))))
 
 (ert-deftest fontsloth-otf-var-test-fvar ()
-  (let* ((table (bindat-unpack fontsloth-otf-var--fvar-spec
-                               (fontsloth-otf-var-test--fvar-bytes)))
+  (let* ((table (fontsloth-otf-var--parse-fvar
+                 (fontsloth-otf-var-test--fvar-bytes)))
          (axes (alist-get 'axes (alist-get 'axes table)))
          (instances (alist-get 'instances (alist-get 'instances table)))
          (axis (aref axes 0))
@@ -76,6 +76,53 @@
     (should (= 260 (alist-get 'postscript-name-id second)))
     (should (= -0.5 (fontsloth-otf-var-normalize axis 250.0)))
     (should (= 0.6 (fontsloth-otf-var-normalize axis 700.0)))))
+
+(ert-deftest fontsloth-otf-var-test-fvar-empty ()
+  "Parse an fvar table with no axes or instances."
+  (let* ((bytes (vconcat
+                 (fontsloth-otf-var-test--u16 1)
+                 (fontsloth-otf-var-test--u16 0)
+                 (fontsloth-otf-var-test--u16 16)
+                 (fontsloth-otf-var-test--u16 0)
+                 (fontsloth-otf-var-test--u16 0)
+                 (fontsloth-otf-var-test--u16 20)
+                 (fontsloth-otf-var-test--u16 0)
+                 (fontsloth-otf-var-test--u16 10)))
+         (table (fontsloth-otf-var--parse-fvar bytes)))
+    (should (= 0 (length (alist-get 'axes (alist-get 'axes table)))))
+    (should (= 0 (length (alist-get 'instances
+                                    (alist-get 'instances table)))))))
+
+(ert-deftest fontsloth-otf-var-test-fvar-padded-no-postscript ()
+  "Parse axis padding and an instance without a postscript name id."
+  (let* ((bytes (vconcat
+                 (fontsloth-otf-var-test--u16 1)
+                 (fontsloth-otf-var-test--u16 0)
+                 (fontsloth-otf-var-test--u16 16)
+                 (fontsloth-otf-var-test--u16 0)
+                 (fontsloth-otf-var-test--u16 1)
+                 (fontsloth-otf-var-test--u16 24)
+                 (fontsloth-otf-var-test--u16 1)
+                 (fontsloth-otf-var-test--u16 8)
+                 (list ?w ?g ?h ?t)
+                 (fontsloth-otf-var-test--fixed 100.0)
+                 (fontsloth-otf-var-test--fixed 400.0)
+                 (fontsloth-otf-var-test--fixed 900.0)
+                 (fontsloth-otf-var-test--u16 0)
+                 (fontsloth-otf-var-test--u16 256)
+                 (list 0 0 0 0)
+                 (fontsloth-otf-var-test--u16 257)
+                 (fontsloth-otf-var-test--u16 0)
+                 (fontsloth-otf-var-test--fixed 400.0)))
+         (table (fontsloth-otf-var--parse-fvar bytes))
+         (axis (aref (alist-get 'axes (alist-get 'axes table)) 0))
+         (instance (aref (alist-get 'instances (alist-get 'instances table))
+                         0)))
+    (should (= 24 (alist-get 'axis-size table)))
+    (should (= 8 (alist-get 'instance-size table)))
+    (should (equal "wght" (alist-get 'tag axis)))
+    (should (= 400.0 (aref (alist-get 'coordinates instance) 0)))
+    (should-not (alist-get 'postscript-name-id instance))))
 
 (defun fontsloth-otf-var-test--ivs-bytes ()
   (vconcat
@@ -137,14 +184,6 @@
 
 (ert-deftest fontsloth-otf-var-test-memoized-types ()
   "Check that inner variation types are memoized by their parameters."
-  (should (eq (fontsloth-otf-var--fvar-axis-type 20)
-              (fontsloth-otf-var--fvar-axis-type 20)))
-  (should-not (eq (fontsloth-otf-var--fvar-axis-type 20)
-                  (fontsloth-otf-var--fvar-axis-type 24)))
-  (should (eq (fontsloth-otf-var--fvar-instance-type 10 1)
-              (fontsloth-otf-var--fvar-instance-type 10 1)))
-  (should-not (eq (fontsloth-otf-var--fvar-instance-type 10 1)
-                  (fontsloth-otf-var--fvar-instance-type 12 1)))
   (should (eq (fontsloth-otf-var--region-type 1)
               (fontsloth-otf-var--region-type 1)))
   (should (eq (fontsloth-otf-var--delta-type nil 2 0)
