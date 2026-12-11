@@ -442,6 +442,169 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/chapter2#look
   "A spec for a GPOS table.
 see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos'")
 
+(defsubst fontsloth-otf-typo--read-u16 (data offset)
+  "Read a big-endian uint16 from DATA at OFFSET."
+  (logior (ash (aref data offset) 8) (aref data (1+ offset))))
+
+(defsubst fontsloth-otf-typo--read-u32 (data offset)
+  "Read a big-endian uint32 from DATA at OFFSET."
+  (logior (ash (fontsloth-otf-typo--read-u16 data offset) 16)
+          (fontsloth-otf-typo--read-u16 data (+ offset 2))))
+
+(defun fontsloth-otf-typo--read-tag (data offset)
+  "Read a four-byte tag from DATA at OFFSET as a string."
+  (let ((tag (substring data offset (+ offset 4))))
+    (if (stringp tag)
+        tag
+      (apply #'unibyte-string (append tag nil)))))
+
+(defun fontsloth-otf-typo--decode-lookup-flag (word)
+  "Return the alist representation of GPOS/GSUB lookup flag WORD."
+  `((right-to-left . ,(= 1 (logand 1 word)))
+    (ignore-base-glyphs . ,(= 2 (logand 2 word)))
+    (ignore-ligatures . ,(= 4 (logand 4 word)))
+    (ignore-marks . ,(= 8 (logand 8 word)))
+    (mark-attachment-type . ,(ash (logand #xff00 word) -8))))
+
+(defun fontsloth-otf-typo--parse-gsub-lang-sys (data offset)
+  "Parse a GSUB LangSys table from DATA at OFFSET."
+  (let ((feature-count (fontsloth-otf-typo--read-u16 data (+ offset 4)))
+        (features (make-vector
+                   (fontsloth-otf-typo--read-u16 data (+ offset 4)) 0)))
+    (dotimes (i (length features))
+      (aset features i
+            (fontsloth-otf-typo--read-u16 data (+ offset 6 (* i 2)))))
+    (list (cons 'lookup-order (fontsloth-otf-typo--read-u16 data offset))
+          (cons 'req-feature-idx
+                (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+          (cons 'feature-count feature-count)
+          (cons 'feature-indices features))))
+
+(defun fontsloth-otf-typo--parse-gsub-script-list (data offset)
+  "Parse a GSUB ScriptList from DATA at OFFSET."
+  (let* ((count (fontsloth-otf-typo--read-u16 data offset))
+         (script-offsets (make-vector count nil))
+         (scripts (make-vector count nil)))
+    (dotimes (i count)
+      (let ((record (+ offset 2 (* i 6))))
+        (aset script-offsets i
+              (list (cons 'tag (fontsloth-otf-typo--read-tag data record))
+                    (cons 'offset
+                          (fontsloth-otf-typo--read-u16 data (+ record 4)))))))
+    (dotimes (i count)
+      (let* ((script-offset (+ offset (alist-get 'offset
+                                                 (aref script-offsets i))))
+             (default-offset
+              (fontsloth-otf-typo--read-u16 data script-offset))
+             (lang-count
+              (fontsloth-otf-typo--read-u16 data (+ script-offset 2))))
+        (aset scripts i
+              (list (cons 'tag (alist-get 'tag (aref script-offsets i)))
+                    (cons 'default-lang-sys-offset default-offset)
+                    (cons 'lang-sys-count lang-count)
+                    (cons 'default-lang-sys
+                          (when (> default-offset 0)
+                            (fontsloth-otf-typo--parse-gsub-lang-sys
+                             data (+ script-offset default-offset))))))))
+    (list (cons 'script-list-offset offset)
+          (cons 'count count)
+          (cons 'script-offsets script-offsets)
+          (cons 'scripts scripts))))
+
+(defun fontsloth-otf-typo--parse-gsub-feature-list (data offset)
+  "Parse a GSUB FeatureList from DATA at OFFSET."
+  (let* ((count (fontsloth-otf-typo--read-u16 data offset))
+         (feature-offsets (make-vector count nil))
+         (features (make-vector count nil)))
+    (dotimes (i count)
+      (let ((record (+ offset 2 (* i 6))))
+        (aset feature-offsets i
+              (list (cons 'tag (fontsloth-otf-typo--read-tag data record))
+                    (cons 'offset
+                          (fontsloth-otf-typo--read-u16 data (+ record 4)))))))
+    (dotimes (i count)
+      (let* ((feature-offset (+ offset (alist-get 'offset
+                                                  (aref feature-offsets i))))
+             (lookup-count
+              (fontsloth-otf-typo--read-u16 data (+ feature-offset 2)))
+             (lookup-indices (make-vector lookup-count 0)))
+        (dotimes (j lookup-count)
+          (aset lookup-indices j
+                (fontsloth-otf-typo--read-u16
+                 data (+ feature-offset 4 (* j 2)))))
+        (aset features i
+              (list (cons 'tag (alist-get 'tag (aref feature-offsets i)))
+                    (cons 'thing
+                          (fontsloth-otf-typo--read-u16 data feature-offset))
+                    (cons 'lookup-count lookup-count)
+                    (cons 'lookup-indices lookup-indices)))))
+    (list (cons 'feature-list-offset offset)
+          (cons 'count count)
+          (cons 'feature-offsets feature-offsets)
+          (cons 'features features))))
+
+(defun fontsloth-otf-typo--parse-gsub-lookup-list (data offset)
+  "Parse a GSUB LookupList from DATA at OFFSET."
+  (let* ((count (fontsloth-otf-typo--read-u16 data offset))
+         (lookup-offsets (make-vector count nil))
+         (lookups (make-vector count nil)))
+    (dotimes (i count)
+      (let ((entry (+ offset 2 (* i 2))))
+        (aset lookup-offsets i
+              (list (cons 'offset
+                          (fontsloth-otf-typo--read-u16 data entry))))))
+    (dotimes (i count)
+      (let* ((lookup-offset (+ offset (alist-get 'offset
+                                                 (aref lookup-offsets i))))
+             (lookup-type
+              (fontsloth-otf-typo--read-u16 data lookup-offset))
+             (flag (fontsloth-otf-typo--read-u16 data (+ lookup-offset 2)))
+             (range-count
+              (fontsloth-otf-typo--read-u16 data (+ lookup-offset 4)))
+             (range-offsets (make-vector range-count 0)))
+        (dotimes (j range-count)
+          (aset range-offsets j
+                (fontsloth-otf-typo--read-u16
+                 data (+ lookup-offset 6 (* j 2)))))
+        (aset lookups i
+              (list (cons 'lookup-offset lookup-offset)
+                    (cons 'lookup-type lookup-type)
+                    (cons 'flag (fontsloth-otf-typo--decode-lookup-flag flag))
+                    (cons 'range-count range-count)
+                    (cons 'range-offsets range-offsets)
+                    (cons 'subtables (make-vector range-count nil))))))
+    (list (cons 'lookup-list-offset offset)
+          (cons 'count count)
+          (cons 'lookup-offsets lookup-offsets)
+          (cons 'lookups lookups))))
+
+(defun fontsloth-otf-typo--parse-gsub (data)
+  "Parse a GSUB table from DATA into the same alist shape as the old spec."
+  (let* ((major-version (fontsloth-otf-typo--read-u16 data 0))
+         (minor-version (fontsloth-otf-typo--read-u16 data 2))
+         (script-list-offset (fontsloth-otf-typo--read-u16 data 4))
+         (feature-list-offset (fontsloth-otf-typo--read-u16 data 6))
+         (lookup-list-offset (fontsloth-otf-typo--read-u16 data 8))
+         (variations-offset
+          (when (<= 1 minor-version)
+            (fontsloth-otf-typo--read-u32 data 10))))
+    (list (cons 'table-offset 0)
+          (cons 'major-version major-version)
+          (cons 'minor-version minor-version)
+          (cons 'script-list-offset script-list-offset)
+          (cons 'feature-list-offset feature-list-offset)
+          (cons 'lookup-list-offset lookup-list-offset)
+          (cons 'variations-offset variations-offset)
+          (cons 'script-list
+                (fontsloth-otf-typo--parse-gsub-script-list
+                 data script-list-offset))
+          (cons 'feature-list
+                (fontsloth-otf-typo--parse-gsub-feature-list
+                 data feature-list-offset))
+          (cons 'lookup-list
+                (fontsloth-otf-typo--parse-gsub-lookup-list
+                 data lookup-list-offset)))))
+
 (declare-function fontsloth-otf--get-table-value "fontsloth-otf" (key tag &optional font))
 
 (defun fontsloth-otf-typo-gpos-get-script-table (script &optional font)

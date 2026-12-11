@@ -94,6 +94,40 @@ lookup must both report -5."
     (should (equal (alist-get 'tag script) "cyrl"))
     (should-not (alist-get 'default-lang-sys script))))
 
+(ert-deftest fontsloth-otf-typo-test-gsub-table ()
+  "Parse the GSUB header, script/feature lists, and lookup list."
+  (let* ((path (fontsloth-test--fixture-font
+                "Cantarell-VF-subset.otf"))
+         (font (fontsloth-otf-load-font-data path)))
+    (skip-unless font)
+    (let* ((gsub (gethash "GSUB" (fontsloth-otf--font-tables font)))
+           (lookup-list (alist-get 'lookup-list gsub)))
+      (should gsub)
+      (should (= 1 (alist-get 'major-version gsub)))
+      (should (consp (alist-get 'script-list gsub)))
+      (should (consp (alist-get 'feature-list gsub)))
+      (should (consp lookup-list))
+      (should (vectorp (alist-get 'lookups lookup-list))))))
+
+(ert-deftest fontsloth-otf-typo-test-gsub-lookup ()
+  "Parse a synthetic GSUB lookup list with one lookup."
+  (let* ((bytes (vconcat
+                 ;; header: major, minor, script, feature, lookup offsets
+                 (list 0 1 0 0 0 10 0 12 0 14)
+                 ;; empty script list, empty feature list
+                 (list 0 0 0 0)
+                 ;; lookup list: one lookup offset 4
+                 (list 0 1 0 4)
+                 ;; lookup: type 4, flag 0, zero subtables
+                 (list 0 4 0 0 0 0)))
+         (gsub (fontsloth-otf-typo--parse-gsub bytes))
+         (lookup-list (alist-get 'lookup-list gsub))
+         (lookup (aref (alist-get 'lookups lookup-list) 0)))
+    (should (= 1 (alist-get 'count lookup-list)))
+    (should (= 4 (alist-get 'lookup-type lookup)))
+    (should (= 0 (alist-get 'range-count lookup)))
+    (should (vectorp (alist-get 'subtables lookup)))))
+
 (provide 'fontsloth-otf-typo-test)
 
 ;;; fontsloth-otf-typo-test.el ends here
