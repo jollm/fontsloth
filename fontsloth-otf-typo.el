@@ -790,6 +790,61 @@ FONT an optional `fontsloth-otf-font'; defaults to the current context."
   (fontsloth-otf-typo-get-lookup-tables
    "GPOS" script lang feature type font))
 
+(defun fontsloth-otf-typo-gsub-get-script-table (script &optional font)
+  "Return GSUB's script entry for SCRIPT.
+FONT an optional `fontsloth-otf-font'; defaults to the current context."
+  (fontsloth-otf-typo-get-script-table "GSUB" script font))
+
+(defun fontsloth-otf-typo-gsub-get-lang-sys-table (script lang &optional font)
+  "Return GSUB's language-system table for SCRIPT and LANG.
+FONT an optional `fontsloth-otf-font'; defaults to the current context."
+  (fontsloth-otf-typo-get-lang-sys-table "GSUB" script lang font))
+
+(defun fontsloth-otf-typo-gsub-get-feature-table
+    (script lang feature &optional font)
+  "Return GSUB's feature table for SCRIPT, LANG, and FEATURE.
+FONT an optional `fontsloth-otf-font'; defaults to the current context."
+  (fontsloth-otf-typo-get-feature-table "GSUB" script lang feature font))
+
+(defun fontsloth-otf-typo-gsub-get-lookup-tables
+    (script lang feature type &optional font)
+  "Return GSUB's FEATURE lookup tables of TYPE for SCRIPT and LANG.
+FONT an optional `fontsloth-otf-font'; defaults to the current context."
+  (fontsloth-otf-typo-get-lookup-tables
+   "GSUB" script lang feature type font))
+
+(defun fontsloth-otf-typo-gsub-default-lookup-order
+    (script lang &optional font)
+  "Return GSUB lookup indices in the default LangSys feature order.
+SCRIPT and LANG select the language system; FONT defaults to the current context."
+  (when-let* ((lang-sys (fontsloth-otf-typo-gsub-get-lang-sys-table
+                         script lang font))
+              (feature-indices (alist-get 'feature-indices lang-sys))
+              (feature-list (fontsloth-otf--get-table-value
+                             'feature-list "GSUB" font))
+              (features (alist-get 'features feature-list)))
+    (let (order)
+      (dolist (feature-index (append feature-indices nil))
+        (let ((feature (and (< feature-index (length features))
+                            (aref features feature-index))))
+          (when feature
+            (setq order
+                  (append order
+                          (append (alist-get 'lookup-indices feature)
+                                  nil))))))
+      (delete-dups order))))
+
+(defun fontsloth-otf-typo-gsub-ligature-lookups (&optional script lang font)
+  "Return GSUB type-4 ligature lookups for liga and rlig.
+SCRIPT and LANG select the language system; FONT defaults to the current context."
+  (cl-remove-duplicates
+   (append
+    (fontsloth-otf-typo-gsub-get-lookup-tables
+     script lang "liga" 4 font)
+    (fontsloth-otf-typo-gsub-get-lookup-tables
+     script lang "rlig" 4 font))
+   :test #'eq))
+
 (defsubst fontsloth-otf-typo-gpos-kerning-tables (script lang &optional font)
   "Find all GPOS \"kern\" feature lookup tables for SCRIPT and LANG.
 If SCRIPT is nil it will be the default script.

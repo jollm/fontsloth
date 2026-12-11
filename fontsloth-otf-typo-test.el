@@ -186,6 +186,48 @@ lookup must both report -5."
     (skip-unless font)
     (should (fontsloth-otf-typo-get-script-table "GSUB" "DFLT" font))))
 
+(ert-deftest fontsloth-otf-typo-test-gsub-selection ()
+  "Select GSUB liga/rlig lookups and default lookup order."
+  (let* ((liga-lookup (list (cons 'lookup-type 4)
+                            (cons 'subtables (vector))))
+         (kern-lookup (list (cons 'lookup-type 2)
+                            (cons 'subtables (vector))))
+         (lang-sys (list (cons 'feature-indices (vector 0 1 2))))
+         (script (list (cons 'tag "DFLT")
+                       (cons 'default-lang-sys lang-sys)))
+         (feature-list
+          (list (cons 'features
+                      (vector
+                       (list (cons 'tag "liga")
+                             (cons 'lookup-indices (vector 0)))
+                       (list (cons 'tag "rlig")
+                             (cons 'lookup-indices (vector 0)))
+                       (list (cons 'tag "kern")
+                             (cons 'lookup-indices (vector 1)))))))
+         (gsub (list
+                (cons 'script-list
+                      (list (cons 'scripts (vector script))))
+                (cons 'feature-list feature-list)
+                (cons 'lookup-list
+                      (list (cons 'lookups
+                                  (vector liga-lookup kern-lookup))))))
+         (tables (make-hash-table :test 'equal))
+         (font nil))
+    (puthash "GSUB" gsub tables)
+    (setq font (fontsloth-otf-font-create :tables tables))
+    (should (fontsloth-otf-typo-gsub-get-script-table "DFLT" font))
+    (should (fontsloth-otf-typo-gsub-get-feature-table
+             nil nil "liga" font))
+    (should (equal '(0 1)
+                   (fontsloth-otf-typo-gsub-default-lookup-order
+                    nil nil font)))
+    (should (equal (list liga-lookup)
+                   (fontsloth-otf-typo-gsub-ligature-lookups
+                    nil nil font)))
+    (should (equal (list liga-lookup)
+                   (fontsloth-otf-typo-gsub-get-lookup-tables
+                    nil nil "liga" 4 font)))))
+
 (provide 'fontsloth-otf-typo-test)
 
 ;;; fontsloth-otf-typo-test.el ends here
