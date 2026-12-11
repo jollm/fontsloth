@@ -245,6 +245,72 @@ lookup must both report -5."
     (should (= 2 (alist-get 'format single2)))
     (should (= 200 (aref (alist-get 'substitute-glyph-ids single2) 0)))))
 
+(ert-deftest fontsloth-otf-typo-test-gsub-multiple-substitution ()
+  "Parse a GSUB type-2 MultipleSubst format-1 subtable."
+  (let* ((bytes (vconcat
+                 (list 0 1 0 14 0 1 0 8) ; format, coverage, count, seq offset
+                 (list 0 2 0 300 0 301)  ; sequence: glyph count, glyphs
+                 (list 0 1 0 1 0 100)))  ; coverage at 14
+         (multiple (fontsloth-otf-typo--parse-gsub-multiple-subtable bytes 0))
+         (sequence (aref (alist-get 'sequences multiple) 0)))
+    (should (= 1 (alist-get 'format multiple)))
+    (should (= 100 (aref (alist-get 'glyphs (alist-get 'coverage multiple))
+                         0)))
+    (should (= 1 (alist-get 'sequence-count multiple)))
+    (should (= 2 (alist-get 'glyph-count sequence)))
+    (should (equal [300 301] (alist-get 'substitute-glyph-ids sequence)))
+    (should-not (fontsloth-otf-typo--parse-gsub-multiple-subtable
+                 (vconcat (list 0 2)) 0))))
+
+(ert-deftest fontsloth-otf-typo-test-gsub-alternate-substitution ()
+  "Parse a GSUB type-3 AlternateSubst format-1 subtable."
+  (let* ((bytes (vconcat
+                 (list 0 1 0 16 0 1 0 8)      ; format, coverage, count, set off
+                 (list 0 3 0 400 0 401 0 402) ; alternate set at 8
+                 (list 0 1 0 1 0 100)))       ; coverage at 16
+         (alternate (fontsloth-otf-typo--parse-gsub-alternate-subtable bytes 0))
+         (set (aref (alist-get 'alternate-sets alternate) 0)))
+    (should (= 1 (alist-get 'format alternate)))
+    (should (= 100 (aref (alist-get 'glyphs (alist-get 'coverage alternate))
+                         0)))
+    (should (= 1 (alist-get 'alternate-set-count alternate)))
+    (should (= 3 (alist-get 'glyph-count set)))
+    (should (equal [400 401 402] (alist-get 'alternate-glyph-ids set)))))
+
+(ert-deftest fontsloth-otf-typo-test-gsub-lookup-list-dispatch ()
+  "Dispatch types 2 and 3 subtables from the GSUB lookup list."
+  (let* ((bytes (vconcat
+                 (list 0 2)              ; lookup count
+                 (list 0 6 0 34)         ; lookup offsets
+                 (list 0 2 0 0 0 1 0 8)  ; lookup 1: type 2, one subtable at +8
+                 (list 0 1 0 14 0 1 0 8) ; multiple subst, coverage at +14
+                 (list 0 2 0 300 0 301)  ; sequence at +8
+                 (list 0 1 0 1 0 100)    ; coverage
+                 (list 0 3 0 0 0 1 0 8)  ; lookup 2: type 3, one subtable at +8
+                 (list 0 1 0 14 0 1 0 8) ; alternate subst, coverage at +14
+                 (list 0 2 0 400 0 401)  ; alternate set at +8
+                 (list 0 1 0 1 0 100)))  ; coverage
+         (lookup-list (fontsloth-otf-typo--parse-gsub-lookup-list bytes 0))
+         (lookups (alist-get 'lookups lookup-list)))
+    (should (= 2 (alist-get 'lookup-type (aref lookups 0))))
+    (should (= 1 (alist-get 'format
+                            (aref (alist-get 'subtables (aref lookups 0)) 0))))
+    (should (equal [300 301]
+                   (alist-get 'substitute-glyph-ids
+                              (aref (alist-get 'sequences
+                                               (aref (alist-get
+                                                      'subtables (aref lookups 0))
+                                                     0))
+                                    0))))
+    (should (= 3 (alist-get 'lookup-type (aref lookups 1))))
+    (should (equal [400 401]
+                   (alist-get 'alternate-glyph-ids
+                              (aref (alist-get 'alternate-sets
+                                               (aref (alist-get
+                                                      'subtables (aref lookups 1))
+                                                     0))
+                                    0))))))
+
 (ert-deftest fontsloth-otf-typo-test-gsub-chain-context ()
   "Parse GSUB type-6 ChainContextSubst formats 1, 2, and 3."
   (let* ((format1 (vconcat

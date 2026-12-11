@@ -524,6 +524,66 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos'")
                       data (+ offset 6) count)))))
       (_ nil))))
 
+(defun fontsloth-otf-typo--parse-gsub-multiple-subtable (data offset)
+  "Parse a GSUB type-2 MultipleSubst format-1 subtable from DATA at OFFSET."
+  (let ((format (fontsloth-otf-typo--read-u16 data offset)))
+    (when (= format 1)
+      (let* ((coverage-offset
+              (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+             (sequence-count
+              (fontsloth-otf-typo--read-u16 data (+ offset 4)))
+             (sequence-offsets (make-vector sequence-count 0))
+             (sequences (make-vector sequence-count nil)))
+        (dotimes (i sequence-count)
+          (aset sequence-offsets i
+                (fontsloth-otf-typo--read-u16 data (+ offset 6 (* i 2)))))
+        (dotimes (i sequence-count)
+          (let* ((sequence-offset (+ offset (aref sequence-offsets i)))
+                 (glyph-count
+                  (fontsloth-otf-typo--read-u16 data sequence-offset)))
+            (aset sequences i
+                  (list (cons 'glyph-count glyph-count)
+                        (cons 'substitute-glyph-ids
+                              (fontsloth-otf-typo--read-u16-vector
+                               data (+ sequence-offset 2) glyph-count))))))
+        (list (cons 'format format)
+              (cons 'coverage-offset coverage-offset)
+              (cons 'coverage
+                    (fontsloth-otf-typo--parse-gsub-coverage
+                     data (+ offset coverage-offset)))
+              (cons 'sequence-count sequence-count)
+              (cons 'sequence-offsets sequence-offsets)
+              (cons 'sequences sequences))))))
+
+(defun fontsloth-otf-typo--parse-gsub-alternate-subtable (data offset)
+  "Parse a GSUB type-3 AlternateSubst format-1 subtable from DATA at OFFSET."
+  (let ((format (fontsloth-otf-typo--read-u16 data offset)))
+    (when (= format 1)
+      (let* ((coverage-offset
+              (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+             (set-count (fontsloth-otf-typo--read-u16 data (+ offset 4)))
+             (set-offsets (make-vector set-count 0))
+             (sets (make-vector set-count nil)))
+        (dotimes (i set-count)
+          (aset set-offsets i
+                (fontsloth-otf-typo--read-u16 data (+ offset 6 (* i 2)))))
+        (dotimes (i set-count)
+          (let* ((set-offset (+ offset (aref set-offsets i)))
+                 (glyph-count (fontsloth-otf-typo--read-u16 data set-offset)))
+            (aset sets i
+                  (list (cons 'glyph-count glyph-count)
+                        (cons 'alternate-glyph-ids
+                              (fontsloth-otf-typo--read-u16-vector
+                               data (+ set-offset 2) glyph-count))))))
+        (list (cons 'format format)
+              (cons 'coverage-offset coverage-offset)
+              (cons 'coverage
+                    (fontsloth-otf-typo--parse-gsub-coverage
+                     data (+ offset coverage-offset)))
+              (cons 'alternate-set-count set-count)
+              (cons 'alternate-set-offsets set-offsets)
+              (cons 'alternate-sets sets))))))
+
 (defun fontsloth-otf-typo--parse-gsub-lookup-records (data offset count)
   "Read COUNT substitution lookup records from DATA at OFFSET."
   (let ((records (make-vector count nil)))
@@ -887,6 +947,10 @@ DATA is the GSUB table and OFFSET is the subtable offset."
                   (pcase lookup-type
                     (1 (fontsloth-otf-typo--parse-gsub-single-subtable
                         data (+ offset extension-offset)))
+                    (2 (fontsloth-otf-typo--parse-gsub-multiple-subtable
+                        data (+ offset extension-offset)))
+                    (3 (fontsloth-otf-typo--parse-gsub-alternate-subtable
+                        data (+ offset extension-offset)))
                     (4 (fontsloth-otf-typo--parse-gsub-ligature-subtable
                         data (+ offset extension-offset)))
                     (6 (fontsloth-otf-typo--parse-gsub-chain-context-subtable
@@ -921,6 +985,10 @@ DATA is the GSUB table and OFFSET is the subtable offset."
             (aset subtables j
                   (pcase lookup-type
                     (1 (fontsloth-otf-typo--parse-gsub-single-subtable
+                        data (+ lookup-offset (aref range-offsets j))))
+                    (2 (fontsloth-otf-typo--parse-gsub-multiple-subtable
+                        data (+ lookup-offset (aref range-offsets j))))
+                    (3 (fontsloth-otf-typo--parse-gsub-alternate-subtable
                         data (+ lookup-offset (aref range-offsets j))))
                     (4 (fontsloth-otf-typo--parse-gsub-ligature-subtable
                         data (+ lookup-offset (aref range-offsets j))))
