@@ -530,5 +530,66 @@ lookup must both report -5."
     (should (= 2 (alist-get 'format single)))
     (should (= 200 (aref (alist-get 'substitute-glyph-ids single) 0)))))
 
+(ert-deftest fontsloth-otf-typo-test-lookup-flag-mark-filtering ()
+  "Decode the mark filtering and attachment bits of a lookup flag."
+  (let ((flag (fontsloth-otf-typo--decode-lookup-flag #x0110)))
+    (should (eq t (alist-get 'use-mark-filtering-set flag)))
+    (should (= 1 (alist-get 'mark-attachment-type flag)))
+    (should-not (alist-get 'ignore-marks flag))))
+
+(ert-deftest fontsloth-otf-typo-test-gsub-lookup-mark-filtering-set ()
+  "Parse a lookup's markFilteringSet field when its flag requests one."
+  (let* ((bytes (vconcat
+                 (list 0 1)             ; lookup count
+                 (list 0 4)             ; lookup offset
+                 (list 0 1)             ; type 1
+                 (list 0 16)            ; flag: use mark filtering set
+                 (list 0 1)             ; subtable count
+                 (list 0 10)            ; subtable offset
+                 (list 0 3)             ; mark filtering set
+                 (list 0 1 0 6 0 5)     ; single subst format 1
+                 (list 0 1 0 1 0 100))) ; coverage
+         (lookup-list (fontsloth-otf-typo--parse-gsub-lookup-list bytes 0))
+         (lookup (aref (alist-get 'lookups lookup-list) 0))
+         (subtable (aref (alist-get 'subtables lookup) 0)))
+    (should (= 1 (alist-get 'lookup-type lookup)))
+    (should (= 3 (alist-get 'mark-filtering-set lookup)))
+    (should (eq t (alist-get 'use-mark-filtering-set
+                             (alist-get 'flag lookup))))
+    (should (= 1 (alist-get 'format subtable)))
+    (should (= 100 (aref (alist-get 'glyphs
+                                    (alist-get 'coverage subtable))
+                         0)))))
+
+(ert-deftest fontsloth-otf-typo-test-gdef-mark-glyph-sets ()
+  "Parse GDEF glyph classes and MarkGlyphSetsDef coverage tables."
+  (let ((arabic (fontsloth-test--fixture-font
+                 "NotoSansArabic-Regular-subset.otf"))
+        (plex (fontsloth-test--fixture-font
+               "IBMPlexSerif-Regular-subset.otf")))
+    (skip-unless (and (file-exists-p arabic) (file-exists-p plex)))
+    (let* ((font (fontsloth-load-font arabic :cache 'bypass))
+           (data (fontsloth--font-data font))
+           (class-def (fontsloth-otf--get-table-value
+                       'glyph-class-def "GDEF" data))
+           (mark-sets (fontsloth-otf--get-table-value
+                       'mark-glyph-sets-def "GDEF" data))
+           (coverages (alist-get 'coverages mark-sets)))
+      (should (= 2 (fontsloth-otf--get-table-value
+                    'minor-version "GDEF" data)))
+      (should (= 2 (alist-get 'format class-def)))
+      (should (> (length (alist-get 'ranges class-def)) 0))
+      (should (= 1 (alist-get 'format mark-sets)))
+      (should (= 9 (alist-get 'count mark-sets)))
+      (should (= 9 (length coverages)))
+      (should (> (length (alist-get 'glyphs (aref coverages 0))) 0)))
+    (let* ((font (fontsloth-load-font plex :cache 'bypass))
+           (data (fontsloth--font-data font)))
+      (should (= 0 (fontsloth-otf--get-table-value
+                    'minor-version "GDEF" data)))
+      (should (fontsloth-otf--get-table-value 'glyph-class-def "GDEF" data))
+      (should-not (fontsloth-otf--get-table-value
+                   'mark-glyph-sets-def "GDEF" data)))))
+
 (provide 'fontsloth-otf-typo-test)
 ;;; fontsloth-otf-typo-test.el ends here

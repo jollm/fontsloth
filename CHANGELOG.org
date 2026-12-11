@@ -14,6 +14,11 @@
   ReverseChainSingleSubst parsing, including chain rule/rule-set tables
   and lookup-record arrays.  Both are wired into the lookup list and
   into type-7 extension subtable dispatch.
+- Lookup flags now decode the `use-mark-filtering-set` bit, and GSUB
+  lookups carry their `markFilteringSet` index.  GDEF is parsed during
+  font loading.  Its glyph class and mark attachment class definitions
+  are available, and GDEF 1.2+ MarkGlyphSetsDef tables are parsed into
+  coverage tables for a later mark-filtering shaping pass.
 - Per-character font fallback through
   `fontsloth-layout-text-style-fallback-font-indices`.  Each character
   uses the first font in the primary-plus-fallback list with a real

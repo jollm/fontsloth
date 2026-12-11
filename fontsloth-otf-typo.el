@@ -102,8 +102,24 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/chapter2#clas
 Note that this is very similar to class def table but not quite!
 see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/chapter2#coverage-table'")
 
+(defvar fontsloth-otf-typo--mark-glyph-sets-spec
+  (bindat-type
+    (table-offset unit bindat-idx)
+    (format uint 16)
+    (count uint 16)
+    (coverage-offsets vec count type (bindat-type (offset uint 32)))
+    (coverages
+     vec count type
+     (fontsloth-otf-typo--offset-spec
+      (+ table-offset
+         (alist-get 'offset (elt coverage-offsets bindat--i)))
+      fontsloth-otf-typo--coverage-spec)))
+  "A spec for the GDEF MarkGlyphSetsDef table.
+see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gdef#mark-glyph-sets-table'")
+
 (defvar fontsloth-otf-typo-gdef-spec
   (bindat-type
+    (table-offset unit bindat-idx)
     (major-version uint 16)
     (minor-version uint 16)
     (glyph-class-def-offset uint 16)
@@ -111,21 +127,33 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/chapter2#cove
     (lig-caret-offset uint 16)
     (mark-attach-class-def-offset uint 16)
     (mark-glyph-sets-def-offset
-     type (if (= 2 minor-version) (bindat-type uint 16)
+     type (if (>= minor-version 2) (bindat-type uint 16)
             (bindat-type unit nil)))
     (item-var-store-offset
-     type (if (= 3 minor-version) (bindat-type uint 32)
+     type (if (>= minor-version 3) (bindat-type uint 32)
             (bindat-type unit nil)))
-    (glyph-class-def type
-                     (if (/= 0 glyph-class-def-offset)
-                       (let ((bindat-idx glyph-class-def-offset))
-                         fontsloth-otf-typo--gdef-glyph-class-def-spec)
-                       (bindat-type unit nil)))
-    (mark-attach-class-def type
-                           (if (/= 0 mark-attach-class-def-offset)
-                               (let ((bindat-idx mark-attach-class-def-offset))
-                                 fontsloth-otf-typo--gdef-glyph-class-def-spec)
-                             (bindat-type unit nil))))
+    (glyph-class-def
+     type
+     (if (/= 0 glyph-class-def-offset)
+         (fontsloth-otf-typo--offset-spec
+          (+ table-offset glyph-class-def-offset)
+          fontsloth-otf-typo--gdef-glyph-class-def-spec)
+       (bindat-type unit nil)))
+    (mark-attach-class-def
+     type
+     (if (/= 0 mark-attach-class-def-offset)
+         (fontsloth-otf-typo--offset-spec
+          (+ table-offset mark-attach-class-def-offset)
+          fontsloth-otf-typo--gdef-glyph-class-def-spec)
+       (bindat-type unit nil)))
+    (mark-glyph-sets-def
+     type
+     (if (and (integerp mark-glyph-sets-def-offset)
+              (/= 0 mark-glyph-sets-def-offset))
+         (fontsloth-otf-typo--offset-spec
+          (+ table-offset mark-glyph-sets-def-offset)
+          fontsloth-otf-typo--mark-glyph-sets-spec)
+       (bindat-type unit nil))))
   "A spec for OTF GDEF.
 see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gdef'")
 
@@ -381,6 +409,7 @@ TODO: support more types"
       (ignore-base-glyphs . ,(= 2 (logand 2 word)))
       (ignore-ligatures . ,(= 4 (logand 4 word)))
       (ignore-marks . ,(= 8 (logand 8 word)))
+      (use-mark-filtering-set . ,(= 16 (logand 16 word)))
       (mark-attachment-type . ,(ash (logand #xff00 word) -8))))
   "A spec to unpack the GSUB/GPOS lookup flag.")
 
@@ -391,6 +420,11 @@ TODO: support more types"
     (flag type fontsloth-otf-typo--lookup-flag-spec)
     (range-count uint 16)
     (range-offsets vec range-count uint 16)
+    (mark-filtering-set
+     type
+     (if (alist-get 'use-mark-filtering-set flag)
+         (bindat-type uint 16)
+       (bindat-type unit nil)))
     (subtables
      type
      (bindat-type
@@ -786,6 +820,7 @@ DATA is the GSUB table and OFFSET is the subtable offset."
     (ignore-base-glyphs . ,(= 2 (logand 2 word)))
     (ignore-ligatures . ,(= 4 (logand 4 word)))
     (ignore-marks . ,(= 8 (logand 8 word)))
+    (use-mark-filtering-set . ,(= 16 (logand 16 word)))
     (mark-attachment-type . ,(ash (logand #xff00 word) -8))))
 
 (defun fontsloth-otf-typo--parse-gsub-lang-sys (data offset)
@@ -1157,7 +1192,13 @@ DATA is the GSUB table and OFFSET is the subtable offset."
              (flag (fontsloth-otf-typo--read-u16 data (+ lookup-offset 2)))
              (range-count
               (fontsloth-otf-typo--read-u16 data (+ lookup-offset 4)))
-             (range-offsets (make-vector range-count 0)))
+             (range-offsets (make-vector range-count 0))
+             (mark-filtering-set-offset
+              (+ lookup-offset 6 (* range-count 2)))
+             (mark-filtering-set
+              (when (and (= 16 (logand 16 flag))
+                         (< mark-filtering-set-offset (length data)))
+                (fontsloth-otf-typo--read-u16 data mark-filtering-set-offset))))
         (dotimes (j range-count)
           (aset range-offsets j
                 (fontsloth-otf-typo--read-u16
@@ -1187,6 +1228,7 @@ DATA is the GSUB table and OFFSET is the subtable offset."
                 (list (cons 'lookup-offset lookup-offset)
                       (cons 'lookup-type lookup-type)
                       (cons 'flag (fontsloth-otf-typo--decode-lookup-flag flag))
+                      (cons 'mark-filtering-set mark-filtering-set)
                       (cons 'range-count range-count)
                       (cons 'range-offsets range-offsets)
                       (cons 'subtables subtables))))))
