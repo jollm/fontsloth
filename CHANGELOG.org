@@ -80,6 +80,10 @@
 - GSUB chain-context parsing tolerates zero or out-of-range rule-set and
   rule offsets, which subset tools leave behind when they prune rules.
   Such offsets are treated as absent instead of crashing font loading.
+- Chain-context format-2 shaping indexes `ChainSubClassSet` tables by
+  the first input glyph's class value, as HarfBuzz and the spec do,
+  instead of by its coverage index.  This fixes contextual `calt`
+  substitutions such as Fira Code's `::`.
 
 * 0.21.1
 

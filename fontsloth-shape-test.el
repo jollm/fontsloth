@@ -147,6 +147,37 @@
     (should (= 20 (fontsloth-shape-glyph-glyph-id (nth 2 output))))
     (should (= 2 (fontsloth-shape-glyph-glyph-id (nth 1 miss))))))
 
+(ert-deftest fontsloth-shape-test-chain-context-format2-class-index ()
+  "Index format-2 chain rule sets by the first input glyph's class.
+Coverage only gates the start glyph.  The class value selects the set."
+  (let* ((class-def (list (cons 'format 1)
+                          (cons 'start-glyph-id 1)
+                          (cons 'glyph-count 1)
+                          (cons 'class-value-array (vector 1))))
+         (subtable (list (cons 'format 2)
+                         (cons 'coverage (fontsloth-shape-test--coverage 1))
+                         (cons 'input-class-def class-def)
+                         (cons 'chain-sub-class-set-count 2)
+                         (cons 'chain-sub-class-sets
+                               (vector
+                                nil
+                                (list (cons 'rule-count 1)
+                                      (cons 'rules
+                                            (vector
+                                             (fontsloth-shape-test--chain-rule
+                                              nil nil nil))))))))
+         (lookup-list (vector (fontsloth-shape-test--single-lookup)))
+         (output (fontsloth-shape-apply-chain-context-lookup
+                  (list (fontsloth-shape-test--glyph 1 0))
+                  (fontsloth-shape-test--chain-lookup subtable)
+                  lookup-list))
+         (uncovered (fontsloth-shape-apply-chain-context-lookup
+                     (list (fontsloth-shape-test--glyph 2 0))
+                     (fontsloth-shape-test--chain-lookup subtable)
+                     lookup-list)))
+    (should (= 101 (fontsloth-shape-glyph-glyph-id (nth 0 output))))
+    (should (= 2 (fontsloth-shape-glyph-glyph-id (nth 0 uncovered))))))
+
 (ert-deftest fontsloth-shape-test-chain-context-format3 ()
   "Apply a format-3 coverage-based chain rule."
   (let* ((glyphs (list (fontsloth-shape-test--glyph 10 0)

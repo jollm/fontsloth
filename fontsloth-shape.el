@@ -210,16 +210,20 @@ order, which is the GSUB application order."
              return rule)))
 
 (defun fontsloth-shape--match-chain-format2 (glyphs index subtable)
-  "Return the matching format-2 chain class rule for SUBTABLE, or nil."
-  (when-let* ((coverage-index
-               (fontsloth-shape--match-coverage-at
-                (alist-get 'coverage subtable) glyphs index))
-              (sets (alist-get 'chain-sub-class-sets subtable))
-              ((< coverage-index (length sets))))
-    (cl-loop for rule across (alist-get 'rules (aref sets coverage-index))
-             when (fontsloth-shape--match-chain-class-rule
-                   glyphs index rule subtable)
-             return rule)))
+  "Return the matching format-2 chain class rule for SUBTABLE, or nil.
+Coverage selects whether the first glyph can start the input, but the
+ChainSubClassSet is indexed by that glyph's input class value, not by
+its coverage index."
+  (when (fontsloth-shape--match-coverage-at
+         (alist-get 'coverage subtable) glyphs index)
+    (let* ((class (fontsloth-shape--class-at
+                   (alist-get 'input-class-def subtable) glyphs index))
+           (sets (alist-get 'chain-sub-class-sets subtable)))
+      (when (and class (< class (length sets)))
+        (cl-loop for rule across (alist-get 'rules (aref sets class))
+                 when (fontsloth-shape--match-chain-class-rule
+                       glyphs index rule subtable)
+                 return rule)))))
 
 (defun fontsloth-shape--match-chain-format3 (glyphs index subtable)
   "Return SUBTABLE when its coverages match GLYPHS at INDEX, or nil."
