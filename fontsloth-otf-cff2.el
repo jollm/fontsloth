@@ -194,8 +194,7 @@ Return a vector mapping glyph id to FD index."
                                         top-dict)))
             ;; CFF2 prefixes the ItemVariationStore with a uint16 length.
             (when (<= (+ offset 2) (length data))
-              (bindat-unpack
-               fontsloth-otf-var--item-variation-store-spec
+              (fontsloth-otf-var--parse-item-variation-store
                data (+ offset 2))))))
     `((major . ,(aref data 0))
       (minor . ,(aref data 1))

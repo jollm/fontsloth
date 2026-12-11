@@ -69,52 +69,6 @@
                (v sint ,bl nil :pack-val v)
                :unpack-val (/ v 16384.0)))))
 
-(defvar fontsloth-otf-var--region-axis-type
-  (bindat-type
-    (start-coord fontsloth-otf-var--f2dot14)
-    (peak-coord fontsloth-otf-var--f2dot14)
-    (end-coord fontsloth-otf-var--f2dot14))
-  "The bindat type for one axis in a variation region.")
-
-(defvar fontsloth-otf-var--region-type-cache
-  (make-hash-table :test #'eql)
-  "Memoized variation-region type objects keyed by axis count.")
-
-(defun fontsloth-otf-var--region-type (axis-count)
-  "Return the memoized bindat type for a variation region.
-AXIS-COUNT is the number of axes in the region."
-  (or (gethash axis-count fontsloth-otf-var--region-type-cache)
-      (puthash axis-count
-               (bindat-type
-                 (coords vec axis-count type
-                         fontsloth-otf-var--region-axis-type))
-               fontsloth-otf-var--region-type-cache)))
-
-(defvar fontsloth-otf-var--delta-type-cache
-  (make-hash-table :test #'equal)
-  "Memoized ItemVariationData delta type objects.")
-
-(defun fontsloth-otf-var--delta-type (has-long-words word-delta-count
-                                                  byte-delta-count)
-  "Return the memoized bindat type for one item's delta set.
-HAS-LONG-WORDS selects 32/16-bit vs 16/8-bit deltas; WORD-DELTA-COUNT
-and BYTE-DELTA-COUNT are the two delta counts."
-  (let ((key (list has-long-words word-delta-count byte-delta-count)))
-    (or (gethash key fontsloth-otf-var--delta-type-cache)
-        (puthash key
-                 (bindat-type
-                   (word-deltas
-                    vec word-delta-count type
-                    (if has-long-words
-                        (bindat-type (_ sint 32 nil))
-                      (bindat-type (_ sint 16 nil))))
-                   (byte-deltas
-                    vec byte-delta-count type
-                    (if has-long-words
-                        (bindat-type (_ sint 16 nil))
-                      (bindat-type (_ sint 8 nil)))))
-                 fontsloth-otf-var--delta-type-cache))))
-
 (defsubst fontsloth-otf-var--read-u16 (data offset)
   "Read a big-endian uint16 from DATA at OFFSET."
   (logior (ash (aref data offset) 8)
@@ -199,46 +153,122 @@ and BYTE-DELTA-COUNT are the two delta counts."
           (cons 'axes (list (cons 'axes axes)))
           (cons 'instances (list (cons 'instances instances))))))
 
-(defvar fontsloth-otf-var--item-variation-store-spec
-  (bindat-type
-    (table-start unit bindat-idx)
-    (format uint 16)
-    (region-list-offset uint 32)
-    (count uint 16)
-    (offsets vec count uint 32)
-    (regions
-     type
-     (fontsloth-otf--with-offset
-      (+ table-start region-list-offset)
-      nil
-      (bindat-type
-        (axis-count uint 16)
-        (region-count uint 16)
-        (regions vec region-count
-                 type (fontsloth-otf-var--region-type axis-count)))))
-    (variation-data
-     vec count type
-     (fontsloth-otf--with-offset
-      (+ table-start (aref offsets bindat--i))
-      nil
-      (bindat-type
-        (item-count uint 16)
-        (word-delta-flags uint 16)
-        (region-index-count uint 16)
-        (region-indices vec region-index-count uint 16)
-        (has-long-words
-         unit (/= 0 (logand word-delta-flags #x8000)))
-        (word-delta-count
-         unit (logand word-delta-flags #x7fff))
-        (byte-delta-count
-         unit (max 0 (- region-index-count word-delta-count)))
-        (deltas
-         vec item-count
-         type (fontsloth-otf-var--delta-type
-               has-long-words word-delta-count byte-delta-count))))))
-  "Bindat spec for the OpenType ItemVariationStore.
-see URL
-`https://learn.microsoft.com/en-us/typography/opentype/spec/otvarcommonformats#item-variation-store'")
+(defsubst fontsloth-otf-var--read-u32 (data offset)
+  "Read a big-endian uint32 from DATA at OFFSET."
+  (logior (ash (fontsloth-otf-var--read-u16 data offset) 16)
+          (fontsloth-otf-var--read-u16 data (+ offset 2))))
+
+(defsubst fontsloth-otf-var--read-s16 (data offset)
+  "Read a big-endian signed 16-bit integer from DATA at OFFSET."
+  (let ((value (fontsloth-otf-var--read-u16 data offset)))
+    (if (>= value #x8000) (- value #x10000) value)))
+
+(defsubst fontsloth-otf-var--read-s8 (data offset)
+  "Read a sign-extended byte from DATA at OFFSET."
+  (let ((value (aref data offset)))
+    (if (>= value #x80) (- value #x100) value)))
+
+(defsubst fontsloth-otf-var--read-f2dot14 (data offset)
+  "Read an F2Dot14 number from DATA at OFFSET."
+  (/ (fontsloth-otf-var--read-s16 data offset) 16384.0))
+
+(defun fontsloth-otf-var--parse-item-variation-store (data &optional offset)
+  "Parse an ItemVariationStore from DATA at OFFSET.
+Return the same alist shape as the former bindat spec."
+  (let* ((offset (or offset 0))
+         (format (fontsloth-otf-var--read-u16 data offset))
+         (region-list-offset
+          (fontsloth-otf-var--read-u32 data (+ offset 2)))
+         (count (fontsloth-otf-var--read-u16 data (+ offset 6)))
+         (offsets (make-vector count 0))
+         (variation-data (make-vector count nil)))
+    (dotimes (i count)
+      (aset offsets i
+            (fontsloth-otf-var--read-u32 data (+ offset 8 (* i 4)))))
+    (let* ((region-base (+ offset region-list-offset))
+           (axis-count (fontsloth-otf-var--read-u16 data region-base))
+           (region-count
+            (fontsloth-otf-var--read-u16 data (+ region-base 2)))
+           (regions (make-vector region-count nil)))
+      (dotimes (r region-count)
+        (let* ((region-offset (+ region-base 4 (* r axis-count 6)))
+               (coords (make-vector axis-count nil)))
+          (dotimes (a axis-count)
+            (let ((axis-offset (+ region-offset (* a 6))))
+              (aset coords a
+                    (list (cons 'start-coord
+                                (fontsloth-otf-var--read-f2dot14
+                                 data axis-offset))
+                          (cons 'peak-coord
+                                (fontsloth-otf-var--read-f2dot14
+                                 data (+ axis-offset 2)))
+                          (cons 'end-coord
+                                (fontsloth-otf-var--read-f2dot14
+                                 data (+ axis-offset 4)))))))
+          (aset regions r (list (cons 'coords coords)))))
+      (dotimes (i count)
+        (let* ((data-offset (+ offset (aref offsets i)))
+               (item-count (fontsloth-otf-var--read-u16 data data-offset))
+               (word-delta-flags
+                (fontsloth-otf-var--read-u16 data (+ data-offset 2)))
+               (region-index-count
+                (fontsloth-otf-var--read-u16 data (+ data-offset 4)))
+               (region-indices (make-vector region-index-count 0))
+               (has-long-words (/= 0 (logand word-delta-flags #x8000)))
+               (word-delta-count (logand word-delta-flags #x7fff))
+               (byte-delta-count
+                (max 0 (- region-index-count word-delta-count)))
+               (delta-size (+ (* word-delta-count (if has-long-words 4 2))
+                              (* byte-delta-count (if has-long-words 2 1))))
+               (deltas (make-vector item-count nil)))
+          (dotimes (j region-index-count)
+            (aset region-indices j
+                  (fontsloth-otf-var--read-u16
+                   data (+ data-offset 6 (* j 2)))))
+          (dotimes (j item-count)
+            (let* ((delta-offset (+ data-offset 6 (* region-index-count 2)
+                                    (* j delta-size)))
+                   (word-deltas (make-vector word-delta-count 0))
+                   (byte-deltas (make-vector byte-delta-count 0)))
+              (dotimes (k word-delta-count)
+                (aset word-deltas k
+                      (if has-long-words
+                          (fontsloth-otf-var--read-s32
+                           data (+ delta-offset (* k 4)))
+                        (fontsloth-otf-var--read-s16
+                         data (+ delta-offset (* k 2))))))
+              (let ((byte-offset
+                     (+ delta-offset (* word-delta-count
+                                        (if has-long-words 4 2)))))
+                (dotimes (k byte-delta-count)
+                  (aset byte-deltas k
+                        (if has-long-words
+                            (fontsloth-otf-var--read-s16
+                             data (+ byte-offset (* k 2)))
+                          (fontsloth-otf-var--read-s8
+                           data (+ byte-offset k))))))
+              (aset deltas j
+                    (list (cons 'word-deltas word-deltas)
+                          (cons 'byte-deltas byte-deltas)))))
+          (aset variation-data i
+                (list (cons 'item-count item-count)
+                      (cons 'word-delta-flags word-delta-flags)
+                      (cons 'region-index-count region-index-count)
+                      (cons 'region-indices region-indices)
+                      (cons 'has-long-words has-long-words)
+                      (cons 'word-delta-count word-delta-count)
+                      (cons 'byte-delta-count byte-delta-count)
+                      (cons 'deltas deltas)))))
+      (list (cons 'table-start offset)
+            (cons 'format format)
+            (cons 'region-list-offset region-list-offset)
+            (cons 'count count)
+            (cons 'offsets offsets)
+            (cons 'regions
+                  (list (cons 'axis-count axis-count)
+                        (cons 'region-count region-count)
+                        (cons 'regions regions)))
+            (cons 'variation-data variation-data)))))
 
 (defun fontsloth-otf-var-coords-vector (axes coords)
   "Return a vector of normalized coordinates for AXES.

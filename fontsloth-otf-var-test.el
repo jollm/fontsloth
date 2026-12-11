@@ -151,8 +151,8 @@
     (fontsloth-otf-var-test--u16 40))))
 
 (ert-deftest fontsloth-otf-var-test-item-variation-store ()
-  (let* ((store (bindat-unpack fontsloth-otf-var--item-variation-store-spec
-                               (fontsloth-otf-var-test--ivs-bytes)))
+  (let* ((store (fontsloth-otf-var--parse-item-variation-store
+                 (fontsloth-otf-var-test--ivs-bytes)))
          (regions (alist-get 'regions (alist-get 'regions store)))
          (data (aref (alist-get 'variation-data store) 0)))
     (should (= 2 (length regions)))
@@ -181,15 +181,6 @@
       (should (= 2 (length instances)))
       (should (= 400.0 (aref (alist-get 'coordinates (aref instances 0)) 0)))
       (should (= 700.0 (aref (alist-get 'coordinates (aref instances 1)) 0))))))
-
-(ert-deftest fontsloth-otf-var-test-memoized-types ()
-  "Check that inner variation types are memoized by their parameters."
-  (should (eq (fontsloth-otf-var--region-type 1)
-              (fontsloth-otf-var--region-type 1)))
-  (should (eq (fontsloth-otf-var--delta-type nil 2 0)
-              (fontsloth-otf-var--delta-type nil 2 0)))
-  (should-not (eq (fontsloth-otf-var--delta-type nil 2 0)
-                  (fontsloth-otf-var--delta-type t 2 0))))
 
 (ert-deftest fontsloth-otf-var-test-coords-vector ()
   "Check mapping an axis-tag alist to normalized coordinates."

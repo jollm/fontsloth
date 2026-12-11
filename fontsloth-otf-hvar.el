@@ -81,8 +81,8 @@ Return a vector of (outer . inner) pairs."
          (rsb-map-offset (if (>= minor 1) (fontsloth-otf-hvar--u32 data 16) 0))
          (variation-store
           (when (not (= store-offset 0))
-            (bindat-unpack fontsloth-otf-var--item-variation-store-spec
-                           data store-offset))))
+            (fontsloth-otf-var--parse-item-variation-store
+             data store-offset))))
     `((major . ,major)
       (minor . ,minor)
       (variation-store . ,variation-store)
