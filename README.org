@@ -352,6 +352,28 @@ Test fonts are checked in under =test/fonts/=, so the suite runs in
 batch without a window system and without relying on fonts installed on
 the machine. Set =FONTSLOTH_TEST_FONT_DIR= to use a different directory.
 
+** Parser selection policy
+=bindat= is only useful for compact, declarative schemas, but its
+per-element allocation and nested-type overhead make it unsuitable for
+hot parsing paths.  Use the following rules:
+
++ Hot parse paths use imperative readers.  This includes glyph data,
+  =fvar=, and =ItemVariationStore=-backed tables such as =HVAR= and
+  =MVAR=.
++ Cold or low-volume tables may use =bindat=, including small nested
+  schemas.  The deciding factors are parse frequency, the number of
+  allocated objects, and whether dynamic nested types repeat per
+  element.
++ Write/pack paths may use =bindat= when its declarative pack/unpack
+  symmetry reduces complexity, unless the path is hot.
++ New parse-only work starts imperative.  Use =bindat= only when the
+  declarative schema is clearly more maintainable and the path is not
+  hot.
++ Every parse rewrite needs a real-font benchmark plus byte-equivalence
+  or golden tests.
++ =fontsloth-bd.el= is experimental.  Use it only where a measured path
+  needs it and keep its provenance and tests explicit.
+
 ** Tests
 #+begin_src shell
 # run the whole ERT suite
