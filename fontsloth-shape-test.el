@@ -247,5 +247,57 @@
     (should (= 9 (fontsloth-shape-glyph-glyph-id (nth 0 output))))
     (should (= 0 (fontsloth-shape-glyph-cluster (nth 0 output))))))
 
+(defun fontsloth-shape-test--gsub-font (features)
+  "Return a synthetic font whose GSUB has FEATURES.
+FEATURES is a list of (TAG . LOOKUP-TYPE); each feature gets its own
+single-subtable lookup."
+  (let* ((lookups (vconcat
+                   (mapcar (lambda (feature)
+                             (list (cons 'lookup-type (cdr feature))
+                                   (cons 'subtables (vector))))
+                           features)))
+         (feature-vector
+          (vconcat
+           (cl-loop for feature in features
+                    for index from 0
+                    collect (list (cons 'tag (car feature))
+                                  (cons 'lookup-indices (vector index))))))
+         (lang-sys (list (cons 'feature-indices
+                               (vconcat (number-sequence 0
+                                                         (1- (length features)))))))
+         (script (list (cons 'tag "DFLT")
+                       (cons 'default-lang-sys lang-sys)))
+         (gsub (list (cons 'script-list
+                           (list (cons 'scripts (vector script))))
+                     (cons 'feature-list
+                           (list (cons 'features feature-vector)))
+                     (cons 'lookup-list
+                           (list (cons 'lookups lookups)))))
+         (tables (make-hash-table :test 'equal)))
+    (puthash "GSUB" gsub tables)
+    (fontsloth-otf-font-create :tables tables)))
+
+(ert-deftest fontsloth-shape-test-feature-tags ()
+  "Defaults and overrides decide which feature tags are enabled."
+  (should (fontsloth-shape-feature-enabled-p "liga" nil))
+  (should (fontsloth-shape-feature-enabled-p "ccmp" nil))
+  (should-not (fontsloth-shape-feature-enabled-p "ss01" nil))
+  (should-not (fontsloth-shape-feature-enabled-p "liga" '(("liga" . nil))))
+  (should (fontsloth-shape-feature-enabled-p "ss01" '(("ss01" . t)))))
+
+(ert-deftest fontsloth-shape-test-lookup-selection ()
+  "Feature tags select GSUB lookups in lookup-index order."
+  (let* ((font (fontsloth-shape-test--gsub-font
+                '(("ccmp" . 1) ("liga" . 4) ("ss01" . 3))))
+         (types (lambda (tags)
+                  (mapcar (lambda (lookup) (alist-get 'lookup-type lookup))
+                          (fontsloth-shape--lookups font nil nil tags)))))
+    (should (equal '(1 4) (funcall types nil)))
+    (should (equal '(1) (funcall types '(("liga" . nil)))))
+    (should (equal '(1 4 3) (funcall types '(("ss01" . t)))))
+    (should (equal '(3) (funcall types '(("ccmp" . nil)
+                                         ("liga" . nil)
+                                         ("ss01" . t)))))))
+
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here

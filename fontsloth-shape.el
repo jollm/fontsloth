@@ -45,6 +45,47 @@
            :documentation "Logical index of the first source character.")
   (ligature? nil :type 'boolean))
 
+(defconst fontsloth-shape-default-feature-tags '("ccmp" "calt" "liga" "rlig")
+  "GSUB feature tags enabled when no override is given.")
+
+(defun fontsloth-shape-feature-enabled-p (tag feature-tags)
+  "Return non-nil when TAG is enabled by FEATURE-TAGS.
+FEATURE-TAGS is an alist of (TAG . ENABLED) overrides.  Tags without an
+entry fall back to `fontsloth-shape-default-feature-tags'."
+  (let ((entry (assoc tag feature-tags)))
+    (if entry
+        (and (cdr entry) t)
+      (and (member tag fontsloth-shape-default-feature-tags) t))))
+
+(defun fontsloth-shape--lookups (data script lang feature-tags)
+  "Return GSUB lookups enabled by FEATURE-TAGS for SCRIPT and LANG.
+DATA is a font or load result.  Lookups are returned in lookup-index
+order, which is the GSUB application order."
+  (when-let* ((lang-sys (fontsloth-otf-typo-gsub-get-lang-sys-table
+                         script lang data))
+              (feature-indices (alist-get 'feature-indices lang-sys))
+              (feature-list (fontsloth-otf--get-table-value
+                             'feature-list "GSUB" data))
+              (features (alist-get 'features feature-list))
+              (lookups (alist-get 'lookups
+                                  (fontsloth-otf--get-table-value
+                                   'lookup-list "GSUB" data))))
+    (let (indices)
+      (cl-loop for feature-index in (append feature-indices nil)
+               for feature = (and (< feature-index (length features))
+                                  (aref features feature-index))
+               for tag = (and feature (alist-get 'tag feature))
+               when (and tag
+                         (fontsloth-shape-feature-enabled-p tag feature-tags))
+               do (setq indices
+                        (append indices
+                                (append (alist-get 'lookup-indices feature)
+                                        nil))))
+      (cl-loop for lookup-index in (sort (delete-dups indices) #'<)
+               for lookup = (and (< lookup-index (length lookups))
+                                 (aref lookups lookup-index))
+               when lookup collect lookup))))
+
 (defun fontsloth-shape--coverage-index (coverage glyph-id)
   "Return COVERAGE's index for GLYPH-ID, or nil."
   (fontsloth-otf-typo-gpos-get-coverage-index coverage glyph-id))
@@ -341,9 +382,12 @@ LOOKUP-LIST resolves the substitution records of contextual lookups."
       (setq result (fontsloth-shape-apply-lookup
                     result lookup lookup-list)))))
 
-(defun fontsloth-shape-glyphs (font text &optional script lang)
-  "Return shape glyphs for TEXT using FONT's ccmp/calt and liga/rlig lookups.
-SCRIPT and LANG select the GSUB language system."
+(defun fontsloth-shape-glyphs (font text &optional script lang feature-tags)
+  "Return shape glyphs for TEXT using FONT's GSUB lookups.
+SCRIPT and LANG select the GSUB language system.  FEATURE-TAGS is an
+alist of (TAG . ENABLED) overrides, such as ((\"liga\" . nil)).  Tags
+without an entry are enabled when listed in
+`fontsloth-shape-default-feature-tags'."
   (let* ((data (fontsloth--font-data font))
          (glyphs
           (cl-loop for character across text
@@ -355,13 +399,8 @@ SCRIPT and LANG select the GSUB language system."
                        'lookups
                        (fontsloth-otf--get-table-value
                         'lookup-list "GSUB" data)))
-         (contextual (fontsloth-otf-typo-gsub-contextual-lookups
-                      script lang data))
-         (ligatures (fontsloth-otf-typo-gsub-ligature-lookups
-                     script lang data)))
-    (fontsloth-shape-apply-lookups
-     (fontsloth-shape-apply-lookups glyphs contextual lookup-list)
-     ligatures lookup-list)))
+         (lookups (fontsloth-shape--lookups data script lang feature-tags)))
+    (fontsloth-shape-apply-lookups glyphs lookups lookup-list)))
 
 (provide 'fontsloth-shape)
 ;;; fontsloth-shape.el ends here

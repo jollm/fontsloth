@@ -35,6 +35,13 @@
 
 ** Changed
 
+- Layout shapes each font and bidi run with GSUB before positioning
+  glyphs.  `fontsloth-layout-text-style-feature-tags` selects features
+  (defaults: ccmp, calt, liga, rlig).  Ligatures and contextual
+  substitutions now change glyph ids and advances, and a shaped glyph
+  records the cluster of its first source character in
+  `logical-index`.  Line breaking, fallback, and kerning are unchanged
+  when text shapes to one glyph per character.
 - Layout resolves the font per character rather than once per text run.
   Kerning is applied only between glyphs from the same font, and
   fallback advances participate in line wrapping.

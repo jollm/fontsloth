@@ -213,6 +213,48 @@ EUSER-DATA expected user data"
     (should (equal '(("liga" . t) ("calt" . t) ("ss01" . nil))
                    (fontsloth-layout-text-style-feature-tags styled)))))
 
+(ert-deftest fontsloth-layout-test-shaping-ligature ()
+  "Shaped run glyphs carry their clusters into layout."
+  (skip-unless (f-exists-p fontsloth-layout-test--font))
+  (let* ((font (fontsloth-load-font fontsloth-layout-test--font :cache 'bypass))
+         (layout (fontsloth-layout-create))
+         (feature-tags '(("liga" . nil) ("ss01" . t)))
+         (seen nil))
+    (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+    (cl-letf (((symbol-function 'fontsloth-shape-glyphs)
+               (lambda (run-font text &optional script lang tags)
+                 (ignore script lang)
+                 (setq seen tags)
+                 (if (equal text "fik")
+                     (list (fontsloth-shape-glyph-create
+                            :glyph-id 9 :cluster 0 :ligature? t)
+                           (fontsloth-shape-glyph-create
+                            :glyph-id (fontsloth-font-glyph-id run-font ?k)
+                            :cluster 2))
+                   (cl-loop for character across text
+                            for cluster from 0
+                            collect (fontsloth-shape-glyph-create
+                                     :glyph-id (fontsloth-font-glyph-id
+                                                run-font character)
+                                     :cluster cluster))))))
+      (fontsloth-layout-append
+       layout `(,font)
+       (fontsloth-layout-text-style-create
+        :text "fik" :px 35.0 :font-index 0
+        :horizontal-kern? nil
+        :feature-tags feature-tags)))
+    (let ((output (fontsloth-layout-finalize layout)))
+      (should (equal feature-tags seen))
+      (should (= 2 (length output)))
+      (should (= 9 (fontsloth-layout-glyph-raster-config-glyph-id
+                    (fontsloth-layout-glyph-position-key (nth 0 output)))))
+      (should (= 0 (fontsloth-layout-glyph-position-logical-index
+                    (nth 0 output))))
+      (should (eq ?f (fontsloth-layout-glyph-position-parent (nth 0 output))))
+      (should (= 2 (fontsloth-layout-glyph-position-logical-index
+                    (nth 1 output))))
+      (should (eq ?k (fontsloth-layout-glyph-position-parent (nth 1 output)))))))
+
 (ert-deftest fontsloth-layout-test-missing-glyph-linebreak ()
   "A missing glyph must still advance the linebreak state."
   (skip-unless (f-exists-p fontsloth-layout-test--font))

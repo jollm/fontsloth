@@ -54,6 +54,7 @@
 (require 'fontsloth)
 (require 'fontsloth-layout-bidi)
 (require 'fontsloth-layout-linebreak)
+(require 'fontsloth-shape)
 
 (cl-defstruct (fontsloth-layout-glyph-raster-config
                (:constructor fontsloth-layout-glyph-raster-config-create)
@@ -346,6 +347,120 @@ FONT-INDICES is an ordered list of indices into FONTS."
                      (setq start end)
                      visual)))))
 
+(defun fontsloth-layout--character-info
+    (character level fonts font-indices primary-font placeholder-character)
+  "Return an alist describing CHARACTER's glyph resolution.
+The alist has glyph-id, font-index, font, real, display-character, and
+raw-glyph-id.  MIRRORed characters are resolved first at odd LVL."
+  (let* ((mirrored (and (cl-oddp level)
+                        (get-char-code-property character 'mirroring)))
+         (render (or mirrored character))
+         (resolved (fontsloth-layout--resolve-character
+                    fonts font-indices render))
+         (original (and (not resolved) mirrored
+                        (fontsloth-layout--resolve-character
+                         fonts font-indices character)))
+         (placeholder (and (not (or resolved original)) placeholder-character
+                           (fontsloth-layout--resolve-character
+                            fonts font-indices placeholder-character)))
+         (selected (or resolved original placeholder)))
+    (list (cons 'glyph-id (and selected (nth 1 selected)))
+          (cons 'font-index (and selected (nth 0 selected)))
+          (cons 'font (and selected (nth 2 selected)))
+          (cons 'real (and (or resolved original) t))
+          (cons 'display-character
+                (cond (resolved render)
+                      (original character)
+                      (t (or placeholder-character character))))
+          (cons 'raw-glyph-id
+                (fontsloth-font-glyph-id primary-font character)))))
+
+(defun fontsloth-layout--shape-run
+    (text start end infos font-index font style unit-at)
+  "Shape TEXT from START to END and store the glyph units in UNIT-AT.
+INFOS holds the per-character resolution for TEXT.  FONT is the run's
+font and FONT-INDEX its index.  STYLE supplies the feature overrides."
+  (let* ((run-text
+          (apply #'string
+                 (cl-loop for index from start below end
+                          collect (alist-get 'display-character
+                                             (aref infos index)))))
+         (glyphs (fontsloth-shape-glyphs
+                  font run-text nil nil
+                  (fontsloth-layout-text-style-feature-tags style))))
+    (cl-loop for glyph in glyphs
+             for next in (append (cdr glyphs) (list nil))
+             for cluster = (fontsloth-shape-glyph-cluster glyph)
+             for next-cluster = (if next
+                                    (fontsloth-shape-glyph-cluster next)
+                                  (- end start))
+             for unit-start = (+ start cluster)
+             for unit-end = (min end (+ start (max (1+ cluster)
+                                                   next-cluster)))
+             when (< unit-start end)
+             do (aset unit-at unit-start
+                      (list (cons 'start unit-start)
+                            (cons 'end unit-end)
+                            (cons 'glyph-id
+                                  (fontsloth-shape-glyph-glyph-id glyph))
+                            (cons 'font-index font-index)
+                            (cons 'font font)
+                            (cons 'real t)
+                            (cons 'display-character
+                                  (alist-get 'display-character
+                                             (aref infos unit-start)))
+                            (cons 'last-character
+                                  (aref text (1- unit-end))))))))
+
+(defun fontsloth-layout--shape-units (text levels fonts font-indices
+                                           primary-font style)
+  "Return (INFOS . UNIT-AT) for TEXT.
+INFOS is a vector of per-character resolution alists.  UNIT-AT maps the
+source character where a glyph is emitted to its unit; characters
+consumed by a multi-character glyph are nil.  Shaping runs are split at
+font, bidi level, and non-real-glyph boundaries."
+  (let* ((n (length text))
+         (infos (make-vector n nil))
+         (unit-at (make-vector n nil))
+         (placeholder (fontsloth-layout-text-style-placeholder-character
+                       style)))
+    (dotimes (i n)
+      (aset infos i
+            (fontsloth-layout--character-info
+             (aref text i) (aref levels i) fonts font-indices primary-font
+             placeholder)))
+    (let ((i 0))
+      (while (< i n)
+        (let* ((info (aref infos i))
+               (font-index (alist-get 'font-index info))
+               (level (aref levels i)))
+          (if (not (alist-get 'real info))
+              (progn
+                (aset unit-at i
+                      (list (cons 'start i)
+                            (cons 'end (1+ i))
+                            (cons 'glyph-id (alist-get 'glyph-id info))
+                            (cons 'font-index font-index)
+                            (cons 'font (alist-get 'font info))
+                            (cons 'real nil)
+                            (cons 'display-character
+                                  (alist-get 'display-character info))
+                            (cons 'last-character (aref text i))))
+                (setq i (1+ i)))
+            (let ((end (1+ i)))
+              (while (and (< end n)
+                          (let ((next (aref infos end)))
+                            (and (alist-get 'real next)
+                                 (eql font-index
+                                      (alist-get 'font-index next))
+                                 (eql level (aref levels end)))))
+                (setq end (1+ end)))
+              (fontsloth-layout--shape-run
+               text i end infos font-index (alist-get 'font info) style
+               unit-at)
+              (setq i end))))))
+    (list infos unit-at)))
+
 (defun fontsloth-layout-append (layout fonts style)
   "Append text in STYLE to LAYOUT using FONTS."
   ;; TODO: rewrite this because, well, just look
@@ -353,7 +468,7 @@ FONT-INDICES is an ordered list of indices into FONTS."
                            flip max-width wrap-mask linebreaker) layout)
                ((cl-struct fontsloth-layout-text-style
                            text px font-index fallback-font-indices
-                           placeholder-character bidi-direction
+                           bidi-direction
                            user-data horizontal-kern?)
                 style)
                (primary-font (fontsloth-layout--font-at fonts font-index))
@@ -369,7 +484,11 @@ FONT-INDICES is an ordered list of indices into FONTS."
                 (fontsloth-scale-horizontal-line-metrics primary-font px))
                ((cl-struct fontsloth-line-metrics ascent new-line-size) metrics)
                (current-ascent (ceiling ascent))
-               (current-new-line (ceiling new-line-size)))
+               (current-new-line (ceiling new-line-size))
+               (shaping (fontsloth-layout--shape-units
+                         text levels fonts font-indices primary-font style))
+               (infos (car shaping))
+               (unit-at (nth 1 shaping)))
     (setf (fontsloth-layout-bidi-base-level layout) base-level)
     (dolist (index font-indices)
       (fontsloth-layout--font-at fonts index))
@@ -386,29 +505,8 @@ FONT-INDICES is an ordered list of indices into FONTS."
              for line-start? = t then nil
              for level = (aref levels logical-index)
              for base = (aref bases logical-index)
-             for mirrored-character = (and (cl-oddp level)
-                                           (get-char-code-property
-                                            character 'mirroring))
-             for render-character = (or mirrored-character character)
-             for raw-glyph-id = (fontsloth-font-glyph-id primary-font character)
-             for resolved = (fontsloth-layout--resolve-character
-                             fonts font-indices render-character)
-             for original-resolved = (and (not resolved) mirrored-character
-                                          (fontsloth-layout--resolve-character
-                                           fonts font-indices character))
-             for placeholder-resolved =
-             (and (not (or resolved original-resolved)) placeholder-character
-                  (fontsloth-layout--resolve-character
-                   fonts font-indices placeholder-character))
-             for selected = (or resolved original-resolved placeholder-resolved)
-             for selected-font-index = (and selected (nth 0 selected))
-             for glyph-id = (and selected (nth 1 selected))
-             for selected-font = (and selected (nth 2 selected))
-             for real-glyph? = (and (or resolved original-resolved) t)
-             for display-character = (cond (resolved render-character)
-                                            (original-resolved character)
-                                            (t (or placeholder-character
-                                                   character)))
+             for info = (aref infos logical-index)
+             for unit = (aref unit-at logical-index)
              with prev-char = nil
              with prev-font-index = nil
              with prev-real? = nil
@@ -420,7 +518,15 @@ FONT-INDICES is an ordered list of indices into FONTS."
                     (char-data
                      (fontsloth-layout-linebreak-char-data-classify
                       character
-                      (if real-glyph? glyph-id (or raw-glyph-id 0))))
+                      (if (alist-get 'real info)
+                          (alist-get 'glyph-id info)
+                        (or (alist-get 'raw-glyph-id info) 0))))
+                    (glyph-id (and unit (alist-get 'glyph-id unit)))
+                    (selected-font-index
+                     (and unit (alist-get 'font-index unit)))
+                    (selected-font (and unit (alist-get 'font unit)))
+                    (display-character
+                     (and unit (alist-get 'display-character unit)))
                     ((cl-struct fontsloth-metrics
                                 width height advance-width bounds)
                      (if (or (not glyph-id)
@@ -508,9 +614,9 @@ FONT-INDICES is an ordered list of indices into FONTS."
                     (fontsloth-layout-glyphs layout))
                    (setf (fontsloth-layout-current-pos layout)
                          (+ kern advance (fontsloth-layout-current-pos layout))
-                         prev-char display-character
+                         prev-char (alist-get 'last-character unit)
                          prev-font-index selected-font-index
-                         prev-real? real-glyph?)))))
+                         prev-real? (alist-get 'real info))))))
     (when-let* ((line (car (fontsloth-layout-line-metrics layout))))
       (setf (fontsloth-layout-line-metrics-padding line)
             (- max-width (- (fontsloth-layout-current-pos layout)
