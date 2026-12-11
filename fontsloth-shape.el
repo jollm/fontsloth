@@ -1114,5 +1114,34 @@ join-transparent and non-joining characters."
                           (t :isolated))))))))
     forms))
 
+(defun fontsloth-shape--mark-to-base-offset (subtable mark-glyph-id base-glyph-id)
+  "Return (DX . DY) placing MARK-GLYPH-ID on BASE-GLYPH-ID, or nil.
+SUBTABLE is a parsed GPOS mark-to-base subtable."
+  (let* ((mark-array (alist-get 'mark-array subtable))
+         (base-array (alist-get 'base-array subtable))
+         (class-count (alist-get 'class-count subtable))
+         (mark-index
+          (fontsloth-shape--coverage-index
+           (alist-get 'mark-coverage subtable) mark-glyph-id))
+         (base-index
+          (fontsloth-shape--coverage-index
+           (alist-get 'base-coverage subtable) base-glyph-id))
+         (records (alist-get 'mark-records mark-array))
+         (mark-anchors (alist-get 'anchors mark-array))
+         (base-anchors (alist-get 'anchors base-array)))
+    (when (and mark-index base-index
+               (< mark-index (length records))
+               (< mark-index (length mark-anchors)))
+      (let* ((class (alist-get 'mark-class (aref records mark-index)))
+             (mark-anchor (aref mark-anchors mark-index))
+             (base-anchor-index (+ (* base-index class-count) class))
+             (base-anchor (and (< base-anchor-index (length base-anchors))
+                               (aref base-anchors base-anchor-index))))
+        (when (and mark-anchor base-anchor (< class class-count))
+          (cons (- (alist-get 'x-coord base-anchor)
+                   (alist-get 'x-coord mark-anchor))
+                (- (alist-get 'y-coord base-anchor)
+                   (alist-get 'y-coord mark-anchor))))))))
+
 (provide 'fontsloth-shape)
 ;;; fontsloth-shape.el ends here

@@ -45,9 +45,10 @@
   `fontsloth-shape-text-script` infers the script when the caller does
   not select one.
 - GPOS mark attachment groundwork: the MarkArray spec resolves each
-  mark record's anchor into a parsed anchor table, alongside the
-  already-resolved base anchors, so mark-to-base positioning has both
-  sides available.
+  mark record's anchor into a parsed anchor table, and the BaseArray
+  spec now parses the flat classCount x baseCount anchor array.  A new
+  `fontsloth-shape--mark-to-base-offset` helper computes the
+  (dx . dy) offset between a mark and base anchor pair.
 - Layout splits shaping runs at script boundaries and passes each run's
   OpenType script tag, so Arabic defaults apply without relying on
   text inference.

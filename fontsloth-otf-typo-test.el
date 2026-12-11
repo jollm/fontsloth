@@ -608,5 +608,22 @@ lookup must both report -5."
     (should (= 100 (alist-get 'x-coord (aref anchors 0))))
     (should (= 200 (alist-get 'y-coord (aref anchors 0))))))
 
+(ert-deftest fontsloth-otf-typo-test-gpos-base-array-anchors ()
+  "Resolve classCount x baseCount anchors in a GPOS base array."
+  (let* ((bytes (concat (unibyte-string 0 2) ; base count
+                        (unibyte-string 0 10 0 16 0 22 0 28) ; offsets
+                        (unibyte-string 0 1 0 100 0 200)
+                        (unibyte-string 0 1 0 110 0 210)
+                        (unibyte-string 0 1 0 120 0 220)
+                        (unibyte-string 0 1 0 130 0 230)))
+         (result (bindat-unpack (fontsloth-otf-typo--make-base-array-spec 2)
+                                bytes 0))
+         (anchors (alist-get 'anchors result)))
+    (should (= 2 (alist-get 'base-count result)))
+    (should (= 4 (length anchors)))
+    (should (= 100 (alist-get 'x-coord (aref anchors 0))))
+    (should (= 210 (alist-get 'y-coord (aref anchors 1))))
+    (should (= 130 (alist-get 'x-coord (aref anchors 3))))))
+
 (provide 'fontsloth-otf-typo-test)
 ;;; fontsloth-otf-typo-test.el ends here

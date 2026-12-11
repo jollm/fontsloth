@@ -356,17 +356,19 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#anchor-t
 The resolved `anchors' are parallel to `mark-records'.
 see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#markArrayTable'")
 
-(defvar fontsloth-otf-typo--base-array-spec
+(defun fontsloth-otf-typo--make-base-array-spec (class-count)
+  "Return a spec for a GPOS base array with CLASS-COUNT mark classes.
+The `base-anchor-offsets' and resolved `anchors' arrays are flat, ordered
+by base index and then mark class."
   (bindat-type
     (base-offset unit bindat-idx)
     (base-count uint 16)
-    (base-anchor-offsets vec base-count uint 16)
-    (anchors vec base-count type (fontsloth-otf-typo--offset-spec
-                                  (+ base-offset
-                                     (elt base-anchor-offsets bindat--i))
-                                  fontsloth-otf-typo--anchor-spec)))
-  "A spec for a GPOS base array.
-see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#mark-to-base-attachment-positioning-format-1-mark-to-base-attachment-point'")
+    (base-anchor-offsets vec (* base-count class-count) uint 16)
+    (anchors vec (* base-count class-count) type
+             (fontsloth-otf-typo--offset-spec
+              (+ base-offset
+                 (elt base-anchor-offsets bindat--i))
+              fontsloth-otf-typo--anchor-spec))))
 
 (defvar fontsloth-otf-typo--lookup-subtable-specs (make-hash-table :test 'eq)
   "Cache of GPOS lookup subtable specs by lookup type.")
@@ -401,7 +403,8 @@ TODO: support more types"
                            fontsloth-otf-typo--mark-array-spec))
          (base-array type (fontsloth-otf-typo--offset-spec
                            (+ offset-base base-array-offset)
-                           fontsloth-otf-typo--base-array-spec))))
+                           (fontsloth-otf-typo--make-base-array-spec
+                            class-count)))))
                (t (bindat-type unit nil)))))
         (puthash lookup-type spec fontsloth-otf-typo--lookup-subtable-specs)
         spec)))

@@ -848,5 +848,30 @@ single-subtable lookup."
   (should (equal "arab" (fontsloth-shape-text-script " بب")))
   (should-not (fontsloth-shape-text-script " ")))
 
+(ert-deftest fontsloth-shape-test-mark-to-base-offset ()
+  "Compute the mark-to-base attachment offset."
+  (let* ((mark-array
+          (list (cons 'mark-records
+                      (vector (list (cons 'mark-class 1))))
+                (cons 'anchors
+                      (vector (list (cons 'x-coord 10)
+                                    (cons 'y-coord 20))))))
+         (base-array
+          (list (cons 'anchors
+                      (vector (list (cons 'x-coord 100) (cons 'y-coord 200))
+                              (list (cons 'x-coord 110) (cons 'y-coord 210))
+                              (list (cons 'x-coord 120) (cons 'y-coord 220))
+                              (list (cons 'x-coord 130) (cons 'y-coord 230))))))
+         (subtable
+          (list (cons 'class-count 2)
+                (cons 'mark-coverage (fontsloth-shape-test--coverage 50))
+                (cons 'base-coverage (fontsloth-shape-test--coverage 60))
+                (cons 'mark-array mark-array)
+                (cons 'base-array base-array))))
+    (should (equal (cons 100 190)
+                   (fontsloth-shape--mark-to-base-offset subtable 50 60)))
+    (should-not (fontsloth-shape--mark-to-base-offset subtable 51 60))
+    (should-not (fontsloth-shape--mark-to-base-offset subtable 50 61))))
+
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here
