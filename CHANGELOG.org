@@ -42,6 +42,11 @@
   substitution records, shifting later records and skipping any whose
   target glyph a ligature consumed.  Type-7 extension lookups are
   dispatched as the subtable type they wrap.
+- Shaping applies multiple (type-2) and alternate (type-3)
+  substitutions, including from contextual records.  Multiple
+  substitutes share the source glyph's cluster; an expansion shifts
+  later contextual records and the chain scan skips over the glyphs it
+  created, so a lookup cannot re-apply to its own output.
 - `fontsloth-font-identity`, a stable identity incorporating source
   hash, TTC collection index, variation coordinates, and glyph scale.
 - `fontsloth-layout-glyph-position-font-index`, recording which font
