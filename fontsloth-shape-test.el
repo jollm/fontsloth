@@ -712,5 +712,49 @@ single-subtable lookup."
                                          ("liga" . nil)
                                          ("ss01" . t)))))))
 
+(ert-deftest fontsloth-shape-test-lookup-flag-mark-filtering ()
+  "Skip marks per the lookup flag, attachment type, and filtering set."
+  (let* ((glyphs (list (fontsloth-shape-test--glyph 1 0)
+                       (fontsloth-shape-test--glyph 2 1)))
+         (mark-lookup (fontsloth-shape-test--single-format2-lookup 2 200))
+         (gdef (list (cons 'glyph-class-def
+                           (list (cons 'format 1)
+                                 (cons 'start-glyph-id 1)
+                                 (cons 'glyph-count 2)
+                                 (cons 'class-value-array (vector 1 3))))
+                     (cons 'mark-attach-class-def
+                           (list (cons 'format 1)
+                                 (cons 'start-glyph-id 2)
+                                 (cons 'glyph-count 1)
+                                 (cons 'class-value-array (vector 2))))
+                     (cons 'mark-glyph-sets-def
+                           (list (cons 'format 1)
+                                 (cons 'count 1)
+                                 (cons 'coverages
+                                       (vector
+                                        (fontsloth-shape-test--coverage
+                                         2))))))))
+    (let ((fontsloth-shape--gdef gdef))
+      (cl-flet ((mark-id (lookup)
+                  (fontsloth-shape-glyph-glyph-id
+                   (nth 1 (fontsloth-shape-apply-lookup glyphs lookup)))))
+        (should (= 200 (mark-id mark-lookup)))
+        (should (= 2 (mark-id (cons (cons 'flag '((ignore-marks . t)))
+                                    mark-lookup))))
+        (should (= 200 (mark-id (cons (cons 'flag
+                                            '((mark-attachment-type . 2)))
+                                      mark-lookup))))
+        (should (= 2 (mark-id (cons (cons 'flag
+                                          '((mark-attachment-type . 1)))
+                                    mark-lookup))))
+        (should (= 200 (mark-id (cons (cons 'flag
+                                            '((use-mark-filtering-set . t)))
+                                      (cons (cons 'mark-filtering-set 0)
+                                            mark-lookup)))))
+        (should (= 2 (mark-id (cons (cons 'flag
+                                          '((use-mark-filtering-set . t)))
+                                    (cons (cons 'mark-filtering-set 1)
+                                          mark-lookup)))))))))
+
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here

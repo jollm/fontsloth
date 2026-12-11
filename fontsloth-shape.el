@@ -51,6 +51,89 @@
 (defvar fontsloth-shape--nested-depth 0
   "Current nesting depth of contextual substitution application.")
 
+(defvar fontsloth-shape--gdef nil
+  "GDEF tables for the font being shaped, or nil.")
+
+(defun fontsloth-shape--gdef-tables (data)
+  "Return DATA's GDEF tables as an alist, or nil."
+  (when (fontsloth-otf--get-table-value 'major-version "GDEF" data)
+    (list (cons 'glyph-class-def
+                (fontsloth-otf--get-table-value
+                 'glyph-class-def "GDEF" data))
+          (cons 'mark-attach-class-def
+                (fontsloth-otf--get-table-value
+                 'mark-attach-class-def "GDEF" data))
+          (cons 'mark-glyph-sets-def
+                (fontsloth-otf--get-table-value
+                 'mark-glyph-sets-def "GDEF" data)))))
+
+(defun fontsloth-shape--glyph-class (glyph-id)
+  "Return GLYPH-ID's GDEF glyph class, or 0."
+  (let ((class-def (alist-get 'glyph-class-def fontsloth-shape--gdef)))
+    (if class-def
+        (fontsloth-otf-typo-gpos-get-glyph-class class-def glyph-id)
+      0)))
+
+(defun fontsloth-shape--mark-attach-class (glyph-id)
+  "Return GLYPH-ID's GDEF mark attachment class, or 0."
+  (let ((class-def (alist-get 'mark-attach-class-def fontsloth-shape--gdef)))
+    (if class-def
+        (fontsloth-otf-typo-gpos-get-glyph-class class-def glyph-id)
+      0)))
+
+(defun fontsloth-shape--mark-set-member-p (set-index glyph-id)
+  "Return non-nil when GLYPH-ID belongs to mark glyph set SET-INDEX."
+  (when (integerp set-index)
+    (let* ((sets (alist-get 'mark-glyph-sets-def fontsloth-shape--gdef))
+           (coverages (alist-get 'coverages sets)))
+      (when (and coverages (< set-index (length coverages)))
+        (fontsloth-shape--coverage-index (aref coverages set-index)
+                                         glyph-id)))))
+
+(defun fontsloth-shape--mark-allowed-p (glyph-id lookup)
+  "Return non-nil when LOOKUP's flags allow substituting mark GLYPH-ID."
+  (let ((flag (alist-get 'flag lookup)))
+    (cond
+     ((alist-get 'use-mark-filtering-set flag)
+      (fontsloth-shape--mark-set-member-p
+       (alist-get 'mark-filtering-set lookup) glyph-id))
+     ((> (or (alist-get 'mark-attachment-type flag) 0) 0)
+      (= (fontsloth-shape--mark-attach-class glyph-id)
+         (alist-get 'mark-attachment-type flag)))
+     (t t))))
+
+(defun fontsloth-shape--ignored-p (glyph lookup)
+  "Return non-nil when LOOKUP's flags ignore GLYPH."
+  (and glyph lookup
+       (let ((flag (alist-get 'flag lookup))
+             (class (fontsloth-shape--glyph-class
+                     (fontsloth-shape-glyph-glyph-id glyph))))
+         (pcase class
+           (1 (and (alist-get 'ignore-base-glyphs flag) t))
+           (2 (and (alist-get 'ignore-ligatures flag) t))
+           (3 (or (and (alist-get 'ignore-marks flag) t)
+                  (not (fontsloth-shape--mark-allowed-p
+                        (fontsloth-shape-glyph-glyph-id glyph) lookup))))
+           (_ nil)))))
+
+(defun fontsloth-shape--lookup-skip (lookup)
+  "Return a predicate that is non-nil for glyphs LOOKUP's flags ignore."
+  (lambda (glyph) (fontsloth-shape--ignored-p glyph lookup)))
+
+(defun fontsloth-shape--next-position (glyphs position skip)
+  "Return the first position from POSITION whose glyph SKIP does not ignore."
+  (while (and (< position (length glyphs))
+              (funcall skip (nth position glyphs)))
+    (setq position (1+ position)))
+  position)
+
+(defun fontsloth-shape--previous-position (glyphs position skip)
+  "Return the first position at or before POSITION whose glyph SKIP allows."
+  (while (and (>= position 0)
+              (funcall skip (nth position glyphs)))
+    (setq position (1- position)))
+  position)
+
 (defun fontsloth-shape-feature-value (tag feature-tags)
   "Return TAG's enabled feature value from FEATURE-TAGS, or nil.
 A value of t means 1, a positive integer is used as given, and nil or
@@ -175,11 +258,13 @@ The result is a vector; an empty vector means the glyph is deleted."
   (if (or (null glyphs) (/= 1 (alist-get 'lookup-type lookup)))
       glyphs
     (let ((subtables (alist-get 'subtables lookup))
+          (skip (fontsloth-shape--lookup-skip lookup))
           (result nil))
       (dolist (glyph glyphs)
         (let ((substitute
-               (fontsloth-shape--single-substitute
-                (fontsloth-shape-glyph-glyph-id glyph) subtables)))
+               (and (not (funcall skip glyph))
+                    (fontsloth-shape--single-substitute
+                     (fontsloth-shape-glyph-glyph-id glyph) subtables))))
           (push (if substitute
                     (fontsloth-shape--apply-single-substitute glyph substitute)
                   glyph)
@@ -191,11 +276,13 @@ The result is a vector; an empty vector means the glyph is deleted."
   (if (or (null glyphs) (/= 2 (alist-get 'lookup-type lookup)))
       glyphs
     (let ((subtables (alist-get 'subtables lookup))
+          (skip (fontsloth-shape--lookup-skip lookup))
           (result nil))
       (dolist (glyph glyphs)
         (let ((substitutes
-               (fontsloth-shape--multiple-substitute
-                (fontsloth-shape-glyph-glyph-id glyph) subtables)))
+               (and (not (funcall skip glyph))
+                    (fontsloth-shape--multiple-substitute
+                     (fontsloth-shape-glyph-glyph-id glyph) subtables))))
           (if substitutes
               (cl-loop for substitute across substitutes
                        do (push (fontsloth-shape--copy-glyph-with-id
@@ -213,10 +300,12 @@ leaves the glyph unchanged."
       glyphs
     (let ((subtables (alist-get 'subtables lookup))
           (value (or (alist-get 'feature-value lookup) 1))
+          (skip (fontsloth-shape--lookup-skip lookup))
           (result nil))
       (dolist (glyph glyphs)
         (let ((substitute
                (and (>= value 1)
+                    (not (funcall skip glyph))
                     (fontsloth-shape--alternate-substitute
                      (fontsloth-shape-glyph-glyph-id glyph) subtables
                      (1- value)))))
@@ -226,38 +315,77 @@ leaves the glyph unchanged."
                 result)))
       (nreverse result))))
 
-(defun fontsloth-shape--match-backtrack (glyphs index ids)
-  "Return non-nil when IDS match GLYPHS before INDEX, nearest first."
-  (cl-loop for glyph-id across ids
-           for k from 1
-           always (eql glyph-id (fontsloth-shape--glyph-id-at
-                                 glyphs (- index k)))))
+(defun fontsloth-shape--match-backtrack (glyphs index ids &optional skip)
+  "Return non-nil when IDS match GLYPHS before INDEX, nearest first.
+SKIP, when non-nil, is a predicate for ignored glyphs that are passed over."
+  (let ((position (1- index)))
+    (cl-loop for glyph-id across ids
+             do (setq position
+                      (if skip
+                          (fontsloth-shape--previous-position
+                           glyphs position skip)
+                        position))
+             always (eql glyph-id (fontsloth-shape--glyph-id-at
+                                   glyphs position))
+             do (setq position (1- position)))))
 
-(defun fontsloth-shape--match-forward (glyphs index ids)
+(defun fontsloth-shape--forward-end (glyphs index ids skip)
+  "Return the position after IDS match GLYPHS from INDEX, or nil."
+  (let ((position index))
+    (cl-loop for glyph-id across ids
+             do (setq position
+                      (if skip
+                          (fontsloth-shape--next-position glyphs position skip)
+                        position))
+             when (not (eql glyph-id (fontsloth-shape--glyph-id-at
+                                      glyphs position)))
+             return nil
+             do (setq position (1+ position))
+             finally return position)))
+
+(defun fontsloth-shape--match-forward (glyphs index ids &optional skip)
   "Return non-nil when IDS match GLYPHS starting at INDEX."
-  (cl-loop for glyph-id across ids
-           for k from 0
-           always (eql glyph-id (fontsloth-shape--glyph-id-at
-                                 glyphs (+ index k)))))
+  (and (fontsloth-shape--forward-end glyphs index ids skip) t))
 
 (defun fontsloth-shape--class-at (class-def glyphs index)
   "Return the CLASS-DEF class of GLYPHS at INDEX, or nil."
   (when-let* ((glyph-id (fontsloth-shape--glyph-id-at glyphs index)))
     (fontsloth-otf-typo-gpos-get-glyph-class class-def glyph-id)))
 
-(defun fontsloth-shape--match-class-backtrack (glyphs index classes class-def)
+(defun fontsloth-shape--match-class-backtrack (glyphs index classes class-def
+                                                     &optional skip)
   "Return non-nil when CLASSES match GLYPHS before INDEX, nearest first."
-  (cl-loop for class across classes
-           for k from 1
-           always (eql class (fontsloth-shape--class-at
-                              class-def glyphs (- index k)))))
+  (let ((position (1- index)))
+    (cl-loop for class across classes
+             do (setq position
+                      (if skip
+                          (fontsloth-shape--previous-position
+                           glyphs position skip)
+                        position))
+             always (eql class (fontsloth-shape--class-at
+                                class-def glyphs position))
+             do (setq position (1- position)))))
 
-(defun fontsloth-shape--match-class-forward (glyphs index classes class-def)
+(defun fontsloth-shape--class-forward-end (glyphs index classes class-def skip)
+  "Return the position after CLASSES match GLYPHS from INDEX, or nil."
+  (let ((position index))
+    (cl-loop for class across classes
+             do (setq position
+                      (if skip
+                          (fontsloth-shape--next-position glyphs position skip)
+                        position))
+             when (not (eql class (fontsloth-shape--class-at
+                                   class-def glyphs position)))
+             return nil
+             do (setq position (1+ position))
+             finally return position)))
+
+(defun fontsloth-shape--match-class-forward (glyphs index classes class-def
+                                                   &optional skip)
   "Return non-nil when CLASSES match GLYPHS starting at INDEX."
-  (cl-loop for class across classes
-           for k from 0
-           always (eql class (fontsloth-shape--class-at
-                              class-def glyphs (+ index k)))))
+  (and (fontsloth-shape--class-forward-end glyphs index classes class-def
+                                           skip)
+       t))
 
 (defun fontsloth-shape--match-coverage-at (coverage glyphs index)
   "Return COVERAGE's index for GLYPHS at INDEX, or nil."
@@ -389,7 +517,8 @@ the glyphs that follow INDEX."
   (let* ((lookup (fontsloth-shape--normalized-lookup lookup))
          (type (and lookup (alist-get 'lookup-type lookup)))
          (glyph (fontsloth-shape--lookup-glyph-at glyphs index)))
-    (when glyph
+    (when (and glyph
+               (not (fontsloth-shape--ignored-p glyph lookup)))
       (pcase type
         (1
          (let ((substitute
@@ -766,6 +895,7 @@ tag, and the integer selects an alternate for alternate substitutions;
 nil or 0 disables it.  Tags without an entry are enabled with value 1
 when listed in `fontsloth-shape-default-feature-tags'."
   (let* ((data (fontsloth--font-data font))
+         (fontsloth-shape--gdef (fontsloth-shape--gdef-tables data))
          (glyphs
           (cl-loop for character across text
                    for cluster from 0

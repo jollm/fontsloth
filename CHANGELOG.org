@@ -18,7 +18,11 @@
   lookups carry their `markFilteringSet` index.  GDEF is parsed during
   font loading.  Its glyph class and mark attachment class definitions
   are available, and GDEF 1.2+ MarkGlyphSetsDef tables are parsed into
-  coverage tables for a later mark-filtering shaping pass.
+  coverage tables for mark filtering.
+- Shaping honors lookup flags and GDEF: single, multiple, and alternate
+  substitutions skip glyphs the lookup ignores, including ignored
+  base/ligature classes, marks outside the lookup's mark attachment
+  type, and marks outside its mark filtering set.
 - Per-character font fallback through
   `fontsloth-layout-text-style-fallback-font-indices`.  Each character
   uses the first font in the primary-plus-fallback list with a real
