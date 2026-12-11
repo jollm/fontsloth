@@ -87,6 +87,21 @@
      :text "=="
      :feature-tags (("calt" . nil))
      :hb-features "-calt")
+    (:label "firacode-alternate-aalt-1"
+     :font "FiraCode-Regular-subset.ttf"
+     :text "a"
+     :feature-tags (("aalt" . 1))
+     :hb-features "aalt=1")
+    (:label "firacode-alternate-aalt-2"
+     :font "FiraCode-Regular-subset.ttf"
+     :text "a"
+     :feature-tags (("aalt" . 2))
+     :hb-features "aalt=2")
+    (:label "firacode-alternate-aalt-0"
+     :font "FiraCode-Regular-subset.ttf"
+     :text "a"
+     :feature-tags (("aalt" . 0))
+     :hb-features "aalt=0")
     (:label "arabic-isolated"
      :font "NotoSansArabic-Regular-subset.otf"
      :text "ا")

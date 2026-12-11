@@ -48,19 +48,31 @@
 (defconst fontsloth-shape-default-feature-tags '("ccmp" "calt" "liga" "rlig")
   "GSUB feature tags enabled when no override is given.")
 
-(defun fontsloth-shape-feature-enabled-p (tag feature-tags)
-  "Return non-nil when TAG is enabled by FEATURE-TAGS.
-FEATURE-TAGS is an alist of (TAG . ENABLED) overrides.  Tags without an
-entry fall back to `fontsloth-shape-default-feature-tags'."
+(defun fontsloth-shape-feature-value (tag feature-tags)
+  "Return TAG's enabled feature value from FEATURE-TAGS, or nil.
+A value of t means 1, a positive integer is used as given, and nil or
+0 disables the tag.  Tags without an entry take value 1 when listed in
+`fontsloth-shape-default-feature-tags'."
   (let ((entry (assoc tag feature-tags)))
     (if entry
-        (and (cdr entry) t)
-      (and (member tag fontsloth-shape-default-feature-tags) t))))
+        (let ((value (cdr entry)))
+          (cond ((eq value t) 1)
+                ((and (integerp value) (> value 0)) value)
+                (t nil)))
+      (and (member tag fontsloth-shape-default-feature-tags) 1))))
+
+(defun fontsloth-shape-feature-enabled-p (tag feature-tags)
+  "Return non-nil when TAG is enabled by FEATURE-TAGS.
+FEATURE-TAGS is an alist of (TAG . VALUE) overrides.  Tags without an
+entry fall back to `fontsloth-shape-default-feature-tags'."
+  (and (fontsloth-shape-feature-value tag feature-tags) t))
 
 (defun fontsloth-shape--lookups (data script lang feature-tags)
   "Return GSUB lookups enabled by FEATURE-TAGS for SCRIPT and LANG.
 DATA is a font or load result.  Lookups are returned in lookup-index
-order, which is the GSUB application order."
+order, which is the GSUB application order.  Each lookup carries the
+`feature-value' that enabled it, so alternate substitutions can select
+an alternate by feature value."
   (when-let* ((lang-sys (fontsloth-otf-typo-gsub-get-lang-sys-table
                          script lang data))
               (feature-indices (alist-get 'feature-indices lang-sys))
@@ -70,21 +82,24 @@ order, which is the GSUB application order."
               (lookups (alist-get 'lookups
                                   (fontsloth-otf--get-table-value
                                    'lookup-list "GSUB" data))))
-    (let (indices)
+    (let (entries)
       (cl-loop for feature-index in (append feature-indices nil)
                for feature = (and (< feature-index (length features))
                                   (aref features feature-index))
                for tag = (and feature (alist-get 'tag feature))
-               when (and tag
-                         (fontsloth-shape-feature-enabled-p tag feature-tags))
-               do (setq indices
-                        (append indices
-                                (append (alist-get 'lookup-indices feature)
-                                        nil))))
-      (cl-loop for lookup-index in (sort (delete-dups indices) #'<)
+               for value = (and tag
+                                (fontsloth-shape-feature-value
+                                 tag feature-tags))
+               when value
+               do (dolist (lookup-index
+                           (append (alist-get 'lookup-indices feature) nil))
+                    (unless (assq lookup-index entries)
+                      (push (cons lookup-index value) entries))))
+      (cl-loop for (lookup-index . value)
+               in (sort entries (lambda (a b) (< (car a) (car b))))
                for lookup = (and (< lookup-index (length lookups))
                                  (aref lookups lookup-index))
-               when lookup collect lookup))))
+               when lookup collect (cons (cons 'feature-value value) lookup)))))
 
 (defun fontsloth-shape--coverage-index (coverage glyph-id)
   "Return COVERAGE's index for GLYPH-ID, or nil."
@@ -123,8 +138,8 @@ The result is a vector; an empty vector means the glyph is deleted."
                       (alist-get 'substitute-glyph-ids
                                  (aref sequences coverage-index))))))
 
-(defun fontsloth-shape--alternate-substitute (glyph-id subtables)
-  "Return the first alternate glyph id for GLYPH-ID from SUBTABLES, or nil."
+(defun fontsloth-shape--alternate-substitute (glyph-id subtables index)
+  "Return SUBTABLES' INDEX-th alternate glyph id for GLYPH-ID, or nil."
   (cl-loop for subtable across subtables
            for coverage-index =
            (fontsloth-shape--coverage-index (alist-get 'coverage subtable)
@@ -134,8 +149,9 @@ The result is a vector; an empty vector means the glyph is deleted."
                     (when (< coverage-index (length sets))
                       (let ((alternates (alist-get 'alternate-glyph-ids
                                                    (aref sets coverage-index))))
-                        (and (< 0 (length alternates))
-                             (aref alternates 0)))))))
+                        (and (and (>= index 0)
+                                  (< index (length alternates)))
+                             (aref alternates index)))))))
 
 (defun fontsloth-shape--copy-glyph-with-id (glyph glyph-id)
   "Return GLYPH with its glyph id replaced by GLYPH-ID."
@@ -187,15 +203,20 @@ The result is a vector; an empty vector means the glyph is deleted."
 
 (defun fontsloth-shape-apply-alternate-lookup (glyphs lookup)
   "Apply GSUB type-3 LOOKUP to GLYPHS and return the shaped glyph list.
-The first alternate is selected, matching a default-enabled feature."
+The alternate is selected by the lookup's feature value: 1 picks the
+first alternate, 2 the second, and so on.  A value outside the set
+leaves the glyph unchanged."
   (if (or (null glyphs) (/= 3 (alist-get 'lookup-type lookup)))
       glyphs
     (let ((subtables (alist-get 'subtables lookup))
+          (value (or (alist-get 'feature-value lookup) 1))
           (result nil))
       (dolist (glyph glyphs)
         (let ((substitute
-               (fontsloth-shape--alternate-substitute
-                (fontsloth-shape-glyph-glyph-id glyph) subtables)))
+               (and (>= value 1)
+                    (fontsloth-shape--alternate-substitute
+                     (fontsloth-shape-glyph-glyph-id glyph) subtables
+                     (1- value)))))
           (push (if substitute
                     (fontsloth-shape--copy-glyph-with-id glyph substitute)
                   glyph)
@@ -336,7 +357,8 @@ Extension lookups are applied as the subtable type they wrap."
                                       (alist-get 'extension-subtable subtable))
                                     (append subtables nil)))))
         (list (cons 'lookup-type (or type 7))
-              (cons 'subtables (vconcat wrapped))))
+              (cons 'subtables (vconcat wrapped))
+              (cons 'feature-value (alist-get 'feature-value lookup))))
     lookup))
 
 (defun fontsloth-shape--lookup-glyph-at (glyphs index)
@@ -350,11 +372,14 @@ Extension lookups are applied as the subtable type they wrap."
            for match = (fontsloth-shape--apply-subtable glyphs index subtable)
            when match return match))
 
-(defun fontsloth-shape--apply-lookup-at (glyphs index lookup)
+(defun fontsloth-shape--apply-lookup-at (glyphs index lookup
+                                               &optional feature-value)
   "Apply LOOKUP at INDEX in GLYPHS.
+FEATURE-VALUE selects the alternate for type-3 lookups and defaults to
+the lookup's own `feature-value'.
 Return (GLYPHS . REMOVED) when the substitution applies, where REMOVED
 is the number of glyphs it deleted, or nil when nothing matched.
-Single substitutions replace one glyph; ligature substitutions consume
+Single substitutions replace one glyph.  Ligature substitutions consume
 the glyphs that follow INDEX."
   (let* ((lookup (fontsloth-shape--normalized-lookup lookup))
          (type (and lookup (alist-get 'lookup-type lookup)))
@@ -387,10 +412,15 @@ the glyphs that follow INDEX."
                              (nthcdr (1+ index) glyphs))
                      (- 1 (length substitutes)))))))
         (3
-         (let ((substitute
-                (fontsloth-shape--alternate-substitute
-                 (fontsloth-shape-glyph-glyph-id glyph)
-                 (alist-get 'subtables lookup))))
+         (let* ((value (or feature-value
+                           (alist-get 'feature-value lookup)
+                           1))
+                (substitute
+                 (and (>= value 1)
+                      (fontsloth-shape--alternate-substitute
+                       (fontsloth-shape-glyph-glyph-id glyph)
+                       (alist-get 'subtables lookup)
+                       (1- value)))))
            (when substitute
              (let ((result (copy-sequence glyphs)))
                (setcar (nthcdr index result)
@@ -410,8 +440,10 @@ the glyphs that follow INDEX."
                    (1- count)))))
         (_ nil)))))
 
-(defun fontsloth-shape--apply-chain-records (glyphs index records lookup-list)
+(defun fontsloth-shape--apply-chain-records (glyphs index records lookup-list
+                                                   &optional feature-value)
   "Apply RECORDS to GLYPHS at INDEX, resolving lookups in LOOKUP-LIST.
+FEATURE-VALUE selects alternates in nested type-3 substitutions.
 Nested substitutions can delete glyphs: later records are shifted to
 their surviving positions, and records whose target glyph was consumed
 are skipped."
@@ -428,7 +460,8 @@ are skipped."
             (when position
               (let ((applied (fontsloth-shape--apply-lookup-at
                               glyphs position
-                              (aref lookup-list lookup-index))))
+                              (aref lookup-list lookup-index)
+                              feature-value)))
                 (when applied
                   (setq glyphs (car applied))
                   (let ((removed (cdr applied)))
@@ -461,6 +494,7 @@ records in matched rules."
   (if (or (null glyphs) (/= 6 (alist-get 'lookup-type lookup)))
       glyphs
     (let ((subtables (alist-get 'subtables lookup))
+          (feature-value (alist-get 'feature-value lookup))
           (index 0)
           (result glyphs))
       (while (< index (length result))
@@ -473,7 +507,8 @@ records in matched rules."
               (let ((applied (fontsloth-shape--apply-chain-records
                               result index
                               (alist-get 'subst-lookup-records match)
-                              lookup-list)))
+                              lookup-list
+                              feature-value)))
                 (setq result (car applied)
                       index (+ index (cdr applied))))
             (setq index (1+ index)))))
@@ -565,9 +600,10 @@ LOOKUP-LIST resolves the substitution records of contextual lookups."
 (defun fontsloth-shape-glyphs (font text &optional script lang feature-tags)
   "Return shape glyphs for TEXT using FONT's GSUB lookups.
 SCRIPT and LANG select the GSUB language system.  FEATURE-TAGS is an
-alist of (TAG . ENABLED) overrides, such as ((\"liga\" . nil)).  Tags
-without an entry are enabled when listed in
-`fontsloth-shape-default-feature-tags'."
+alist of (TAG . VALUE) overrides: t or a positive integer enables the
+tag, and the integer selects an alternate for alternate substitutions;
+nil or 0 disables it.  Tags without an entry are enabled with value 1
+when listed in `fontsloth-shape-default-feature-tags'."
   (let* ((data (fontsloth--font-data font))
          (glyphs
           (cl-loop for character across text

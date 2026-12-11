@@ -47,6 +47,11 @@
   substitutes share the source glyph's cluster; an expansion shifts
   later contextual records and the chain scan skips over the glyphs it
   created, so a lookup cannot re-apply to its own output.
+- Alternate substitutions select an alternate from the enabling
+  feature's value: `(("aalt" . 2))` picks the second alternate, `nil`
+  or 0 disables the tag, and contextual records inherit the outer
+  lookup's value.  The Fira Code fixture now keeps `aalt`, and the
+  HarfBuzz oracle covers `aalt=0`, `aalt=1`, and `aalt=2`.
 - `fontsloth-font-identity`, a stable identity incorporating source
   hash, TTC collection index, variation coordinates, and glyph scale.
 - `fontsloth-layout-glyph-position-font-index`, recording which font

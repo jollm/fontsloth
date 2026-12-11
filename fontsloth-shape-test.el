@@ -518,7 +518,47 @@ single-subtable lookup."
   (should (fontsloth-shape-feature-enabled-p "ccmp" nil))
   (should-not (fontsloth-shape-feature-enabled-p "ss01" nil))
   (should-not (fontsloth-shape-feature-enabled-p "liga" '(("liga" . nil))))
-  (should (fontsloth-shape-feature-enabled-p "ss01" '(("ss01" . t)))))
+  (should (fontsloth-shape-feature-enabled-p "ss01" '(("ss01" . t))))
+  (should (= 1 (fontsloth-shape-feature-value "liga" nil)))
+  (should (= 1 (fontsloth-shape-feature-value "ss01" '(("ss01" . t)))))
+  (should (= 2 (fontsloth-shape-feature-value "ss01" '(("ss01" . 2)))))
+  (should-not (fontsloth-shape-feature-value "ss01" '(("ss01" . 0))))
+  (should-not (fontsloth-shape-feature-value "ss01" '(("ss01" . nil)))))
+
+(ert-deftest fontsloth-shape-test-alternate-feature-value ()
+  "Select the alternate by the enabling feature's value."
+  (let* ((glyphs (list (fontsloth-shape-test--glyph 1 0)))
+         (lookup (fontsloth-shape-test--alternate-lookup 1 (vector 8 9)))
+         (ids (lambda (value)
+                (mapcar #'fontsloth-shape-glyph-glyph-id
+                        (fontsloth-shape-apply-alternate-lookup
+                         glyphs
+                         (cons (cons 'feature-value value) lookup))))))
+    (should (equal '(8) (funcall ids 1)))
+    (should (equal '(9) (funcall ids 2)))
+    (should (equal '(1) (funcall ids 3)))
+    (should (equal '(1) (funcall ids 0)))))
+
+(ert-deftest fontsloth-shape-test-chain-context-alternate-value ()
+  "Nested alternate records inherit the outer lookup's feature value."
+  (let* ((glyphs (list (fontsloth-shape-test--glyph 1 0)))
+         (subtable (list (cons 'format 1)
+                         (cons 'coverage (fontsloth-shape-test--coverage 1))
+                         (cons 'chain-sub-rule-set-count 1)
+                         (cons 'chain-sub-rule-sets
+                               (vector
+                                (list (cons 'rule-count 1)
+                                      (cons 'rules
+                                            (vector
+                                             (fontsloth-shape-test--chain-rule
+                                              nil nil nil))))))))
+         (chain (cons (cons 'feature-value 2)
+                      (fontsloth-shape-test--chain-lookup subtable)))
+         (output
+          (fontsloth-shape-apply-chain-context-lookup
+           glyphs chain
+           (vector (fontsloth-shape-test--alternate-lookup 1 (vector 8 9))))))
+    (should (= 9 (fontsloth-shape-glyph-glyph-id (nth 0 output))))))
 
 (ert-deftest fontsloth-shape-test-lookup-selection ()
   "Feature tags select GSUB lookups in lookup-index order."

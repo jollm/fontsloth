@@ -88,9 +88,10 @@ pyftsubset SourceSansVariable-Roman.ttf \
 * Fira Code subset
 
 =FiraCode-Regular-subset.ttf= is a subset of Fira Code 6.002, used for
-GSUB =calt= programming-ligature tests.  It keeps the printable ASCII
-range and the =calt= and =ccmp= features, so representative ligature
-families (=="==, ===, =>, !=, ...=) still substitute.  It is
+GSUB =calt= programming-ligature tests and =aalt= alternate selection.
+It keeps the printable ASCII range and the =aalt=, =calt=, and =ccmp=
+features, so representative ligature families (=="==, ===, =>, !=, ...=)
+still substitute and alternates can be selected by feature value.  It is
 redistributed under the SIL Open Font License 1.1.  See =OFL.txt=.
 
 Copyright 2014-2021 The Fira Code Project Authors
@@ -102,7 +103,7 @@ Regenerate from =FiraCode-Regular.ttf= with:
 pyftsubset FiraCode-Regular.ttf \
   --output-file=test/fonts/FiraCode-Regular-subset.ttf \
   --unicodes='U+0020-007E' \
-  --layout-features='calt,ccmp,liga,clig,kern,mark,mkmk' \
+  --layout-features='aalt,calt,ccmp,liga,clig,kern,mark,mkmk' \
   --name-IDs='*' --name-legacy --name-languages='*' \
   --glyph-names --notdef-outline --recommended-glyphs
 #+end_src
