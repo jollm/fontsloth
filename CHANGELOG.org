@@ -88,6 +88,13 @@
   shapes as `é` when the font has it, while `q` plus U+0301 stays two
   glyphs.  Each output character keeps the original text index, so
   clusters still point at the source.
+- GPOS type-1 single adjustment lookups (formats 1 and 2) are parsed and
+  applied: a value record's placement shifts the glyph offset and its
+  advance adjusts the advance, the fields HarfBuzz applies for a type-1
+  lookup.  Value records now parse every format bit (placement, advance,
+  and the device offsets that follow them) instead of only x-advance.
+  Single adjustments are collected for the `kern` and `dist` features and
+  applied after pair adjustments, before mark attachment.
 - GPOS type-9 extension lookups are unwrapped when the table is loaded,
   so a font that wraps its positioning behind extension subtables (the
   way offsets beyond 16 bits are reached) now kerns and attaches marks.

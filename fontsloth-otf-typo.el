@@ -218,17 +218,66 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gdef'")
 
 (defun fontsloth-otf-typo--make-value-record-spec (format)
   "Given FORMAT, return a GPOS value record spec.
+FORMAT is the value-format bit mask: 1 x-placement, 2 y-placement,
+4 x-advance, 8 y-advance, then 16-128 device-table offsets, which are
+parsed so the following fields stay aligned and otherwise ignored.
 see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos
-#valueRecord'
-Currently only format 4 x-advance is supported.
-TODO: support more formats"
+#valueRecord'"
   (or (gethash format fontsloth-otf-typo--value-record-specs)
-      (let ((spec (cl-case format
-                    (0 (bindat-type unit nil))
-                    (4 (bindat-type (x-advance sint 16 nil)))
-                    (t (bindat-type unit nil)))))
+      (let* ((fields
+              (append
+               (when (/= 0 (logand format 1))
+                 (list (list 'x-placement 'sint 16 nil)))
+               (when (/= 0 (logand format 2))
+                 (list (list 'y-placement 'sint 16 nil)))
+               (when (/= 0 (logand format 4))
+                 (list (list 'x-advance 'sint 16 nil)))
+               (when (/= 0 (logand format 8))
+                 (list (list 'y-advance 'sint 16 nil)))
+               (when (/= 0 (logand format 16))
+                 (list (list 'x-placement-device 'uint 16)))
+               (when (/= 0 (logand format 32))
+                 (list (list 'y-placement-device 'uint 16)))
+               (when (/= 0 (logand format 64))
+                 (list (list 'x-advance-device 'uint 16)))
+               (when (/= 0 (logand format 128))
+                 (list (list 'y-advance-device 'uint 16)))))
+             (spec (if fields
+                       (eval (cons 'bindat-type fields) t)
+                     (bindat-type unit nil))))
         (puthash format spec fontsloth-otf-typo--value-record-specs)
         spec)))
+
+(defun fontsloth-otf-typo--make-single-pos-spec (offset format)
+  "Given single adjustment subtable OFFSET and FORMAT, return a spec.
+See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-type-1-single-adjustment-positioning-subtable'"
+  (cl-case format
+    (1 (bindat-type
+         (offset-base unit bindat-idx)
+         (coverage-offset uint 16)
+         (value-format uint 16)
+         (value type (fontsloth-otf-typo--make-value-record-spec value-format))
+         (coverage type (fontsloth-otf-typo--offset-spec
+                         (+ offset-base coverage-offset)
+                         fontsloth-otf-typo--coverage-spec))))
+    (2 (bindat-type
+         (offset-base unit bindat-idx)
+         (coverage-offset uint 16)
+         (value-format uint 16)
+         (value-count uint 16)
+         (values vec value-count type
+                 (fontsloth-otf-typo--make-value-record-spec value-format))
+         (coverage type (fontsloth-otf-typo--offset-spec
+                         (+ offset-base coverage-offset)
+                         fontsloth-otf-typo--coverage-spec))))
+    (t (bindat-type unit nil))))
+
+(defvar fontsloth-otf-typo--single-pos-spec
+  (bindat-type
+    (offset unit bindat-idx)
+    (single-pos-format uint 16)
+    (_ type (fontsloth-otf-typo--make-single-pos-spec offset single-pos-format)))
+  "A spec for a GPOS single adjustment positioning lookup subtable.")
 
 (defvar fontsloth-otf-typo--pair-set-specs (make-hash-table :test 'equal)
   "Cache of GPOS pair set specs by value format pair.")
@@ -470,13 +519,14 @@ by base index and then mark class."
   "Given LOOKUP-TYPE, return a spec for a GSUB/GPOS lookup subtable.
 See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/chapter2
 #lulTbl'
-GPOS types 2 (pair), 4 (mark-to-base), 5 (mark-to-ligature), 6
-(mark-to-mark) and 9 (extension) are supported.  An extension subtable is
-unwrapped to the type it wraps when GPOS is loaded.  GSUB lookups are
-parsed separately."
+GPOS types 1 (single adjustment), 2 (pair), 4 (mark-to-base), 5
+(mark-to-ligature), 6 (mark-to-mark) and 9 (extension) are supported.  An
+extension subtable is unwrapped to the type it wraps when GPOS is
+loaded.  GSUB lookups are parsed separately."
   (or (gethash lookup-type fontsloth-otf-typo--lookup-subtable-specs)
       (let ((spec
              (cl-case lookup-type
+               (1 fontsloth-otf-typo--single-pos-spec)
                (2 fontsloth-otf-typo--pair-pos-spec)
                (5 (fontsloth-otf-typo--make-mark-to-ligature-spec))
                (6 (fontsloth-otf-typo--make-mark-to-mark-spec))

@@ -1162,5 +1162,50 @@ font maps both of them, keeping the original index for both."
       (should (equal (string ?e #x301) (car normalized)))
       (should (equal [0 0] (cdr normalized))))))
 
+(ert-deftest fontsloth-shape-test-single-pos-format1 ()
+  "A format-1 single adjustment moves the glyph and its advance.
+Placement values land in the offsets and advance values in the advance,
+which is how HarfBuzz applies a type-1 lookup."
+  (let* ((value (list (cons 'x-placement 7)
+                      (cons 'y-placement -3)
+                      (cons 'x-advance 40)))
+         (subtable (list (cons 'single-pos-format 1)
+                         (cons 'value-format 13)
+                         (cons 'coverage
+                               (list (cons 'format 1)
+                                     (cons 'glyph-count 1)
+                                     (cons 'glyphs (vector 5))))
+                         (cons 'value value)))
+         (lookup (list (cons 'lookup-type 1)
+                       (cons 'subtables (vector subtable))))
+         (glyphs (list (fontsloth-shape-glyph-create :glyph-id 5 :cluster 0)
+                       (fontsloth-shape-glyph-create :glyph-id 6 :cluster 1)))
+         (output (fontsloth-shape-apply-single-pos glyphs (list lookup))))
+    (should (= 7 (fontsloth-shape-glyph-x-offset (nth 0 output))))
+    (should (= -3 (fontsloth-shape-glyph-y-offset (nth 0 output))))
+    (should (= 40 (fontsloth-shape-glyph-x-advance (nth 0 output))))
+    ;; The uncovered glyph is untouched.
+    (should (= 0 (fontsloth-shape-glyph-x-advance (nth 1 output)))
+            )))
+
+(ert-deftest fontsloth-shape-test-single-pos-format2 ()
+  "A format-2 single adjustment indexes its value array by coverage."
+  (let* ((subtable (list (cons 'single-pos-format 2)
+                         (cons 'value-format 5)
+                         (cons 'coverage
+                               (list (cons 'format 1)
+                                     (cons 'glyph-count 2)
+                                     (cons 'glyphs (vector 5 6))))
+                         (cons 'values
+                               (vector (list (cons 'x-advance 10))
+                                       (list (cons 'x-advance 20))))))
+         (lookup (list (cons 'lookup-type 1)
+                       (cons 'subtables (vector subtable))))
+         (glyphs (list (fontsloth-shape-glyph-create :glyph-id 5 :cluster 0)
+                       (fontsloth-shape-glyph-create :glyph-id 6 :cluster 1)))
+         (output (fontsloth-shape-apply-single-pos glyphs (list lookup))))
+    (should (= 10 (fontsloth-shape-glyph-x-advance (nth 0 output))))
+    (should (= 20 (fontsloth-shape-glyph-x-advance (nth 1 output))))))
+
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here

@@ -1440,6 +1440,53 @@ advances."
                 (+ (fontsloth-shape-glyph-y-offset glyph)
                    (fontsloth-shape-glyph-y-offset base-glyph))))))))
 
+(defun fontsloth-shape--single-pos-value (subtable glyph-id)
+  "Return SUBTABLE's value record for GLYPH-ID, or nil."
+  (let ((index (fontsloth-shape--coverage-index
+                (alist-get 'coverage subtable) glyph-id)))
+    (when index
+      (pcase (alist-get 'single-pos-format subtable)
+        (1 (alist-get 'value subtable))
+        (2 (let ((values (alist-get 'values subtable)))
+             (and (< index (length values))
+                  (aref values index))))))))
+
+(defun fontsloth-shape-apply-single-pos (glyphs lookups)
+  "Apply GPOS single adjustment LOOKUPS to GLYPHS.
+A placement value moves the glyph and an advance value changes its
+advance, the fields HarfBuzz applies for a type-1 lookup."
+  (let ((result (copy-sequence glyphs)))
+    (dotimes (index (length result))
+      (dolist (lookup lookups)
+        (when (= 1 (alist-get 'lookup-type lookup))
+          (let* ((glyph (nth index result))
+                 (value
+                  (cl-loop for subtable across (alist-get 'subtables lookup)
+                           for value =
+                           (and subtable
+                                (fontsloth-shape--single-pos-value
+                                 subtable
+                                 (fontsloth-shape-glyph-glyph-id glyph)))
+                           when value return value)))
+            (when value
+              (setcar (nthcdr index result)
+                      (fontsloth-shape-glyph-create
+                       :glyph-id (fontsloth-shape-glyph-glyph-id glyph)
+                       :cluster (fontsloth-shape-glyph-cluster glyph)
+                       :source (fontsloth-shape-glyph-source glyph)
+                       :form (fontsloth-shape-glyph-form glyph)
+                       :inserted? (fontsloth-shape-glyph-inserted? glyph)
+                       :ligature? (fontsloth-shape-glyph-ligature? glyph)
+                       :joining (fontsloth-shape-glyph-joining glyph)
+                       :x-offset (+ (fontsloth-shape-glyph-x-offset glyph)
+                                    (or (alist-get 'x-placement value) 0))
+                       :y-offset (+ (fontsloth-shape-glyph-y-offset glyph)
+                                    (or (alist-get 'y-placement value) 0))
+                       :components (fontsloth-shape-glyph-components glyph)
+                       :x-advance (+ (fontsloth-shape-glyph-x-advance glyph)
+                                     (or (alist-get 'x-advance value) 0)))))))))
+    result))
+
 (defun fontsloth-shape-apply-mark-attachment (glyphs lookups &optional data rtl?)
   "Attach mark glyphs in GLYPHS with GPOS LOOKUPS.
 DATA supplies the glyph advances used to finish the offsets.  When it is
@@ -2028,7 +2075,9 @@ that question separately."
                       shaped shaped-text syllable-of))
         (setq shaped (fontsloth-shape--reorder-reph shaped syllable-of)))
       (fontsloth-shape-apply-mark-attachment
-       (fontsloth-shape-apply-kern shaped pair-lookups)
+       (fontsloth-shape-apply-single-pos
+        (fontsloth-shape-apply-kern shaped pair-lookups)
+        pair-lookups)
        gpos
        data
        (and (member script fontsloth-shape-rtl-scripts) t)))))
