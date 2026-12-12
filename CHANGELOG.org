@@ -50,6 +50,16 @@
   stay with the base.  Two-part USE vowel signs split into a pre-base
   E-part plus the sign itself, as HarfBuzz's USE shaper does.  Halant
   detection recognises Khmer's COENG spelling of the stacker.
+- Ligature substitution matches across glyphs the lookup ignores.  The
+  type-4 matcher required every component to be adjacent, so a rule
+  could not match when a mark the lookup is told to skip (a Khmer
+  subjoined consonant, a mark outside its mark filtering set) sat
+  between the components.  The skipped glyphs stay in the buffer after
+  the ligature, in order, and join its cluster, as HarfBuzz does.
+- Mark-to-ligature attachment records the ligature's index in the
+  attachment chain instead of `t`, which crashed the offset propagation
+  pass (`wrong-type-argument number-or-marker-p t`) as soon as a mark
+  actually attached to a ligature.
 - Noto Sans Khmer shaping fixture and goldens: a subset of Noto Sans
   Khmer 2.004 and twelve `hb-shape` cases covering the `pref`
   reordering, `blwf` subscripts, two-part vowels, and two-syllable

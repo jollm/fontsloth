@@ -738,10 +738,12 @@ Extension lookups are applied as the subtable type they wrap."
        (nth index glyphs)))
 
 (defun fontsloth-shape--match-ligature-at (glyphs index lookup)
-  "Return (LIGATURE-GLYPH-ID . COMPONENT-COUNT) matching at INDEX, or nil."
-  (cl-loop for subtable across (alist-get 'subtables lookup)
-           for match = (fontsloth-shape--apply-subtable glyphs index subtable)
-           when match return match))
+  "Return (LIGATURE-GLYPH-ID . MATCHED-POSITIONS) matching at INDEX, or nil."
+  (let ((skip (fontsloth-shape--lookup-skip lookup)))
+    (cl-loop for subtable across (alist-get 'subtables lookup)
+             for match = (fontsloth-shape--apply-subtable
+                          glyphs index subtable skip)
+             when match return match)))
 
 (defun fontsloth-shape--apply-lookup-at (glyphs index lookup
                                                &optional lookup-list
@@ -803,22 +805,14 @@ the glyphs that follow INDEX."
         (4
          (when-let* ((match (fontsloth-shape--match-ligature-at
                              glyphs index lookup)))
-           (let* ((count (cdr match))
-                  (ligature (fontsloth-shape-glyph-create
-                             :glyph-id (car match)
-                             :cluster (fontsloth-shape-glyph-cluster glyph)
-                             :source (fontsloth-shape-glyph-source glyph)
-                             :form fontsloth-shape--current-form
-                             :ligature? t
-                             :components
-                             (vconcat
-                              (mapcar #'fontsloth-shape-glyph-cluster
-                                      (cl-subseq glyphs index
-                                                 (+ index count)))))))
+           (let* ((chunk-end (fontsloth-shape--ligature-glyphs
+                              glyphs index (car match) (cdr match)))
+                  (chunk (car chunk-end))
+                  (end (cdr chunk-end)))
              (cons (append (cl-subseq glyphs 0 index)
-                           (list ligature)
-                           (nthcdr (+ index count) glyphs))
-                   (1- count)))))
+                           chunk
+                           (nthcdr end glyphs))
+                   (- (- end index) (length chunk))))))
         (5
          (when (and lookup-list
                     (< fontsloth-shape--nested-depth 8))
@@ -1086,21 +1080,36 @@ Reverse chaining substitutions run from the end of the sequence."
                               glyph (aref substitutes (cdr match))))))))
       result)))
 
-(defun fontsloth-shape--match-ligature (glyphs index ligature)
-  "Return the matching LIGATURE for GLYPHS at INDEX, or nil."
+(defun fontsloth-shape--match-ligature (glyphs index ligature &optional skip)
+  "Return (LIGATURE . POSITIONS) when LIGATURE matches GLYPHS at INDEX.
+POSITIONS are the component glyph positions after INDEX.  Glyphs SKIP
+ignores are stepped over the way HarfBuzz's ligature matcher steps over
+them.  Those glyphs stay in the buffer after the ligature."
   (let ((components (alist-get 'component-glyph-ids ligature))
-        (j (1+ index)))
-    (cl-loop for component across components
-             for position from j
-             for glyph = (nth position glyphs)
-             when (or (null glyph)
-                      (/= component (fontsloth-shape-glyph-glyph-id glyph)))
-             return nil
-             finally return ligature)))
+        (position (1+ index))
+        (component-index 0)
+        (matched t)
+        positions)
+    (while (and matched (< component-index (length components)))
+      (when skip
+        (setq position (fontsloth-shape--next-position glyphs position skip)))
+      (let ((glyph (nth position glyphs)))
+        (if (and glyph
+                 (= (aref components component-index)
+                    (fontsloth-shape-glyph-glyph-id glyph)))
+            (progn
+              (push position positions)
+              (setq position (1+ position)
+                    component-index (1+ component-index)))
+          (setq matched nil))))
+    (when matched
+      (cons ligature (nreverse positions)))))
 
-(defun fontsloth-shape--apply-subtable (glyphs index subtable)
+(defun fontsloth-shape--apply-subtable (glyphs index subtable &optional skip)
   "Try to match one SUBTABLE at INDEX in GLYPHS.
-Return (LIGATURE-GLYPH-ID . COMPONENT-COUNT) or nil."
+Return (LIGATURE-GLYPH-ID . MATCHED-POSITIONS) or nil, where
+MATCHED-POSITIONS are the component positions after INDEX.  SKIP is the
+predicate for the glyphs the lookup ignores."
   (let ((coverage (alist-get 'coverage subtable))
         (current (nth index glyphs)))
     (when current
@@ -1113,11 +1122,42 @@ Return (LIGATURE-GLYPH-ID . COMPONENT-COUNT) or nil."
           (let ((set (aref sets coverage-index)))
             (cl-loop for ligature across (alist-get 'ligatures set)
                      for match = (fontsloth-shape--match-ligature
-                                  glyphs index ligature)
+                                  glyphs index ligature skip)
                      when match
                      return (cons (alist-get 'ligature-glyph ligature)
-                                  (alist-get 'component-count ligature))
+                                  (cdr match))
                      finally return nil)))))))
+
+(defun fontsloth-shape--ligature-glyphs (glyphs index ligature-id positions)
+  "Return (CHUNK . END) replacing the match at INDEX with a ligature.
+LIGATURE-ID is the ligature glyph and POSITIONS the matched component
+positions after INDEX.  CHUNK is the ligature followed by the glyphs the
+match stepped over, which keep their order and join its cluster, and END
+is the position just past the last component."
+  (let* ((first (nth index glyphs))
+         (last (if positions (car (last positions)) index))
+         (skipped (cl-loop for position from (1+ index) below last
+                           unless (memq position positions)
+                           collect (nth position glyphs)))
+         (cluster (cl-loop for glyph in (cons first skipped)
+                           minimize (fontsloth-shape-glyph-cluster glyph)))
+         (ligature (fontsloth-shape-glyph-create
+                    :glyph-id ligature-id
+                    :cluster cluster
+                    :source (fontsloth-shape-glyph-source first)
+                    :form fontsloth-shape--current-form
+                    :ligature? t
+                    :components
+                    (vconcat
+                     (mapcar (lambda (position)
+                               (fontsloth-shape-glyph-cluster
+                                (nth position glyphs)))
+                             (cons index positions))))))
+    (cons (cons ligature
+                (mapcar (lambda (glyph)
+                          (fontsloth-shape--set-cluster glyph cluster))
+                        skipped))
+          (1+ last))))
 
 (defun fontsloth-shape-apply-ligature-lookup (glyphs lookup)
   "Apply GSUB LOOKUP to GLYPHS and return the shaped glyph list."
@@ -1138,23 +1178,14 @@ Return (LIGATURE-GLYPH-ID . COMPONENT-COUNT) or nil."
             (cl-loop for subtable across subtables
                      while (null match) do
                      (setq match (fontsloth-shape--apply-subtable
-                                  glyphs index subtable)))
+                                  glyphs index subtable skip)))
             (if match
-                (let* ((first (nth index glyphs))
-                       (count (cdr match))
-                       (glyph (fontsloth-shape-glyph-create
-                               :glyph-id (car match)
-                               :cluster (fontsloth-shape-glyph-cluster first)
-                               :source (fontsloth-shape-glyph-source first)
-                               :form fontsloth-shape--current-form
-                               :ligature? t
-                               :components
-                               (vconcat
-                                (mapcar #'fontsloth-shape-glyph-cluster
-                                        (cl-subseq glyphs index
-                                                   (+ index count)))))))
-                  (push glyph result)
-                  (setq index (+ index count)))
+                (let* ((chunk-end (fontsloth-shape--ligature-glyphs
+                                   glyphs index (car match) (cdr match)))
+                       (chunk (car chunk-end)))
+                  (dolist (glyph chunk)
+                    (push glyph result))
+                  (setq index (cdr chunk-end)))
               (push (nth index glyphs) result)
               (setq index (1+ index))))))
       (nreverse result))))
@@ -1458,7 +1489,7 @@ Return the index of the base glyph the mark attached to."
                              :joining (fontsloth-shape-glyph-joining glyph)
                              :x-offset (car offset)
                              :y-offset (cdr offset)))
-                 and return t)))))
+                 and return ligature-index)))))
 
 (defconst fontsloth-shape-rtl-scripts
   '("arab" "hebr" "syrc" "thaa" "nko " "adlm" "rohg" "mand" "samr" "mend"
