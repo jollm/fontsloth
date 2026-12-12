@@ -278,7 +278,31 @@
      :text "ကို")
     (:label "myanmar-medial-ra-vowel-e"
      :font "NotoSansMyanmar-Regular-subset.otf"
-     :text "ကျွေး"))
+     :text "ကျွေး")
+    (:label "adlam-word"
+     :font "NotoSansAdlam-Regular-subset.otf"
+     :text "𞤀𞤤𞤢𞤥")
+    (:label "adlam-medial-forms"
+     :font "NotoSansAdlam-Regular-subset.otf"
+     :text "𞤤𞤢𞤥")
+    (:label "adlam-isolated"
+     :font "NotoSansAdlam-Regular-subset.otf"
+     :text "𞤀")
+    (:label "adlam-kombu"
+     :font "NotoSansAdlam-Regular-subset.otf"
+     :text "𞤲𞥋𞤣𞤭")
+    (:label "adlam-kombu-between"
+     :font "NotoSansAdlam-Regular-subset.otf"
+     :text "𞤀𞥋𞤀")
+    (:label "adlam-vowels"
+     :font "NotoSansAdlam-Regular-subset.otf"
+     :text "𞤥𞤮𞥅𞤬𞤵")
+    (:label "adlam-fina"
+     :font "NotoSansAdlam-Regular-subset.otf"
+     :text "𞤂𞤢")
+    (:label "adlam-two-words"
+     :font "NotoSansAdlam-Regular-subset.otf"
+     :text "𞤃𞤢𞤤𞤢𞤥 𞤀𞤣𞤤𞤢𞤥"))
   "Shaping cases compared against hb-shape.
 Each case is a plist with :label, :font, :text, and optionally
 :feature-tags (fontsloth overrides), :hb-features, and :hb-direction.")
@@ -349,7 +373,7 @@ PATH is the font file.  FEATURE-TAGS is a feature alist or nil."
    for text = (plist-get case :text)
    for rtl = (or (equal (plist-get case :hb-direction) "rtl")
                  (member (fontsloth-shape-text-script text)
-                         '("arab" "hebr")))
+                         fontsloth-shape-rtl-scripts))
    for ours = (generate-shaping-golden--fontsloth
                path text
                (plist-get case :feature-tags))

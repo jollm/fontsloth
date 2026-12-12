@@ -242,6 +242,36 @@ pyftsubset NotoSansMyanmar-Regular.otf \
 The subset shapes identically to the source font (only glyph ids are
 renumbered).
 
+* Noto Sans Adlam subset
+
+=NotoSansAdlam-Regular-subset.otf= is a subset of Noto Sans Adlam
+2.003, used for the joining Universal Shaping Engine script.  Adlam is
+right-to-left and its letters join, so HarfBuzz runs its Arabic joining
+analysis inside a USE run: the shaper picks `init`, `medi`, and `fina`
+per glyph joining form (there is no `isol` feature; the isolated forms
+are the default glyphs).  It also covers the kombu (U+1E94B), a
+transparent character whose general category is `Lm` rather than a mark,
+so joining analysis has to take transparency from ArabicShaping.txt
+rather than from character categories.  It is redistributed under the
+SIL Open Font License 1.1.  See =OFL.txt=.
+
+Copyright 2022 The Noto Project Authors
+(https://github.com/notofonts/adlam).
+
+Regenerate from =NotoSansAdlam-Regular.otf= with:
+
+#+begin_src shell
+pyftsubset NotoSansAdlam-Regular.otf \
+  --output-file=test/fonts/NotoSansAdlam-Regular-subset.otf \
+  --unicodes='U+0020,U+1E900-1E95F,U+200C,U+200D,U+25CC' \
+  --layout-features='*' \
+  --name-IDs='*' --name-legacy --name-languages='*' \
+  --glyph-names --notdef-outline --recommended-glyphs
+#+end_src
+
+The subset shapes identically to the source font (only glyph ids are
+renumbered).
+
 * Noto Sans Devanagari subset
 
 =NotoSansDevanagari-Regular-subset.otf= is a subset of Noto Sans

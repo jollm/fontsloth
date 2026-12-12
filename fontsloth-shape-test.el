@@ -791,14 +791,19 @@ single-subtable lookup."
   (should-not (fontsloth-shape--joining-type ?a)))
 
 (ert-deftest fontsloth-shape-test-joining-forms ()
-  "Compute Arabic joining forms, skipping transparent marks."
+  "Compute Arabic joining forms, stepping over transparent marks.
+A mark between two letters that join each other continues the sequence,
+so it takes the medial form the state expects there, as HarfBuzz's
+joining state machine does; a mark that ends a sequence stays unformed."
   (should (equal [:isolated] (fontsloth-shape-joining-forms "ب")))
   (should (equal [:initial :final]
                  (fontsloth-shape-joining-forms "بب")))
   (should (equal [:initial :medial :final]
                  (fontsloth-shape-joining-forms "ببب")))
-  (should (equal [:initial nil :final]
+  (should (equal [:initial :medial :final]
                  (fontsloth-shape-joining-forms "بَب")))
+  (should (equal [:isolated nil]
+                 (fontsloth-shape-joining-forms "بَ")))
   (should (equal [:initial :final]
                  (fontsloth-shape-joining-forms "با")))
   (should (equal [:isolated :isolated]

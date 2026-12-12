@@ -91,14 +91,21 @@ must not be applied by an earlier lookup's index.  Syllable analysis is
 not implemented yet, so each stage applies to the whole run.")
 
 (defconst fontsloth-shape-use-scripts
-  '("khmr" "mymr")
+  '("khmr" "mymr" "adlm")
   "OpenType script tags shaped with the Universal Shaping Engine stages.
 HarfBuzz routes these scripts through its USE shaper, whose syllable
 model and feature order differ from the Indic one.  A script belongs
 here once its cases are validated against HarfBuzz, because the staged
-path changes its output.  TODO: scripts whose joining forms need the
-topographical group (Adlam, for one) must wait for the USE joining-form
-masks noted in `fontsloth-shape-use-feature-stages'.")
+path changes its output.  A script whose letters join belongs in
+`fontsloth-shape-joining-scripts' as well, so `init', `medi', `fina', and
+`isol' are gated per glyph the way HarfBuzz's USE shaper gates them.")
+
+(defconst fontsloth-shape-joining-scripts
+  '("arab" "adlm")
+  "Script tags whose letters join cursively.
+HarfBuzz runs its Arabic joining analysis for these, including inside a
+USE run, so `init', `medi', `fina', and `isol' apply per joining form
+rather than to every glyph.")
 
 (defconst fontsloth-shape-use-feature-stages
   '(("locl" "ccmp" "nukt" "akhn")
@@ -121,11 +128,12 @@ HarfBuzz collects a stage's lookups from every feature in it and sorts
 them (`lookups.qsort' in hb-ot-map.cc), so a shared lookup runs once at
 its index position.
 
-TODO: implement USE joining-form masks (`setup_topographical_masks' in
-hb-ot-shaper-use.cc, which follows each syllable's joining form) so this
-group applies per syllable instead of to the whole run.  Until then a
-script that needs it does not belong in
-`fontsloth-shape-use-scripts'.")
+This group applies to the whole run, gated per glyph by the joining
+form when the script joins (`fontsloth-shape-joining-scripts').  That is
+what HarfBuzz does for a joining USE script: its USE shaper builds an
+Arabic plan and returns early from `setup_topographical_masks'
+(hb-ot-shaper-use.cc).  A non-joining USE script whose font registers
+these features would need those per-syllable masks instead.")
 
 (defconst fontsloth-shape-use-feature-tags
   (delete-dups (apply #'append fontsloth-shape-use-feature-stages))
@@ -2169,8 +2177,11 @@ cluster, as HarfBuzz merges the glyphs it reorders across."
       (let ((glyph (car cell))
             (next (cadr cell)))
         (cond
-         ((fontsloth-shape--indic-left-matra-p
-           script (aref text (fontsloth-shape-glyph-source glyph)))
+         ((or (fontsloth-shape--indic-left-matra-p
+               script (aref text (fontsloth-shape-glyph-source glyph)))
+              ;; The `pref' feature has already fused a stacker pair such
+              ;; as Khmer COENG + RA into one glyph that leads the syllable.
+              (equal (fontsloth-shape-glyph-form glyph) "pref"))
           (push (list glyph) pre)
           (setq cell (cdr cell)))
          ((and next
@@ -2187,51 +2198,67 @@ cluster, as HarfBuzz merges the glyphs it reorders across."
           (fontsloth-shape--merge-cluster-range (append moved others))
         others))))
 
-(defun fontsloth-shape--move-after-base (block &optional first-base)
-  "Return BLOCK with its first glyph moved after a non-mark glyph.
-FIRST-BASE moves it after the first non-mark glyph, which keeps a repha
-ahead of the post-base marks that follow the base.  Otherwise it moves
-after the last one.  The moved glyph and the glyphs it crosses share the
-lowest cluster, as HarfBuzz merges the clusters it reorders across."
-  (let* ((glyph (car block))
-         (rest (cdr block))
-         (base-index
-          (cl-loop for other in rest
-                   for position from 0
-                   when (/= 3 (fontsloth-shape--glyph-class
-                               (fontsloth-shape-glyph-glyph-id other)))
-                   collect position into indices
-                   finally return (if first-base
-                                      (car indices)
-                                    (car (last indices))))))
+(defun fontsloth-shape--move-after-base (moved rest &optional first-base)
+  "Return REST with MOVED spliced in after a non-mark glyph.
+FIRST-BASE puts MOVED after the first non-mark glyph, which keeps a
+repha ahead of the post-base marks that follow the base.  Otherwise it
+puts MOVED after the last one.  The moved glyphs and the glyphs they
+cross share the lowest cluster, as HarfBuzz merges the clusters it
+reorders across."
+  (let ((base-index
+         (cl-loop for other in rest
+                  for position from 0
+                  when (/= 3 (fontsloth-shape--glyph-class
+                              (fontsloth-shape-glyph-glyph-id other)))
+                  collect position into indices
+                  finally return (if first-base
+                                     (car indices)
+                                   (car (last indices))))))
     (if (null base-index)
-        block
+        (append moved rest)
       (let* ((head (cl-subseq rest 0 (1+ base-index)))
              (tail (nthcdr (1+ base-index) rest))
-             (cluster (cl-loop for other in (cons glyph head)
-                               minimize (fontsloth-shape-glyph-cluster other))))
-        (append (mapcar (lambda (other)
-                          (fontsloth-shape--set-cluster other cluster))
+             (cluster (cl-loop for glyph in (append moved head)
+                               minimize (fontsloth-shape-glyph-cluster glyph))))
+        (append (mapcar (lambda (glyph)
+                          (fontsloth-shape--set-cluster glyph cluster))
                         head)
-                (list (fontsloth-shape--set-cluster glyph cluster))
+                (mapcar (lambda (glyph)
+                          (fontsloth-shape--set-cluster glyph cluster))
+                        moved)
                 tail)))))
 
 (defun fontsloth-shape--reorder-use-repha-block (block text script)
   "Move BLOCK's repha cluster after its base.
-A repha is the ligature the presentation features formed from a syllable
-initial letter listed in `fontsloth-shape--use-preceding-rephas'."
-  (let ((first (car block)))
+A repha cluster starts a syllable with a letter listed in
+`fontsloth-shape--use-preceding-rephas' together with the marks that
+follow it, and it needs a stacker in that cluster: NGA on its own, or
+NGA plus a vowel sign, is an ordinary base.  The cluster moves before
+the presentation features ligate it, so the ligature forms in its new
+place, as HarfBuzz's reorder_use does."
+  (let* ((first (car block))
+         (cluster (cl-loop for glyph in block
+                           while (or (eq glyph first)
+                                     (= 3 (fontsloth-shape--glyph-class
+                                           (fontsloth-shape-glyph-glyph-id
+                                            glyph))))
+                           collect glyph))
+         (rest (nthcdr (length cluster) block)))
     (if (and first
-             (fontsloth-shape-glyph-ligature? first)
-             (> (length block) 1)
+             rest
              (memq (aref text (fontsloth-shape-glyph-source first))
-                   (cdr (assoc script fontsloth-shape--use-preceding-rephas))))
-        (fontsloth-shape--move-after-base block t)
+                   (cdr (assoc script fontsloth-shape--use-preceding-rephas)))
+             (cl-some (lambda (glyph)
+                        (fontsloth-shape--indic-halant-p
+                         (aref text (fontsloth-shape-glyph-source glyph))))
+                      cluster))
+        (fontsloth-shape--move-after-base cluster rest t)
       block)))
 
 (defun fontsloth-shape--reorder-use-rephas (glyphs text syllable-of script)
   "Move each USE repha of GLYPHS after the base of its syllable.
-The presentation features form kinzi, so this runs after they do."
+The repha moves at HarfBuzz's reordering pause, before the presentation
+features ligate the cluster."
   (apply #'append
          (mapcar (lambda (block)
                    (fontsloth-shape--reorder-use-repha-block block text script))
@@ -2241,9 +2268,8 @@ The presentation features form kinzi, so this runs after they do."
   "Reorder each USE syllable of GLYPHS before any GSUB lookup runs.
 HarfBuzz's USE shaper reorders within the syllable at setup time, so the
 substitutions see pre-base vowels and a reordering stacker pair already
-at the front of their syllable.  See the TODO at this function's call
-site: HarfBuzz takes this step later, at a pause after the orthographic
-unit group."
+at the front of their syllable.  The driver calls this at HarfBuzz's
+reordering pause, after the orthographic unit group."
   (apply #'append
          (mapcar (lambda (block)
                    (fontsloth-shape--reorder-use-block block text script))
@@ -2346,7 +2372,8 @@ that question separately."
          (shaped-text (car normalized))
          (source-of (cdr normalized))
          (joining (fontsloth-shape-joining-forms shaped-text))
-         (fontsloth-shape--joining-forms? (equal script "arab"))
+         (fontsloth-shape--joining-forms?
+          (and (member script fontsloth-shape-joining-scripts) t))
          (clusters (fontsloth-shape--clusters shaped-text))
          (glyphs
           (cl-loop for character across shaped-text
@@ -2384,23 +2411,28 @@ that question separately."
     (let ((shaped glyphs))
       (cond
        (use?
-        ;; The USE shaper reorders inside each syllable before any
-        ;; substitution runs, so the presentation features see the
-        ;; pre-base vowels and the stacker pair at the front.
-        ;; TODO: HarfBuzz reorders at a GSUB pause after the orthographic
-        ;; unit group (`reorder_use' in hb-ot-shaper-use.cc), so its
-        ;; orthographic lookups see the unreordered buffer and its
-        ;; `record_pref_use' marks the substituted pref glyph before moving
-        ;; it.  Reorder at a stage boundary between the pref and
-        ;; orthographic groups once a script is sensitive to that.
+        ;; HarfBuzz's USE groups, in order: glyph pre-processing, `rphf',
+        ;; `pref', and the orthographic unit group run first.  Then a pause
+        ;; reorders the syllable (`reorder_use'), and the topographical and
+        ;; presentation groups see the reordered buffer.
         (setq shaped (fontsloth-shape--insert-dotted-circles
                       shaped shaped-text syllable-of font))
-        (setq shaped (fontsloth-shape--reorder-use
-                      shaped shaped-text syllable-of script))
-        (setq shaped (fontsloth-shape-apply-lookup-stages
-                      shaped stages lookup-list))
+        (setq shaped (fontsloth-shape-apply-lookups
+                      shaped (nth 0 stages) lookup-list))
+        (setq shaped (fontsloth-shape-apply-lookups
+                      shaped (nth 1 stages) lookup-list))
+        (setq shaped (fontsloth-shape-apply-lookups
+                      shaped (nth 2 stages) lookup-list))
+        (setq shaped (fontsloth-shape-apply-lookups
+                      shaped (nth 3 stages) lookup-list))
         (setq shaped (fontsloth-shape--reorder-use-rephas
                       shaped shaped-text syllable-of script))
+        (setq shaped (fontsloth-shape--reorder-use
+                      shaped shaped-text syllable-of script))
+        (setq shaped (fontsloth-shape-apply-lookups
+                      shaped (nth 4 stages) lookup-list))
+        (setq shaped (fontsloth-shape-apply-lookups
+                      shaped (nth 5 stages) lookup-list))
         (setq shaped (fontsloth-shape--merge-indic-mark-clusters
                       shaped shaped-text syllable-of)))
        (indic?
@@ -2456,6 +2488,7 @@ fallback for it."
     (georgian . "geor") (devanagari . "deva") (bengali . "beng")
     (thai . "thai") (han . "hani") (kana . "kana") (hangul . "hang")
     (khmer . "khmr") (myanmar . "mymr") (burmese . "mymr") (tamil . "taml")
+    (adlam . "adlm")
     (telugu . "telu") (kannada . "knda") (malayalam . "mlym")
     (gujarati . "gujr") (gurmukhi . "guru") (oriya . "orya")
     (sinhala . "sinh") (lao . "lao ") (tibetan . "tibt"))
@@ -2516,8 +2549,11 @@ TEXT."
                 runs)))))
 
 (defconst fontsloth-shape-joining-types
-  '(;; Dual, right, left, and join-causing characters of the Arabic
-    ;; script, from Unicode 17.0.0 ArabicShaping.txt.
+  '(;; Dual, right, left, join-causing, and transparent characters of
+    ;; every joining script in Unicode 17.0.0 ArabicShaping.txt: Arabic,
+    ;; Syriac, N'Ko, Thaana, Mandaic, Mongolian, Manichaean, Psalter
+    ;; Pahlavi, Sogdian, Old Uyghur, Chorasmian, Adlam, Hanifi Rohingya,
+    ;; and the rest.
     (#x0620 #x0620 D)
     (#x0622 #x0625 R)
     (#x0626 #x0626 D)
@@ -2550,6 +2586,7 @@ TEXT."
     (#x06EE #x06EF R)
     (#x06FA #x06FC D)
     (#x06FF #x06FF D)
+    (#x070F #x070F T)
     (#x0710 #x0710 R)
     (#x0712 #x0714 D)
     (#x0715 #x0719 R)
@@ -2605,18 +2642,89 @@ TEXT."
     (#x08B3 #x08B8 D)
     (#x08B9 #x08B9 R)
     (#x08BA #x08C8 D)
+    (#x1807 #x1807 D)
+    (#x180A #x180A C)
+    (#x1820 #x1878 D)
+    (#x1885 #x1886 T)
+    (#x1887 #x18A8 D)
+    (#x18AA #x18AA D)
     (#x200C #x200C N)
-    (#x200D #x200D C))
-  "Arabic joining types as (LOW HIGH TYPE) code point ranges.
+    (#x200D #x200D C)
+    (#x200D #x200D C)
+    (#xA840 #xA871 D)
+    (#xA872 #xA872 L)
+    (#x10AC0 #x10AC4 D)
+    (#x10AC5 #x10AC5 R)
+    (#x10AC7 #x10AC7 R)
+    (#x10AC9 #x10ACA R)
+    (#x10ACD #x10ACD L)
+    (#x10ACE #x10AD2 R)
+    (#x10AD3 #x10AD6 D)
+    (#x10AD7 #x10AD7 L)
+    (#x10AD8 #x10ADC D)
+    (#x10ADD #x10ADD R)
+    (#x10ADE #x10AE0 D)
+    (#x10AE1 #x10AE1 R)
+    (#x10AE4 #x10AE4 R)
+    (#x10AEB #x10AEE D)
+    (#x10AEF #x10AEF R)
+    (#x10B80 #x10B80 D)
+    (#x10B81 #x10B81 R)
+    (#x10B82 #x10B82 D)
+    (#x10B83 #x10B85 R)
+    (#x10B86 #x10B88 D)
+    (#x10B89 #x10B89 R)
+    (#x10B8A #x10B8B D)
+    (#x10B8C #x10B8C R)
+    (#x10B8D #x10B8D D)
+    (#x10B8E #x10B8F R)
+    (#x10B90 #x10B90 D)
+    (#x10B91 #x10B91 R)
+    (#x10BA9 #x10BAC R)
+    (#x10BAD #x10BAE D)
+    (#x10D00 #x10D00 L)
+    (#x10D01 #x10D21 D)
+    (#x10D22 #x10D22 R)
+    (#x10D23 #x10D23 D)
+    (#x10EC2 #x10EC2 R)
+    (#x10EC3 #x10EC4 D)
+    (#x10EC6 #x10EC7 D)
+    (#x10F30 #x10F32 D)
+    (#x10F33 #x10F33 R)
+    (#x10F34 #x10F44 D)
+    (#x10F51 #x10F53 D)
+    (#x10F54 #x10F54 R)
+    (#x10F70 #x10F73 D)
+    (#x10F74 #x10F75 R)
+    (#x10F76 #x10F81 D)
+    (#x10FB0 #x10FB0 D)
+    (#x10FB2 #x10FB3 D)
+    (#x10FB4 #x10FB6 R)
+    (#x10FB8 #x10FB8 D)
+    (#x10FB9 #x10FBA R)
+    (#x10FBB #x10FBC D)
+    (#x10FBD #x10FBD R)
+    (#x10FBE #x10FBF D)
+    (#x10FC1 #x10FC1 D)
+    (#x10FC2 #x10FC3 R)
+    (#x10FC4 #x10FC4 D)
+    (#x10FC9 #x10FC9 R)
+    (#x10FCA #x10FCA D)
+    (#x10FCB #x10FCB L)
+    (#x1E900 #x1E943 D)
+    (#x1E94B #x1E94B T))
+  "Joining types as (LOW HIGH TYPE) code point ranges.
 TYPE is D dual-joining, R right-joining, L left-joining, C
-join-causing, or N non-joining.  Characters that are not listed are
-non-joining unless they are transparent marks; see
+join-causing, T transparent, or N non-joining.  Characters that are
+not listed are non-joining unless they are transparent marks; see
 `fontsloth-shape--joining-type'.")
 
 (defun fontsloth-shape--joining-transparent-p (character)
   "Return non-nil when CHARACTER is transparent for Arabic joining.
 Marks take no part in joining: they neither join themselves nor break
-the sequence their neighbours are in."
+the sequence their neighbours are in.  This is the DerivedJoiningType
+default; characters ArabicShaping.txt lists as transparent, such as
+Adlam's kombu, are in `fontsloth-shape-joining-types' instead."
   (memq (get-char-code-property character 'general-category) '(Mn Me)))
 
 (defun fontsloth-shape--joining-type (character)
@@ -2637,6 +2745,22 @@ join-transparent and non-joining characters."
       (aset types i (fontsloth-shape--joining-type (aref text i))))
     (dotimes (i n)
       (let ((type (aref types i)))
+        (when (eq type 'T)
+          ;; A transparent mark takes the form the joining state expects
+          ;; at its position, which HarfBuzz models with the state
+          ;; machine's current action: a mark between two letters that
+          ;; join each other continues the sequence as medial, while a
+          ;; mark that ends or starts one stays unformed.
+          (let ((prev (cl-loop for j from (1- i) downto 0
+                               for other = (aref types j)
+                               when (not (eq other 'T))
+                               return other))
+                (next (cl-loop for j from (1+ i) below n
+                               for other = (aref types j)
+                               when (not (eq other 'T))
+                               return other)))
+            (when (and (memq prev '(D L C)) (memq next '(D R C)))
+              (aset forms i :medial))))
         (when (memq type '(D R L))
           ;; A joining sequence reaches only past transparent marks:
           ;; any other character, including a non-joining letter or a

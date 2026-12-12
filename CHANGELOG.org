@@ -65,6 +65,41 @@
   are declared in does not survive.  The topographical group has no
   joining-form masks yet, so a script that needs it does not belong in
   `fontsloth-shape-use-scripts`.
+- Joined USE scripts get Arabic joining analysis.  Adlam (`adlm`) joins
+  the USE path, and `fontsloth-shape-joining-scripts` (`arab`, `adlm`)
+  selects the runs that gate `init`, `medi`, `fina`, and `isol` by each
+  glyph's joining form.  HarfBuzz takes the same route: its USE shaper
+  builds an Arabic plan for joining scripts and skips
+  `setup_topographical_masks` for them, so the per-syllable USE masks
+  only matter for a non-joining USE script whose font registers those
+  features.
+- Joining types cover every joining script in Unicode 17.0.0
+  ArabicShaping.txt (Adlam, Hanifi Rohingya, Mongolian, Manichaean, and
+  the rest), not just the Arabic blocks, and include the characters that
+  file marks transparent.  Transparency cannot come from character
+  categories alone: Adlam's kombu (U+1E94B) is joining type T but its
+  general category is `Lm`, so it was treated as a joining break.
+- A transparent mark between two letters that join each other takes the
+  medial form, which is the action HarfBuzz's joining state machine
+  expects at that point.  That is what gives Adlam's kombu its `medi`
+  variant.  Marks that end a sequence stay unformed.
+- `fontsloth-shape-script-tags` maps Emacs's `adlam` script symbol to
+  `adlm`, as it does for `burmese`.
+- The golden generator infers right-to-left text from
+  `fontsloth-shape-rtl-scripts` instead of a hardcoded Arabic/Hebrew
+  list, so Adlam goldens normalize the way the other RTL cases do.
+- Noto Sans Adlam shaping fixture and goldens: a subset of Noto Sans
+  Adlam 2.003 and eight `hb-shape` cases covering the joining forms, the
+  kombu, and two words.
+- USE scripts reorder at HarfBuzz's pause, not before every lookup.  The
+  driver now runs the pre-processing, `rphf`, `pref`, and orthographic
+  groups first, then reorders the syllable (`reorder_use`), then runs the
+  topographical and presentation groups, so orthographic lookups see the
+  unreordered buffer as they do in HarfBuzz.  A `pref` glyph leads the
+  syllable by its form tag, and a repha cluster (Myanmar kinzi) moves
+  after its base before the presentation features ligate it.  The repha
+  rule requires a stacker in the cluster, so NGA alone or NGA plus a
+  vowel sign stays a base.
 - Ligature substitution matches across glyphs the lookup ignores.  The
   type-4 matcher required every component to be adjacent, so a rule
   could not match when a mark the lookup is told to skip (a Khmer
