@@ -96,18 +96,36 @@ not implemented yet, so each stage applies to the whole run.")
 HarfBuzz routes these scripts through its USE shaper, whose syllable
 model and feature order differ from the Indic one.  A script belongs
 here once its cases are validated against HarfBuzz, because the staged
-path changes its output.")
+path changes its output.  TODO: scripts whose joining forms need the
+topographical group (Adlam, for one) must wait for the USE joining-form
+masks noted in `fontsloth-shape-use-feature-stages'.")
 
 (defconst fontsloth-shape-use-feature-stages
-  '(("locl" "ccmp")
-    ("rkrf" "abvf" "blwf" "half" "pstf" "vatu" "cjct" "rphf" "pref")
-    ("abvs" "blws" "psts" "haln")
-    ("rlig" "calt" "clig" "liga" "rclt"))
-  "GSUB feature tags for USE scripts, grouped by application stage.
-These are HarfBuzz's USE groups: composition first, then the features
-that build conjuncts, half forms, and subjoined forms, then the
-presentation features that act within a syllable, and last the generic
-ligature and contextual set.")
+  '(("locl" "ccmp" "nukt" "akhn")
+    ("rphf")
+    ("pref")
+    ("rkrf" "abvf" "blwf" "half" "pstf" "vatu" "cjct")
+    ("isol" "init" "medi" "fina")
+    ("abvs" "blws" "haln" "pres" "psts"
+     "rlig" "calt" "clig" "liga" "rclt"))
+  "GSUB feature tags for USE scripts, grouped by the pauses HarfBuzz takes.
+HarfBuzz's USE shaper applies these groups in order, with a pause between
+each: glyph pre-processing, the reordering features (`rphf' then `pref',
+separately, each followed by a pause), the orthographic group that builds
+conjuncts and subjoined forms, the topographical features that depend on
+the syllable's joining form, and finally the presentation features
+together with the generic ligature and contextual set.
+
+Within a group the order is by lookup index, not by the order here:
+HarfBuzz collects a stage's lookups from every feature in it and sorts
+them (`lookups.qsort' in hb-ot-map.cc), so a shared lookup runs once at
+its index position.
+
+TODO: implement USE joining-form masks (`setup_topographical_masks' in
+hb-ot-shaper-use.cc, which follows each syllable's joining form) so this
+group applies per syllable instead of to the whole run.  Until then a
+script that needs it does not belong in
+`fontsloth-shape-use-scripts'.")
 
 (defconst fontsloth-shape-use-feature-tags
   (delete-dups (apply #'append fontsloth-shape-use-feature-stages))
@@ -2162,7 +2180,9 @@ glyphs it crosses."
   "Reorder each USE syllable of GLYPHS before any GSUB lookup runs.
 HarfBuzz's USE shaper reorders within the syllable at setup time, so the
 substitutions see pre-base vowels and a reordering stacker pair already
-at the front of their syllable."
+at the front of their syllable.  See the TODO at this function's call
+site: HarfBuzz takes this step later, at a pause after the orthographic
+unit group."
   (apply #'append
          (mapcar (lambda (block)
                    (fontsloth-shape--reorder-use-block block text script))
@@ -2306,6 +2326,12 @@ that question separately."
         ;; The USE shaper reorders inside each syllable before any
         ;; substitution runs, so the presentation features see the
         ;; pre-base vowels and the stacker pair at the front.
+        ;; TODO: HarfBuzz reorders at a GSUB pause after the orthographic
+        ;; unit group (`reorder_use' in hb-ot-shaper-use.cc), so its
+        ;; orthographic lookups see the unreordered buffer and its
+        ;; `record_pref_use' marks the substituted pref glyph before moving
+        ;; it.  Reorder at a stage boundary between the pref and
+        ;; orthographic groups once a script is sensitive to that.
         (setq shaped (fontsloth-shape--insert-dotted-circles
                       shaped shaped-text syllable-of font))
         (setq shaped (fontsloth-shape--reorder-use

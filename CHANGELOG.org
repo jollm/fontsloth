@@ -50,6 +50,21 @@
   stay with the base.  Two-part USE vowel signs split into a pre-base
   E-part plus the sign itself, as HarfBuzz's USE shaper does.  Halant
   detection recognises Khmer's COENG spelling of the stacker.
+- `fontsloth-shape-use-feature-stages` follows HarfBuzz's USE pause
+  points instead of lumping them together: glyph pre-processing
+  (`locl ccmp nukt akhn`), then `rphf` and `pref` each in their own
+  stage, then the orthographic group (`rkrf abvf blwf half pstf vatu
+  cjct`), the topographical group (`isol init medi fina`), and last the
+  presentation group (`abvs blws haln pres psts`) together with the
+  generic ligature and contextual features.  Previously `rphf` and
+  `pref` ran in lookup-index order among the orthographic features,
+  `pres` was missing, and the generic features formed a stage of their
+  own.  Within a stage the lookups still run in lookup-index order,
+  which is what HarfBuzz does: `hb_ot_map_builder_t::compile` sorts each
+  stage's lookups by index and merges duplicates, so the order features
+  are declared in does not survive.  The topographical group has no
+  joining-form masks yet, so a script that needs it does not belong in
+  `fontsloth-shape-use-scripts`.
 - Ligature substitution matches across glyphs the lookup ignores.  The
   type-4 matcher required every component to be adjacent, so a rule
   could not match when a mark the lookup is told to skip (a Khmer
