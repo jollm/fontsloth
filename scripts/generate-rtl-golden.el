@@ -47,18 +47,32 @@
      :font "IBMPlexSerif-Regular-subset.otf"
      :text "abc"
      :px 20.0
-     :rtl nil))
+     :rtl nil)
+    (:label "rtl-mirror-parens"
+     :font "IBMPlexSerif-Regular-subset.otf"
+     :text "()"
+     :px 20.0
+     :rtl t
+     :bidi-direction rtl)
+    (:label "rtl-mirror-mixed"
+     :font "IBMPlexSerif-Regular-subset.otf"
+     :text "a(b)c"
+     :px 20.0
+     :rtl t
+     :bidi-direction rtl))
   "Layout cases recorded in the RTL goldens.")
 
-(defun generate-rtl-golden--visual (path text px)
-  "Return (GLYPH-ID LOGICAL-INDEX BIDI-LEVEL) rows for TEXT in PATH."
+(defun generate-rtl-golden--visual (path text px direction)
+  "Return (GLYPH-ID LOGICAL-INDEX BIDI-LEVEL) rows for TEXT in PATH.
+DIRECTION selects the paragraph direction, or nil for auto."
   (let* ((font (fontsloth-load-font path :cache 'bypass))
          (layout (fontsloth-layout-create)))
     (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
     (fontsloth-layout-append
      layout (list font)
      (fontsloth-layout-text-style-create
-      :text text :px px :font-index 0 :horizontal-kern? nil))
+      :text text :px px :font-index 0 :horizontal-kern? nil
+      :bidi-direction (or direction 'auto)))
     (mapcar (lambda (position)
               (list (fontsloth-layout-glyph-raster-config-glyph-id
                      (fontsloth-layout-glyph-position-key position))
@@ -78,10 +92,12 @@
                          :text (plist-get case :text)
                          :px (plist-get case :px)
                          :rtl (plist-get case :rtl)
+                         :bidi-direction (plist-get case :bidi-direction)
                          :visual (generate-rtl-golden--visual
                                   path
                                   (plist-get case :text)
-                                  (plist-get case :px)))))
+                                  (plist-get case :px)
+                                  (plist-get case :bidi-direction)))))
 
 (defun generate-rtl-golden--write ()
   "Write test/data/rtl-golden.el."

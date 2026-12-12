@@ -39,15 +39,17 @@
 (when (file-exists-p fontsloth-layout-rtl-test--golden-file)
   (load fontsloth-layout-rtl-test--golden-file nil t))
 
-(defun fontsloth-layout-rtl-test--visual (path text px)
-  "Return (GLYPH-ID LOGICAL-INDEX BIDI-LEVEL) rows for TEXT in PATH."
+(defun fontsloth-layout-rtl-test--visual (path text px direction)
+  "Return (GLYPH-ID LOGICAL-INDEX BIDI-LEVEL) rows for TEXT in PATH.
+DIRECTION selects the paragraph direction, or nil for auto."
   (let* ((font (fontsloth-load-font path :cache 'bypass))
          (layout (fontsloth-layout-create)))
     (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
     (fontsloth-layout-append
      layout (list font)
      (fontsloth-layout-text-style-create
-      :text text :px px :font-index 0 :horizontal-kern? nil))
+      :text text :px px :font-index 0 :horizontal-kern? nil
+      :bidi-direction (or direction 'auto)))
     (mapcar (lambda (position)
               (list (fontsloth-layout-glyph-raster-config-glyph-id
                      (fontsloth-layout-glyph-position-key position))
@@ -67,10 +69,20 @@
                  (fontsloth-layout-rtl-test--visual
                   path
                   (plist-get golden :text)
-                  (plist-get golden :px))))
+                  (plist-get golden :px)
+                  (plist-get golden :bidi-direction))))
             (should (equal (plist-get golden :visual) output))
-            (when (plist-get golden :rtl)
+            (when (string-prefix-p "arabic" (plist-get golden :label))
               (should (cl-every #'cl-oddp (mapcar #'caddr output))))
+            (when (equal "rtl-mirror-parens" (plist-get golden :label))
+              (let ((open-id (fontsloth-font-glyph-id
+                              (fontsloth-load-font path :cache 'bypass)
+                              ?\())
+                    (close-id (fontsloth-font-glyph-id
+                               (fontsloth-load-font path :cache 'bypass)
+                               ?\))))
+                (should (equal (list open-id close-id)
+                               (mapcar #'car output)))))
             (when (equal "arabic-pair" (plist-get golden :label))
               (let ((indices (mapcar #'cadr output)))
                 (should (cl-loop for rest on indices

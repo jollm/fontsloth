@@ -70,6 +70,10 @@
   cluster is reversed before comparison, modelling HarfBuzz's visual
   buffer reversal, and goldens now record an explicit `:rtl` flag.  The
   `arabic-joining` and `arabic-mark` cases now pass.
+- Layout golden mirroring: RTL golden cases now take a bidi direction
+  and include mirrored parentheses and mixed LTR/RTL text.  The shaper
+  oracle's `rtl-mirroring` case was removed, since mirroring is handled
+  per character by layout rather than by the direction-free shaper.
 - Layout splits shaping runs at script boundaries and passes each run's
   OpenType script tag, so Arabic defaults apply without relying on
   text inference.

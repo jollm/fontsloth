@@ -119,11 +119,7 @@
      :text "سلام")
     (:label "combining-mark-cluster"
      :font "IBMPlexSerif-Regular-subset.otf"
-     :text "e\u0301x")
-    (:label "rtl-mirroring"
-     :font "IBMPlexSerif-Regular-subset.otf"
-     :text "()"
-     :hb-direction "rtl"))
+     :text "e\u0301x"))
   "Shaping cases compared against hb-shape.
 Each case is a plist with :label, :font, :text, and optionally
 :feature-tags (fontsloth overrides), :hb-features, and :hb-direction.")

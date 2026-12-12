@@ -4,6 +4,6 @@
 ;;; Each entry records (GLYPH-ID LOGICAL-INDEX BIDI-LEVEL) in visual order.
 
 (defconst fontsloth-layout-rtl-test--goldens
-  '((:label "arabic-pair" :font "NotoSansArabic-Regular-subset.otf" :text "\x0627\x0628" :px 20.0 :rtl t :visual ((186 1 1) (10 1 1) (4 0 1))) (:label "arabic-single" :font "NotoSansArabic-Regular-subset.otf" :text "\x0628" :px 20.0 :rtl t :visual ((186 0 1) (10 0 1))) (:label "latin-control" :font "IBMPlexSerif-Regular-subset.otf" :text "abc" :px 20.0 :rtl nil :visual ((1 0 0) (2 1 0) (3 2 0)))))
+  '((:label "arabic-pair" :font "NotoSansArabic-Regular-subset.otf" :text "\x0627\x0628" :px 20.0 :rtl t :bidi-direction nil :visual ((186 1 1) (10 1 1) (4 0 1))) (:label "arabic-single" :font "NotoSansArabic-Regular-subset.otf" :text "\x0628" :px 20.0 :rtl t :bidi-direction nil :visual ((186 0 1) (10 0 1))) (:label "latin-control" :font "IBMPlexSerif-Regular-subset.otf" :text "abc" :px 20.0 :rtl nil :bidi-direction nil :visual ((1 0 0) (2 1 0) (3 2 0))) (:label "rtl-mirror-parens" :font "IBMPlexSerif-Regular-subset.otf" :text "()" :px 20.0 :rtl t :bidi-direction rtl :visual ((82 1 1) (83 0 1))) (:label "rtl-mirror-mixed" :font "IBMPlexSerif-Regular-subset.otf" :text "a(b)c" :px 20.0 :rtl t :bidi-direction rtl :visual ((1 0 2) (82 1 2) (2 2 2) (83 3 2) (3 4 2)))))
 
 (provide 'rtl-golden)
