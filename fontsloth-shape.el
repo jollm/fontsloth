@@ -36,6 +36,7 @@
 
 (require 'fontsloth)
 (require 'fontsloth-otf-typo)
+(require 'fontsloth-shape-tables)
 
 (cl-defstruct (fontsloth-shape-glyph
                (:constructor fontsloth-shape-glyph-create)
@@ -1758,46 +1759,73 @@ character, matching HarfBuzz's default cluster level."
                 i))))
     clusters))
 
-(defconst fontsloth-shape--indic-left-matras
-  '(("deva" . (#x093F)) ("beng" . (#x09BF #x09C7 #x09C8))
-    ("guru" . (#x0A3F))
-    ("gujr" . (#x0ABF)) ("orya" . (#x0B3F))
-    ("taml" . (#x0BC6 #x0BC7 #x0BC8))
-    ("telu" . (#x0C46)) ("knda" . (#x0CC6))
-    ("mlym" . (#x0D46 #x0D47 #x0D48))
-    ("sinh" . (#x0DD9 #x0DDA #x0DDB))
-    ("khmr" . (#x17C1 #x17C2 #x17C3))
-    ;; Myanmar spells MEDIAL RA as a consonant sign, but it leads its
-    ;; syllable like a pre-base vowel.
-    ("mymr" . (#x1031 #x103C)))
-  "Pre-base vowel signs per Indic script.
-Two-part vowel signs such as TAMIL VOWEL SIGN O are decomposed into their
-left and right parts before shaping, so only the left part is listed.
-USE scripts list the vowel signs that are stored in pre-base order
-themselves, such as Khmer VOWEL SIGN E.")
+(defconst fontsloth-shape--syllabic-category-ranges
+  (vconcat fontsloth-shape-indic-syllabic-categories)
+  "`fontsloth-shape-indic-syllabic-categories' as a vector.
+The vector makes the bisection below cheap.  The generated table stays a
+list so it stays readable and diff-friendly.")
 
-(defun fontsloth-shape--indic-classic-tag (script)
-  "Return SCRIPT's classic Indic tag, mapping Indic2 tags back."
-  (or (car (rassoc script fontsloth-shape-indic2-script-tags)) script))
+(defconst fontsloth-shape--positional-category-ranges
+  (vconcat fontsloth-shape-indic-positional-categories)
+  "`fontsloth-shape-indic-positional-categories' as a vector.")
+
+(defun fontsloth-shape--range-category (ranges character)
+  "Return the category CHARACTER falls in within RANGES, or nil.
+RANGES is a vector of (LOW HIGH CATEGORY) triples in ascending,
+non-overlapping order, so the lookup bisects: O(log n) code point
+comparisons per call, with no consing."
+  (let ((low 0)
+        (high (1- (length ranges)))
+        (category nil))
+    (while (and (null category) (<= low high))
+      (let ((range (aref ranges (/ (+ low high) 2))))
+        (cond ((< character (nth 0 range))
+               (setq high (1- (/ (+ low high) 2))))
+              ((> character (nth 1 range))
+               (setq low (1+ (/ (+ low high) 2))))
+              (t (setq category (nth 2 range))))))
+    category))
+
+(defun fontsloth-shape--indic-syllabic-category (character)
+  "Return CHARACTER's Indic_Syllabic_Category, or nil."
+  (fontsloth-shape--range-category fontsloth-shape--syllabic-category-ranges
+                                   character))
+
+(defun fontsloth-shape--indic-positional-category (character)
+  "Return CHARACTER's Indic_Positional_Category, or nil."
+  (fontsloth-shape--range-category fontsloth-shape--positional-category-ranges
+                                   character))
+
+(defun fontsloth-shape--pre-base-p (character)
+  "Return non-nil when CHARACTER renders before its base.
+Indic_Positional_Category spells that as a name containing \"Left\":
+Left, Left_And_Right, Top_And_Left, Bottom_And_Left,
+Top_And_Bottom_And_Left, and Visual_Order_Left.  This replaces the
+per-script matra list the shaper used to carry.
+
+A two-part sign whose category is Left_And_Right is not pre-base itself:
+the shaper splits it into the part that leads and the part that stays
+after the base, so the sign as stored does not move.  The keys of
+`fontsloth-shape--use-decompositions' are exactly those signs."
+  (let ((category (fontsloth-shape--indic-positional-category character)))
+    (and category
+         (not (assq character fontsloth-shape--use-decompositions))
+         (string-match-p "Left" (symbol-name category)))))
 
 (defun fontsloth-shape--indic-halant-p (character)
-  "Return non-nil when CHARACTER is a halant, virama, or stacker.
-Khmer spells its stacker COENG rather than VIRAMA, and the syllable and
-reordering rules treat it the same way."
-  (let ((name (get-char-code-property character 'name)))
-    (and name (string-match-p "VIRAMA\\|HALANT\\|AL-LAKUNA\\|COENG" name))))
+  "Return non-nil when CHARACTER is a stacker: a halant, virama, or coeng.
+Indic_Syllabic_Category has the two stacker categories, which separates
+them from a killer such as MYANMAR SIGN ASAT (Pure_Killer) that only
+kills a vowel.  Name matching cannot do that: Khmer spells its stacker
+COENG and Tibetan spells its halanta without the word VIRAMA."
+    (memq (fontsloth-shape--indic-syllabic-category character)
+          '(Virama Invisible_Stacker)))
 
 (defun fontsloth-shape--indic-mark-character-p (character)
   "Return non-nil when CHARACTER is a combining mark or a joiner."
   (or (memq (get-char-code-property character 'general-category)
             '(Mn Mc Me))
       (memq character '(#x200C #x200D))))
-
-(defun fontsloth-shape--indic-left-matra-p (script character)
-  "Return non-nil when CHARACTER is a pre-base matra in SCRIPT."
-  (memq character
-        (cdr (assoc (fontsloth-shape--indic-classic-tag script)
-                    fontsloth-shape--indic-left-matras))))
 
 (defun fontsloth-shape--canonical-decomposition (character)
   "Return CHARACTER's canonical decomposition, or nil.
@@ -2127,8 +2155,7 @@ and half-form features and before the presentation features."
             (let (matras others)
               (dolist (glyph block)
                 (if (and (not (fontsloth-shape-glyph-inserted? glyph))
-                         (fontsloth-shape--indic-left-matra-p
-                          script
+                         (fontsloth-shape--pre-base-p
                           (aref text (fontsloth-shape-glyph-source glyph))))
                     (push glyph matras)
                   (push glyph others)))
@@ -2163,8 +2190,7 @@ glyph and the glyphs it crosses share the lowest cluster."
                        (rest (append (cl-subseq block 0 index)
                                      (nthcdr (1+ index) block)))
                        (lead (cl-loop for other in rest
-                                      while (fontsloth-shape--indic-left-matra-p
-                                             script
+                                      while (fontsloth-shape--pre-base-p
                                              (aref text
                                                    (fontsloth-shape-glyph-source
                                                     other)))
@@ -2212,8 +2238,8 @@ cluster, as HarfBuzz merges the glyphs it reorders across."
       (let ((glyph (car cell))
             (next (cadr cell)))
         (cond
-         ((or (fontsloth-shape--indic-left-matra-p
-               script (aref text (fontsloth-shape-glyph-source glyph)))
+         ((or (fontsloth-shape--pre-base-p
+               (aref text (fontsloth-shape-glyph-source glyph)))
               ;; The `pref' feature has already fused a stacker pair such
               ;; as Khmer COENG + RA into one glyph that leads the syllable.
               (equal (fontsloth-shape-glyph-form glyph) "pref"))

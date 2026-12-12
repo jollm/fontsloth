@@ -1046,11 +1046,20 @@ joining state machine does; a mark that ends a sequence stays unformed."
                   text (fontsloth-shape--indic-syllables text))))
     (should (equal [0 1 1 1] starts))))
 
-(ert-deftest fontsloth-shape-test-indic-left-matra ()
-  "Pre-base matra lookups resolve classic and Indic2 tags alike."
-  (dolist (script '("deva" "dev2"))
-    (should (fontsloth-shape--indic-left-matra-p script ?\u093F))
-    (should-not (fontsloth-shape--indic-left-matra-p script ?\u0940))))
+(ert-deftest fontsloth-shape-test-pre-base-p ()
+  "Pre-base items come from the positional category, not a script list."
+  (should (fontsloth-shape--pre-base-p ?\u093F))
+  (should-not (fontsloth-shape--pre-base-p ?\u0940))
+  (should (fontsloth-shape--pre-base-p ?\u17C1))
+  (should (fontsloth-shape--pre-base-p ?\u103C))
+  (should-not (fontsloth-shape--pre-base-p ?a)))
+
+(ert-deftest fontsloth-shape-test-halant-categories ()
+  "Stackers come from the syllabic category, not the character name."
+  (should (fontsloth-shape--indic-halant-p ?\u094D))
+  (should (fontsloth-shape--indic-halant-p ?\u17D2))
+  (should (fontsloth-shape--indic-halant-p ?\u1039))
+  (should-not (fontsloth-shape--indic-halant-p ?\u103A)))
 
 (ert-deftest fontsloth-shape-test-propagate-mark-offsets ()
   "Mark offsets accumulate the base offset and skip its advances.

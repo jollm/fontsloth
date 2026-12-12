@@ -65,6 +65,20 @@
   are declared in does not survive.  The topographical group has no
   joining-form masks yet, so a script that needs it does not belong in
   `fontsloth-shape-use-scripts`.
+- Indic syllable and positional categories come from the Unicode
+  Character Database: `fontsloth-shape-tables.el` is generated from
+  IndicSyllabicCategory.txt and IndicPositionalCategory.txt by
+  scripts/generate-indic-tables.el, and the shaper bisects vectors built
+  from those ranges (`fontsloth-shape--range-category').  The per-script
+  `fontsloth-shape--indic-left-matras' list is gone: a character is
+  pre-base when its positional category name contains \"Left\".  A
+  two-part sign whose category is Left_And_Right does not count, because
+  the shaper splits off the part that leads.
+- `fontsloth-shape--indic-halant-p` reads the syllabic category instead
+  of matching character names, so the stacker categories (Virama,
+  Invisible_Stacker) are told apart from a killer such as MYANMAR SIGN
+  ASAT.  Name matching needed a growing \"VIRAMA|HALANT|AL-LAKUNA|COENG\"
+  pattern to cover Khmer and Myanmar.
 - Complex shaping is data-driven.  `fontsloth-shape-complex-shapers` holds
   one entry per family naming its scripts, feature-stage list, default
   feature tags, whether its stages are position-gated, and the reordering
