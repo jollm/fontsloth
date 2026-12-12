@@ -906,5 +906,11 @@ single-subtable lookup."
     (should (= 100 (fontsloth-shape-glyph-x-offset (nth 1 output))))
     (should (= 190 (fontsloth-shape-glyph-y-offset (nth 1 output))))))
 
+(ert-deftest fontsloth-shape-test-clusters-merge-marks ()
+  "Combining marks share their base character's cluster."
+  (should (equal [0 0 2] (fontsloth-shape--clusters "e\u0301x")))
+  (should (equal [0 0] (fontsloth-shape--clusters "مَ")))
+  (should (equal [0 1 2] (fontsloth-shape--clusters "abc"))))
+
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here

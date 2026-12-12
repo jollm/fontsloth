@@ -1052,6 +1052,22 @@ Only GPOS mark-to-base lookups are applied for now."
         (fontsloth-shape--apply-mark-to-base-at result index lookup)))
     result))
 
+(defun fontsloth-shape--clusters (text)
+  "Return a vector of cluster starts for TEXT.
+Combining marks (Mn, Mc, and Me) share the cluster of the preceding
+character, matching HarfBuzz's default cluster level."
+  (let* ((n (length text))
+         (clusters (make-vector n 0)))
+    (dotimes (i n)
+      (let* ((character (aref text i))
+             (mark? (memq (get-char-code-property character 'general-category)
+                          '(Mn Mc Me))))
+        (aset clusters i
+              (if (and mark? (> i 0))
+                  (aref clusters (1- i))
+                i))))
+    clusters))
+
 (defun fontsloth-shape-glyphs (font text &optional script lang feature-tags)
   "Return shape glyphs for TEXT using FONT's GSUB lookups.
 SCRIPT and LANG select the GSUB language system.  FEATURE-TAGS is an
@@ -1063,12 +1079,14 @@ when listed in `fontsloth-shape-default-feature-tags'."
          (script (or script (fontsloth-shape-text-script text)))
          (fontsloth-shape--gdef (fontsloth-shape--gdef-tables data))
          (joining (fontsloth-shape-joining-forms text))
+         (clusters (fontsloth-shape--clusters text))
          (glyphs
           (cl-loop for character across text
                    for cluster from 0
                    for glyph-id = (or (fontsloth-font-glyph-id font character) 0)
                    collect (fontsloth-shape-glyph-create
-                            :glyph-id glyph-id :cluster cluster
+                            :glyph-id glyph-id
+                            :cluster (aref clusters cluster)
                             :joining (and joining (aref joining cluster)))))
          (lookup-list (alist-get
                        'lookups

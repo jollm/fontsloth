@@ -58,6 +58,10 @@
   subtables now resolve Mark2Array anchors and LigatureAttach
   (componentCount x classCount) anchors, and lookup types 5 and 6 are
   wired into the GPOS subtable dispatch.
+- Cluster merging: combining marks (Mn, Mc, Me) share the cluster of
+  the preceding character when shaping, matching HarfBuzz's default
+  cluster level.  `fontsloth-shape--clusters` exposes the mapping and the
+  oracle's `combining-mark-cluster` case now passes.
 - Layout splits shaping runs at script boundaries and passes each run's
   OpenType script tag, so Arabic defaults apply without relying on
   text inference.
