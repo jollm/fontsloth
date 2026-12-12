@@ -788,5 +788,29 @@ class array rather than as ranges, and the builder must handle them."
     (should (= 100 (alist-get 'x-coord (aref anchors 0))))
     (should (= 130 (alist-get 'x-coord (aref anchors 3))))))
 
+(ert-deftest fontsloth-otf-typo-test-gpos-extension-unwrapped ()
+  "GPOS type-9 extension lookups are replaced by what they wrap.
+The Ethiopic fixture wraps its only pair positioning lookup in an
+extension subtable, the way fonts reach past 16-bit offsets."
+  (let ((font (fontsloth-otf-load-font-data
+               (fontsloth-test--fixture-font
+                "NotoSansEthiopic-ExtraLight-subset.otf"))))
+    (skip-unless font)
+    (let* ((lookups (append (alist-get 'lookups
+                                       (fontsloth-otf--get-table-value
+                                        'lookup-list "GPOS" font))
+                            nil))
+           (types (mapcar (lambda (lookup)
+                            (alist-get 'lookup-type lookup))
+                          lookups)))
+      (should-not (memq 9 types))
+      (should (memq 2 types))
+      (let ((kern (cl-loop for lookup in lookups
+                           when (= 2 (alist-get 'lookup-type lookup))
+                           return lookup)))
+        (should kern)
+        (should (alist-get 'pair-pos-format
+                           (aref (alist-get 'subtables kern) 0)))))))
+
 (provide 'fontsloth-otf-typo-test)
 ;;; fontsloth-otf-typo-test.el ends here

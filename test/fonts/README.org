@@ -14,19 +14,20 @@ dependency):
 python3 test/fonts/generate.py
 #+end_src
 
-| File                                  | Contents                                              |
-|---------------------------------------+-------------------------------------------------------|
-| =fontsloth-test.ttf=                    | TrueType: simple and composite glyf, cmap 4 and 12    |
-| =fontsloth-test.otf=                    | CFF1: cubic outlines, same cmap                       |
-| =fontsloth-test.woff=                   | WOFF1 wrapping =fontsloth-test.ttf=                     |
-| =fontsloth-test.ttc=                    | TTC containing the TTF face and the CFF face          |
-| =fontsloth-test-cff2.ttc=               | TTC containing the TTF face and a CFF2 face           |
-| =fontsloth-test-vf.ttf=                 | TrueType with an fvar wght axis and two instances     |
-| =fontsloth-test-kern.ttf=               | legacy =kern= table and GPOS =kern= feature, same pairs   |
-| =NotoSansDevanagari-Regular-subset.otf= | Devanagari shaping fixture, Indic2 layout tables      |
-| =NotoSansTamil-Regular-subset.otf=      | Tamil shaping fixture, two-part vowel signs           |
-| =NotoSansMalayalam-Regular-subset.otf=  | Malayalam shaping fixture, `pref' and two-part vowels |
-| =NotoSansBengali-Regular-subset.otf=    | Bengali shaping fixture, word-initial `init' feature  |
+| File                                   | Contents                                              |
+|----------------------------------------+-------------------------------------------------------|
+| =fontsloth-test.ttf=                     | TrueType: simple and composite glyf, cmap 4 and 12    |
+| =fontsloth-test.otf=                     | CFF1: cubic outlines, same cmap                       |
+| =fontsloth-test.woff=                    | WOFF1 wrapping =fontsloth-test.ttf=                     |
+| =fontsloth-test.ttc=                     | TTC containing the TTF face and the CFF face          |
+| =fontsloth-test-cff2.ttc=                | TTC containing the TTF face and a CFF2 face           |
+| =fontsloth-test-vf.ttf=                  | TrueType with an fvar wght axis and two instances     |
+| =fontsloth-test-kern.ttf=                | legacy =kern= table and GPOS =kern= feature, same pairs   |
+| =NotoSansDevanagari-Regular-subset.otf=  | Devanagari shaping fixture, Indic2 layout tables      |
+| =NotoSansTamil-Regular-subset.otf=       | Tamil shaping fixture, two-part vowel signs           |
+| =NotoSansMalayalam-Regular-subset.otf=   | Malayalam shaping fixture, `pref' and two-part vowels |
+| =NotoSansBengali-Regular-subset.otf=     | Bengali shaping fixture, word-initial `init' feature  |
+| =NotoSansEthiopic-ExtraLight-subset.otf= | Kerning behind a GPOS type-9 extension lookup         |
 
 The synthetic fonts are original to this project and carry the same
 license as fontsloth.
@@ -251,3 +252,28 @@ pyftsubset NotoSansBengali-Regular.otf \
 HarfBuzz applies =init= to the first glyph of each whitespace-delimited
 word only, so =কে= uses the =init= form, the second syllable of =ককে=
 does not, and both words of =কে কে= do.
+
+* Noto Sans Ethiopic ExtraLight subset
+
+=NotoSansEthiopic-ExtraLight-subset.otf= is a subset of Noto Sans
+Ethiopic ExtraLight 2.102, used for GPOS extension lookups.  Its only
+pair positioning lookup is a type 9 extension subtable, the arrangement
+fonts use when table offsets exceed 16 bits.  It keeps the characters of
+the kerning pairs the cases use, every layout feature, and the dotted
+circle.  It is redistributed under the SIL Open Font License 1.1.  See
+=OFL.txt=.
+
+Copyright 2022 The Noto Project Authors
+(https://github.com/notofonts/ethiopic).
+
+Regenerate from =NotoSansEthiopic-ExtraLight.otf= with:
+
+#+begin_src shell
+pyftsubset NotoSansEthiopic-ExtraLight.otf \
+  --output-file=test/fonts/NotoSansEthiopic-ExtraLight-subset.otf \
+  --text='ሙሇሆሞኑ' \
+  --unicodes='U+25CC,U+200C,U+200D,U+0020' \
+  --layout-features='*' \
+  --name-IDs='*' --name-legacy --name-languages='*' \
+  --glyph-names --notdef-outline --recommended-glyphs
+#+end_src

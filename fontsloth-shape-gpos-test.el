@@ -104,5 +104,42 @@ reph cases here cover each path."
                                  (fontsloth-shape-glyph-y-offset glyph)))
                          (fontsloth-shape-glyphs font text "deva" nil nil))))))))
 
+(defun fontsloth-shape-gpos-test--hb-advances (path text)
+  "Return hb-shape's (GLYPH-ID . ADVANCE) rows for TEXT."
+  (with-temp-buffer
+    (unless (eq 0 (call-process "hb-shape" nil t nil
+                                "--no-glyph-names" "--output-format=json"
+                                path text))
+      (error "hb-shape failed for %S" text))
+    (goto-char (point-min))
+    (mapcar (lambda (glyph)
+              (cons (alist-get 'g glyph) (alist-get 'ax glyph)))
+            (json-parse-string (buffer-string)
+                               :object-type 'alist
+                               :array-type 'list))))
+
+(ert-deftest fontsloth-shape-gpos-test-extension-kern ()
+  "Kerning reached through a type-9 extension lookup is applied.
+The Ethiopic fixture has a single pair positioning lookup and wraps it in
+an extension subtable, so the advances only match hb-shape once the
+extension is unwrapped."
+  (skip-unless (executable-find "hb-shape"))
+  (let ((path (fontsloth-test--fixture-font
+               "NotoSansEthiopic-ExtraLight-subset.otf")))
+    (skip-unless (file-exists-p path))
+    (let ((font (fontsloth-load-font path :cache 'bypass))
+          (data (fontsloth-otf-load-font-data path)))
+      (dolist (text '("ሙሇ" "ሙሆ"))
+        (let ((expected (fontsloth-shape-gpos-test--hb-advances path text))
+              (glyphs (fontsloth-shape-glyphs font text nil nil nil)))
+          (should (= (length expected) (length glyphs)))
+          (cl-loop for (id . advance) in expected
+                   for glyph in glyphs
+                   do (should (= id (fontsloth-shape-glyph-glyph-id glyph)))
+                   do (should (= advance
+                                 (+ (fontsloth-otf-glyph-hor-advance id data)
+                                    (fontsloth-shape-glyph-x-advance
+                                     glyph))))))))))
+
 (provide 'fontsloth-shape-gpos-test)
 ;;; fontsloth-shape-gpos-test.el ends here

@@ -80,6 +80,12 @@
 - GPOS mark attachment also applies the `abvm` and `blwm` above-base and
   below-base mark positioning features, and `dist` lookups are applied
   together with `kern` as pair adjustments.
+- GPOS type-9 extension lookups are unwrapped when the table is loaded,
+  so a font that wraps its positioning behind extension subtables (the
+  way offsets beyond 16 bits are reached) now kerns and attaches marks.
+  The lookup list keeps its order, so lookup indices still refer to the
+  same substitutions.  Verified with an Ethiopic fixture whose only pair
+  positioning lookup is an extension.
 - Indic syllable segmentation and reordering: shaped runs are segmented
   into syllables (`fontsloth-shape--indic-syllables`), pre-base matras
   move to the start of their syllable between the conjunct and

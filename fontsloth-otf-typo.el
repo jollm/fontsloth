@@ -470,9 +470,10 @@ by base index and then mark class."
   "Given LOOKUP-TYPE, return a spec for a GSUB/GPOS lookup subtable.
 See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/chapter2
 #lulTbl'
-Currently only GPOS type 2 pair positioning adjustment and GPOS type 4
-mark-to-base attachement are supported.
-TODO: support more types"
+GPOS types 2 (pair), 4 (mark-to-base), 5 (mark-to-ligature), 6
+(mark-to-mark) and 9 (extension) are supported.  An extension subtable is
+unwrapped to the type it wraps when GPOS is loaded.  GSUB lookups are
+parsed separately."
   (or (gethash lookup-type fontsloth-otf-typo--lookup-subtable-specs)
       (let ((spec
              (cl-case lookup-type
@@ -500,9 +501,52 @@ TODO: support more types"
                            (+ offset-base base-array-offset)
                            (fontsloth-otf-typo--make-base-array-spec
                             class-count)))))
+               (9 (bindat-type
+                     (offset-base unit bindat-idx)
+                     (format uint 16)
+                     (extension-lookup-type uint 16)
+                     (extension-offset uint 32)
+                     (extension-subtable
+                      type
+                      (fontsloth-otf-typo--offset-spec
+                       (+ offset-base extension-offset)
+                       (fontsloth-otf-typo--make-lookup-subtable-spec
+                        extension-lookup-type)))))
                (t (bindat-type unit nil)))))
         (puthash lookup-type spec fontsloth-otf-typo--lookup-subtable-specs)
         spec)))
+
+(defun fontsloth-otf-typo--unwrap-gpos-lookup (lookup)
+  "Return LOOKUP with a type-9 extension subtable replaced by its contents.
+An extension lookup only exists to reach further than 16 bits, so every
+consumer wants the subtable type it wraps."
+  (if (and lookup (= 9 (alist-get 'lookup-type lookup)))
+      (let* ((subtables (append (alist-get 'subtables lookup) nil))
+             (type (cl-loop for subtable in subtables
+                            for extension = (alist-get 'extension-lookup-type
+                                                       subtable)
+                            when extension return extension))
+             (wrapped (cl-loop for subtable in subtables
+                               for body = (alist-get 'extension-subtable
+                                                     subtable)
+                               when body collect body)))
+        (if (and type wrapped)
+            (let ((copy (copy-sequence lookup)))
+              (setf (alist-get 'lookup-type copy) type
+                    (alist-get 'subtables copy) (vconcat wrapped))
+              copy)
+          lookup))
+    lookup))
+
+(defun fontsloth-otf-typo--unwrap-gpos-extensions (gpos)
+  "Return GPOS with every type-9 extension lookup unwrapped in place.
+The lookup list keeps its order, so lookup indices still refer to the
+same substitutions."
+  (when-let* ((lookup-list (alist-get 'lookup-list gpos))
+              (lookups (alist-get 'lookups lookup-list)))
+    (setf (alist-get 'lookups lookup-list)
+          (cl-map 'vector #'fontsloth-otf-typo--unwrap-gpos-lookup lookups)))
+  gpos)
 
 (defvar fontsloth-otf-typo--lookup-flag-spec
   (bindat-type
