@@ -192,6 +192,13 @@
 
 ** Fixed
 
+- Mark attachment offsets are finished the way HarfBuzz finishes them:
+  a mark's offset accumulates its base's offset and skips the advances
+  between the base and the mark, subtracting them for left-to-right text
+  and adding them for right-to-left text.  Previously the raw anchor
+  delta was stored, so a matra or reph carried an offset one base
+  advance too far (`र्क` reported 547 instead of -221).  Shaping glyphs
+  now also record the base each mark attached to.
 - GPOS anchor `xCoordinate` and `yCoordinate` are parsed as signed
   integers, as the spec defines them.  Negative anchors are common in
   Indic matras, and reading them unsigned produced absurd mark offsets

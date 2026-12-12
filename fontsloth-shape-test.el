@@ -1048,5 +1048,38 @@ single-subtable lookup."
     (should (fontsloth-shape--indic-left-matra-p script ?\u093F))
     (should-not (fontsloth-shape--indic-left-matra-p script ?\u0940))))
 
+(ert-deftest fontsloth-shape-test-propagate-mark-offsets ()
+  "Mark offsets accumulate the base offset and skip its advances.
+HarfBuzz subtracts the advances between a base and its mark for
+left-to-right text and adds them for right-to-left text."
+  (cl-letf (((symbol-function 'fontsloth-shape--glyph-advance)
+             (lambda (_glyph _data) 70)))
+    (let* ((base (fontsloth-shape-glyph-create :glyph-id 1 :y-offset 5))
+           (mark (fontsloth-shape-glyph-create :glyph-id 2 :x-offset 500))
+           (glyphs (list base mark))
+           (chains (vector nil 0)))
+      (fontsloth-shape--propagate-mark-offsets glyphs chains nil nil)
+      (should (= 430 (fontsloth-shape-glyph-x-offset mark)))
+      (should (= 5 (fontsloth-shape-glyph-y-offset mark))))
+    (let* ((base (fontsloth-shape-glyph-create :glyph-id 1))
+           (mark (fontsloth-shape-glyph-create :glyph-id 2 :x-offset 500))
+           (glyphs (list base mark))
+           (chains (vector nil 0)))
+      (fontsloth-shape--propagate-mark-offsets glyphs chains nil t)
+      (should (= 570 (fontsloth-shape-glyph-x-offset mark)))))
+  ;; A mark attached to a mark inherits the accumulated offset.
+  (cl-letf (((symbol-function 'fontsloth-shape--glyph-advance)
+             (lambda (_glyph _data) 0)))
+    (let* ((base (fontsloth-shape-glyph-create :glyph-id 1 :x-offset 100
+                                               :y-offset 5))
+           (mark1 (fontsloth-shape-glyph-create :glyph-id 2 :x-offset 500))
+           (mark2 (fontsloth-shape-glyph-create :glyph-id 3 :x-offset 20))
+           (glyphs (list base mark1 mark2))
+           (chains (vector nil 0 1)))
+      (fontsloth-shape--propagate-mark-offsets glyphs chains nil nil)
+      (should (= 600 (fontsloth-shape-glyph-x-offset mark1)))
+      (should (= 620 (fontsloth-shape-glyph-x-offset mark2)))
+      (should (= 5 (fontsloth-shape-glyph-y-offset mark2))))))
+
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here

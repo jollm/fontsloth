@@ -1253,7 +1253,7 @@ returned once, at its lookup index."
 
 (defun fontsloth-shape--apply-mark-to-base-at (glyphs index lookup)
   "Attach the mark at INDEX to its base using LOOKUP's type-4 subtables.
-Return non-nil when an offset was applied."
+Return the index of the base glyph the mark attached to."
   (when (= 4 (alist-get 'lookup-type lookup))
     (let* ((glyph (nth index glyphs))
            (mark-id (fontsloth-shape-glyph-glyph-id glyph))
@@ -1275,7 +1275,7 @@ Return non-nil when an offset was applied."
                            :joining (fontsloth-shape-glyph-joining glyph)
                            :x-offset (car offset)
                            :y-offset (cdr offset)))
-               and return t))))
+               and return base-index))))
 
 (defun fontsloth-shape--previous-mark (glyphs index)
   "Return the index of the mark glyph before mark INDEX, or nil."
@@ -1308,7 +1308,7 @@ Return non-nil when an offset was applied."
                            :joining (fontsloth-shape-glyph-joining glyph)
                            :x-offset (car offset)
                            :y-offset (cdr offset)))
-               and return t))))
+               and return mark2-index))))
 
 (defun fontsloth-shape--apply-mark-to-ligature-at (glyphs index lookup)
   "Attach the mark at INDEX to the preceding ligature using LOOKUP."
@@ -1347,16 +1347,69 @@ Return non-nil when an offset was applied."
                              :y-offset (cdr offset)))
                  and return t)))))
 
-(defun fontsloth-shape-apply-mark-attachment (glyphs lookups)
+(defconst fontsloth-shape-rtl-scripts
+  '("arab" "hebr" "syrc" "thaa" "nko " "adlm" "rohg" "mand" "samr" "mend"
+    "phnx" "armi" "avst" "cprt" "khar" "phli" "prti" "sarb" "orkh" "phlp"
+    "hung" "nbat" "palm" "hatr" "mani" "merc" "mero" "narb" "sogd" "sogo"
+    "ugar" "yezi" "ougr" "chrs" "elym" "hira")
+  "Right-to-left script tags.
+Only used when finishing mark attachment offsets, which accumulate in the
+opposite direction from left-to-right text.")
+
+(defun fontsloth-shape--glyph-advance (glyph data)
+  "Return GLYPH's horizontal advance in font units.
+DATA supplies the font metrics.  The glyph's own advance adjustment is
+added on top, so pair kerning is part of the advance."
+  (+ (or (fontsloth-otf-glyph-hor-advance
+          (fontsloth-shape-glyph-glyph-id glyph) data)
+         0)
+     (fontsloth-shape-glyph-x-advance glyph)))
+
+(defun fontsloth-shape--propagate-mark-offsets (glyphs chains data rtl?)
+  "Finish mark attachment offsets in GLYPHS.
+CHAINS maps an attached mark's index to the glyph it attaches to.  Like
+HarfBuzz, the base's own offset is accumulated into the mark and the
+advances between the base and the mark are skipped: left-to-right text
+subtracts them and right-to-left text adds them.  DATA supplies the
+advances."
+  (dotimes (index (length glyphs))
+    (let ((base (aref chains index)))
+      (when (and base (< base index))
+        (let* ((glyph (nth index glyphs))
+               (base-glyph (nth base glyphs))
+               (advance
+                (cl-loop for k from (if rtl? (1+ base) base)
+                         below (if rtl? (1+ index) index)
+                         sum (fontsloth-shape--glyph-advance
+                              (nth k glyphs) data))))
+          (setf (fontsloth-shape-glyph-x-offset glyph)
+                (+ (fontsloth-shape-glyph-x-offset glyph)
+                   (fontsloth-shape-glyph-x-offset base-glyph)
+                   (if rtl? advance (- advance)))
+                (fontsloth-shape-glyph-y-offset glyph)
+                (+ (fontsloth-shape-glyph-y-offset glyph)
+                   (fontsloth-shape-glyph-y-offset base-glyph))))))))
+
+(defun fontsloth-shape-apply-mark-attachment (glyphs lookups &optional data rtl?)
   "Attach mark glyphs in GLYPHS with GPOS LOOKUPS.
-Only GPOS mark-to-base lookups are applied for now."
-  (let ((result (copy-sequence glyphs)))
+DATA supplies the glyph advances used to finish the offsets.  When it is
+nil the raw anchor offsets are left as they are.  RTL? selects
+HarfBuzz's offset accumulation direction for right-to-left text."
+  (let ((result (copy-sequence glyphs))
+        (chains (make-vector (length glyphs) nil)))
     (dotimes (index (length result))
       (dolist (lookup lookups)
-        (pcase (alist-get 'lookup-type lookup)
-          (4 (fontsloth-shape--apply-mark-to-base-at result index lookup))
-          (5 (fontsloth-shape--apply-mark-to-ligature-at result index lookup))
-          (6 (fontsloth-shape--apply-mark-to-mark-at result index lookup)))))
+        (let ((base (pcase (alist-get 'lookup-type lookup)
+                      (4 (fontsloth-shape--apply-mark-to-base-at
+                          result index lookup))
+                      (5 (fontsloth-shape--apply-mark-to-ligature-at
+                          result index lookup))
+                      (6 (fontsloth-shape--apply-mark-to-mark-at
+                          result index lookup)))))
+          (when base
+            (aset chains index base)))))
+    (when data
+      (fontsloth-shape--propagate-mark-offsets result chains data rtl?))
     result))
 
 (defun fontsloth-shape--clusters (text)
@@ -1646,7 +1699,9 @@ separately."
                       shaped text syllable-of syllables script ra-id)))
       (fontsloth-shape-apply-mark-attachment
        (fontsloth-shape-apply-kern shaped pair-lookups)
-       gpos))))
+       gpos
+       data
+       (and (member script fontsloth-shape-rtl-scripts) t)))))
 
 (defun fontsloth-shape-gpos-kern-applied-p (font script lang feature-tags)
   "Return non-nil when shaping FONT applies GPOS `kern' for SCRIPT and LANG.
