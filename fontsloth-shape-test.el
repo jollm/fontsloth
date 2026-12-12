@@ -873,5 +873,38 @@ single-subtable lookup."
     (should-not (fontsloth-shape--mark-to-base-offset subtable 51 60))
     (should-not (fontsloth-shape--mark-to-base-offset subtable 50 61))))
 
+(ert-deftest fontsloth-shape-test-mark-attachment ()
+  "Attach a mark to the preceding base with a GPOS lookup."
+  (let* ((mark-anchor (list (cons 'x-coord 10) (cons 'y-coord 20)))
+         (base-anchor-0 (list (cons 'x-coord 100) (cons 'y-coord 200)))
+         (base-anchor-1 (list (cons 'x-coord 110) (cons 'y-coord 210)))
+         (mark-array (list (cons 'mark-records
+                                 (vector (list (cons 'mark-class 1))))
+                           (cons 'anchors (vector mark-anchor))))
+         (base-array (list (cons 'anchors
+                                 (vector base-anchor-0 base-anchor-1))))
+         (subtable (list (cons 'class-count 2)
+                         (cons 'mark-coverage
+                               (fontsloth-shape-test--coverage 50))
+                         (cons 'base-coverage
+                               (fontsloth-shape-test--coverage 60))
+                         (cons 'mark-array mark-array)
+                         (cons 'base-array base-array)))
+         (lookup (list (cons 'lookup-type 4)
+                       (cons 'subtables (vector subtable))))
+         (glyphs (list (fontsloth-shape-test--glyph 60 0)
+                       (fontsloth-shape-test--glyph 50 1)))
+         (class-def (list (cons 'format 1)
+                          (cons 'start-glyph-id 50)
+                          (cons 'glyph-count 11)
+                          (cons 'class-value-array
+                                (vector 3 0 0 0 0 0 0 0 0 0 1))))
+         (fontsloth-shape--gdef (list (cons 'glyph-class-def class-def)))
+         (output (fontsloth-shape-apply-mark-attachment
+                  glyphs (list lookup))))
+    (should (= 2 (length output)))
+    (should (= 100 (fontsloth-shape-glyph-x-offset (nth 1 output))))
+    (should (= 190 (fontsloth-shape-glyph-y-offset (nth 1 output))))))
+
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here
