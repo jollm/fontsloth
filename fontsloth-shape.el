@@ -209,6 +209,7 @@ reph (\"rphf\") from a pre-base reordering consonant (\"pref\").")
     ("init" :initial)
     ("medi" :medial)
     ("fina" :final)
+    ("isol" :isolated)
     (_ nil)))
 
 (defvar fontsloth-shape--joining-forms? t
@@ -785,7 +786,8 @@ the glyphs that follow INDEX."
                (let* ((applied (fontsloth-shape--apply-chain-records
                                 glyphs index
                                 (alist-get 'subst-lookup-records match)
-                                lookup-list feature-value))
+                                lookup-list feature-value
+                                (fontsloth-shape--lookup-skip lookup)))
                       (result (car applied)))
                  (cons result (- (length glyphs) (length result))))))))
         (8
@@ -802,16 +804,32 @@ the glyphs that follow INDEX."
         (_ nil)))))
 
 (defun fontsloth-shape--apply-chain-records (glyphs index records lookup-list
-                                                   &optional feature-value)
+                                                   &optional feature-value skip)
   "Apply RECORDS to GLYPHS at INDEX, resolving lookups in LOOKUP-LIST.
-FEATURE-VALUE selects alternates in nested type-3 substitutions.
-Nested substitutions can delete glyphs: later records are shifted to
-their surviving positions, and records whose target glyph was consumed
-are skipped."
-  (let ((positions (make-vector (length glyphs) 0)))
-    (dotimes (i (length positions))
-      (aset positions i (+ index i)))
-    (dolist (record (append records nil))
+FEATURE-VALUE selects alternates in nested type-3 substitutions.  SKIP
+is the predicate that decides which glyphs the lookup ignores, so the
+record positions step over them exactly as the input sequence match
+did.  Nested substitutions can delete glyphs: later records are
+shifted to their surviving positions, and records whose target glyph
+was consumed are skipped."
+  (let* ((records (append records nil))
+         (count (max 1 (1+ (or (cl-loop for record in records
+                                        maximize
+                                        (alist-get 'sequence-index record))
+                                0))))
+         (positions (make-vector count nil))
+         (end nil)
+         (position index))
+    ;; Number the input glyphs the way the match stepped over the
+    ;; glyphs SKIP ignores.
+    (dotimes (i count)
+      (aset positions i position)
+      (setq position (if skip
+                         (fontsloth-shape--next-position
+                          glyphs (1+ position) skip)
+                       (1+ position))))
+    (setq end position)
+    (dolist (record records)
       (let ((sequence-index (alist-get 'sequence-index record))
             (lookup-index (alist-get 'lookup-list-index record)))
         (when (and lookup-list
@@ -827,7 +845,7 @@ are skipped."
                 (when applied
                   (setq glyphs (car applied))
                   (let ((removed (cdr applied)))
-                    (when (/= 0 removed)
+                    (unless (= 0 removed)
                       ;; Positive REMOVED deletes glyphs after POSITION;
                       ;; negative REMOVED inserts new ones.
                       (dotimes (i (length positions))
@@ -839,14 +857,15 @@ are skipped."
                                    (<= current (+ position removed)))
                               (aset positions i nil))
                              ((> current position)
-                              (aset positions i (- current removed))))))))))))))))
-    ;; Skip the glyphs the first input position expanded into, so a
-    ;; lookup cannot re-apply to its own output.
-    (cons glyphs
-          (max 1 (if (and (< 1 (length positions))
-                          (aref positions 1))
-                     (- (aref positions 1) index)
-                   1)))))
+                              (aset positions i (- current removed)))))))
+                      (when (> end position)
+                        (setq end (if (<= end (+ position removed))
+                                      position
+                                    (- end removed)))))))))))))
+    ;; The scan resumes past the matched input, including any glyphs a
+    ;; record's substitution expanded it into, so a lookup cannot
+    ;; re-apply to its own output.
+    (cons glyphs (max 1 (- end index)))))
 
 (defun fontsloth-shape-apply-chain-context-lookup
     (glyphs lookup &optional lookup-list)
@@ -876,7 +895,7 @@ records in matched rules."
                                 result index
                                 (alist-get 'subst-lookup-records match)
                                 lookup-list
-                                feature-value)))
+                                feature-value skip)))
                   (setq result (car applied)
                         index (+ index (cdr applied))))
               (setq index (1+ index))))))
@@ -972,7 +991,7 @@ Coverage gates the first glyph.  Its class value selects the rule set."
                 (let ((applied (fontsloth-shape--apply-chain-records
                                 result index
                                 (alist-get 'subst-lookup-records match)
-                                lookup-list feature-value)))
+                                lookup-list feature-value skip)))
                   (setq result (car applied)
                         index (+ index (cdr applied))))
               (setq index (1+ index))))))
@@ -2240,32 +2259,115 @@ TEXT."
                 runs)))))
 
 (defconst fontsloth-shape-joining-types
-  '((?ء . R) (?آ . R) (?أ . R) (?ؤ . R) (?إ . R) (?ئ . D)
-    (?ا . R) (?ب . D) (?ة . R) (?ت . D) (?ث . D) (?ج . D)
-    (?ح . D) (?خ . D) (?د . R) (?ذ . R) (?ر . R) (?ز . R)
-    (?س . D) (?ش . D) (?ص . D) (?ض . D) (?ط . D) (?ظ . D)
-    (?ع . D) (?غ . D) (?ف . D) (?ق . D) (?ك . D) (?ل . D)
-    (?م . D) (?ن . D) (?ه . D) (?و . R) (?ى . R) (?ي . D)
-    (?ٮ . D) (?پ . D) (?چ . D) (?ژ . R) (?ک . D) (?گ . D)
-    (?ں . D) (?ھ . D) (?ے . D) (?ی . D)
-    (?\u200c . N) (?\u200d . C))
-  "Arabic joining types: D dual, R right, L left, C join-causing,
-N non-joining, T transparent.")
+  '(;; Dual, right, left, and join-causing characters of the Arabic
+    ;; script, from Unicode 17.0.0 ArabicShaping.txt.
+    (#x0620 #x0620 D)
+    (#x0622 #x0625 R)
+    (#x0626 #x0626 D)
+    (#x0627 #x0627 R)
+    (#x0628 #x0628 D)
+    (#x0629 #x0629 R)
+    (#x062A #x062E D)
+    (#x062F #x0632 R)
+    (#x0633 #x063F D)
+    (#x0640 #x0640 C)
+    (#x0641 #x0647 D)
+    (#x0648 #x0648 R)
+    (#x0649 #x064A D)
+    (#x066E #x066F D)
+    (#x0671 #x0673 R)
+    (#x0675 #x0677 R)
+    (#x0678 #x0687 D)
+    (#x0688 #x0699 R)
+    (#x069A #x06BF D)
+    (#x06C0 #x06C0 R)
+    (#x06C1 #x06C2 D)
+    (#x06C3 #x06CB R)
+    (#x06CC #x06CC D)
+    (#x06CD #x06CD R)
+    (#x06CE #x06CE D)
+    (#x06CF #x06CF R)
+    (#x06D0 #x06D1 D)
+    (#x06D2 #x06D3 R)
+    (#x06D5 #x06D5 R)
+    (#x06EE #x06EF R)
+    (#x06FA #x06FC D)
+    (#x06FF #x06FF D)
+    (#x0710 #x0710 R)
+    (#x0712 #x0714 D)
+    (#x0715 #x0719 R)
+    (#x071A #x071D D)
+    (#x071E #x071E R)
+    (#x071F #x0727 D)
+    (#x0728 #x0728 R)
+    (#x0729 #x0729 D)
+    (#x072A #x072A R)
+    (#x072B #x072B D)
+    (#x072C #x072C R)
+    (#x072D #x072E D)
+    (#x072F #x072F R)
+    (#x074D #x074D R)
+    (#x074E #x0758 D)
+    (#x0759 #x075B R)
+    (#x075C #x076A D)
+    (#x076B #x076C R)
+    (#x076D #x0770 D)
+    (#x0771 #x0771 R)
+    (#x0772 #x0772 D)
+    (#x0773 #x0774 R)
+    (#x0775 #x0777 D)
+    (#x0778 #x0779 R)
+    (#x077A #x077F D)
+    (#x07CA #x07EA D)
+    (#x07FA #x07FA C)
+    (#x0840 #x0840 R)
+    (#x0841 #x0845 D)
+    (#x0846 #x0847 R)
+    (#x0848 #x0848 D)
+    (#x0849 #x0849 R)
+    (#x084A #x0853 D)
+    (#x0854 #x0854 R)
+    (#x0855 #x0855 D)
+    (#x0856 #x0858 R)
+    (#x0860 #x0860 D)
+    (#x0862 #x0865 D)
+    (#x0867 #x0867 R)
+    (#x0868 #x0868 D)
+    (#x0869 #x086A R)
+    (#x0870 #x0882 R)
+    (#x0883 #x0885 C)
+    (#x0886 #x0886 D)
+    (#x0889 #x088D D)
+    (#x088E #x088E R)
+    (#x088F #x088F D)
+    (#x08A0 #x08A9 D)
+    (#x08AA #x08AC R)
+    (#x08AE #x08AE R)
+    (#x08AF #x08B0 D)
+    (#x08B1 #x08B2 R)
+    (#x08B3 #x08B8 D)
+    (#x08B9 #x08B9 R)
+    (#x08BA #x08C8 D)
+    (#x200C #x200C N)
+    (#x200D #x200D C))
+  "Arabic joining types as (LOW HIGH TYPE) code point ranges.
+TYPE is D dual-joining, R right-joining, L left-joining, C
+join-causing, or N non-joining.  Characters that are not listed are
+non-joining unless they are transparent marks; see
+`fontsloth-shape--joining-type'.")
 
-(defconst fontsloth-shape--joining-transparent-ranges
-  '((#x0610 . #x061A) (#x064B . #x065F) (#x0670 . #x0670)
-    (#x06D6 . #x06DC) (#x06DF . #x06E4) (#x06E7 . #x06E8)
-    (#x06EA . #x06ED))
-  "Character ranges with Arabic joining type T (transparent).")
+(defun fontsloth-shape--joining-transparent-p (character)
+  "Return non-nil when CHARACTER is transparent for Arabic joining.
+Marks take no part in joining: they neither join themselves nor break
+the sequence their neighbours are in."
+  (memq (get-char-code-property character 'general-category) '(Mn Me)))
 
 (defun fontsloth-shape--joining-type (character)
   "Return CHARACTER's Arabic joining type symbol, or nil."
-  (or (cdr (assq character fontsloth-shape-joining-types))
-      (when (cl-loop for (start . end) in
-                     fontsloth-shape--joining-transparent-ranges
-                     thereis (and (>= character start)
-                                  (<= character end)))
-        'T)))
+  (or (cl-loop for (low high type) in fontsloth-shape-joining-types
+               when (<= low character high)
+               return type)
+      (and (fontsloth-shape--joining-transparent-p character) 'T)))
 
 (defun fontsloth-shape-joining-forms (text)
   "Return a vector of Arabic joining forms for TEXT.
@@ -2279,13 +2381,16 @@ join-transparent and non-joining characters."
     (dotimes (i n)
       (let ((type (aref types i)))
         (when (memq type '(D R L))
+          ;; A joining sequence reaches only past transparent marks:
+          ;; any other character, including a non-joining letter or a
+          ;; space, ends it.
           (let ((prev (cl-loop for j from (1- i) downto 0
                                for other = (aref types j)
-                               unless (or (null other) (eq other 'T))
+                               when (not (eq other 'T))
                                return other))
                 (next (cl-loop for j from (1+ i) below n
                                for other = (aref types j)
-                               unless (or (null other) (eq other 'T))
+                               when (not (eq other 'T))
                                return other)))
             (let ((joins-prev (memq prev '(D L C)))
                   (joins-next (memq next '(D R C))))

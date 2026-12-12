@@ -39,6 +39,11 @@
   only on glyphs whose Arabic joining form matches, including in
   contextual and reverse-chain scans.  Shaped glyphs carry the joining
   form of their source character.
+- Noto Nastaliq Urdu shaping fixture and goldens: a subset of Noto
+  Nastaliq Urdu 4.000 and seven `hb-shape` cases covering Urdu joining,
+  lam-alef ligatures, U+06C1 HEH GOAL, U+06BA NOON GHUNNA, the `rlig`
+  connector chain, and two words separated by a space.  Fontsloth now
+  matches HarfBuzz glyph for glyph on all of them.
 - Script-aware feature defaults: Arabic runs enable `init`, `medi`,
   `fina`, `locl`, `isol`, and `rlig` in addition to the default tags,
   still overridable through `feature-tags`.
@@ -285,6 +290,25 @@
   the first input glyph's class value, as HarfBuzz and the spec do,
   instead of by its coverage index.  This fixes contextual `calt`
   substitutions such as Fira Code's `::`.
+- `isol` substitutions are gated by Arabic joining form like `init`,
+  `medi`, and `fina`.  The `isol` lookups ran on every glyph, so a
+  medial or final letter was rewritten to its isolated form before its
+  own feature could reach it: Noto Nastaliq Urdu's `سلام` shaped lam to
+  `lam-ar.isol` instead of the lam-alef ligature HarfBuzz emits.
+- Arabic joining types come from Unicode 17.0.0 ArabicShaping.txt as
+  code point ranges instead of a hand-written list.  The list had no
+  U+06C1 HEH GOAL, which left Urdu words like `بہت` unshaped, and
+  classified U+06D2 YEH BARREE as dual-joining.  Marks are transparent
+  by general category, and a non-joining character such as a space now
+  ends a joining sequence instead of being stepped over like a mark.
+- Contextual substitution records address the glyphs the input sequence
+  actually matched.  `fontsloth-shape--apply-chain-records` mapped a
+  record's sequence index to the raw buffer offset `index + n`, so
+  records landed on marks the match had skipped, and the scan resumed
+  one glyph in instead of past the input.  Noto Nastaliq Urdu's
+  connector rules therefore re-fired on the same connector
+  (`r150` -> `r400` -> `r550` -> `r700`) and its trailing-connector
+  cleanup never ran.
 
 * 0.21.1
 

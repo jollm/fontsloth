@@ -191,7 +191,28 @@
      :text "é")
     (:label "latin-no-composition"
      :font "NotoSans-Regular-subset.otf"
-     :text "q́"))
+     :text "q́")
+    (:label "nastaliq-word"
+     :font "NotoNastaliqUrdu-Regular-subset.otf"
+     :text "سلام")
+    (:label "nastaliq-lam-alef-word"
+     :font "NotoNastaliqUrdu-Regular-subset.otf"
+     :text "السلام")
+    (:label "nastaliq-heh-goal"
+     :font "NotoNastaliqUrdu-Regular-subset.otf"
+     :text "بہت")
+    (:label "nastaliq-connector-chain"
+     :font "NotoNastaliqUrdu-Regular-subset.otf"
+     :text "ببب")
+    (:label "nastaliq-kaf-word"
+     :font "NotoNastaliqUrdu-Regular-subset.otf"
+     :text "کتاب")
+    (:label "nastaliq-noonghunna"
+     :font "NotoNastaliqUrdu-Regular-subset.otf"
+     :text "میں")
+    (:label "nastaliq-two-words"
+     :font "NotoNastaliqUrdu-Regular-subset.otf"
+     :text "میں نے"))
   "Shaping cases compared against hb-shape.
 Each case is a plist with :label, :font, :text, and optionally
 :feature-tags (fontsloth overrides), :hb-features, and :hb-direction.")
