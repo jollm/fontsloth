@@ -429,6 +429,10 @@ previous unit's start, so no shaped glyph is dropped."
                                 (cons 'font-index font-index)
                                 (cons 'font font)
                                 (cons 'real t)
+                                (cons 'x-offset
+                                      (fontsloth-shape-glyph-x-offset glyph))
+                                (cons 'y-offset
+                                      (fontsloth-shape-glyph-y-offset glyph))
                                 (cons 'display-character
                                       (alist-get 'display-character
                                                  (aref infos unit-start)))
@@ -612,6 +616,18 @@ font, bidi level, and non-real-glyph boundaries."
                                 (advance (round advance-width))
                                 (display-character
                                  (alist-get 'display-character unit))
+                                (dx (if (and unit selected-font)
+                                        (round (* (or (alist-get 'x-offset unit) 0)
+                                                  (/ px
+                                                     (fontsloth-font-units-per-em
+                                                      selected-font))))
+                                      0))
+                                (dy (if (and unit selected-font)
+                                        (round (* (or (alist-get 'y-offset unit) 0)
+                                                  (/ px
+                                                     (fontsloth-font-units-per-em
+                                                      selected-font))))
+                                      0))
                                 (should-kern? (and horizontal-kern?
                                                    (not line-start?) prev-char
                                                    prev-real?
@@ -634,8 +650,8 @@ font, bidi level, and non-real-glyph boundaries."
                                              selected-font))
                        :parent character
                        :x (floor (+ (fontsloth-layout-current-pos layout)
-                                    xmin kern))
-                       :y y
+                                    xmin kern dx))
+                       :y (+ y dy)
                        :width width
                        :height height
                        :char-data char-data
@@ -644,7 +660,7 @@ font, bidi level, and non-real-glyph boundaries."
                        :bidi-level level
                        :bidi-base-level base
                        :advance advance
-                       :x-offset (+ xmin kern)
+                       :x-offset (+ xmin kern dx)
                        :user-data user-data)
                       (fontsloth-layout-glyphs layout))
                      (setf (fontsloth-layout-current-pos layout)

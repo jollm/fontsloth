@@ -45,7 +45,11 @@
            :documentation "Logical index of the first source character.")
   (ligature? nil :type 'boolean)
   (joining nil :type 'symbol
-           :documentation "Arabic joining form this glyph came from."))
+           :documentation "Arabic joining form this glyph came from.")
+  (x-offset 0 :type 'number
+            :documentation "GPOS mark attachment x offset, in font units.")
+  (y-offset 0 :type 'number
+            :documentation "GPOS mark attachment y offset, in font units."))
 
 (defconst fontsloth-shape-default-feature-tags '("ccmp" "calt" "liga" "rlig")
   "GSUB feature tags enabled when no override is given.")
@@ -274,7 +278,9 @@ The result is a vector; an empty vector means the glyph is deleted."
    :glyph-id glyph-id
    :cluster (fontsloth-shape-glyph-cluster glyph)
    :ligature? (fontsloth-shape-glyph-ligature? glyph)
-   :joining (fontsloth-shape-glyph-joining glyph)))
+   :joining (fontsloth-shape-glyph-joining glyph)
+   :x-offset (fontsloth-shape-glyph-x-offset glyph)
+   :y-offset (fontsloth-shape-glyph-y-offset glyph)))
 
 (defun fontsloth-shape--apply-single-substitute (glyph substitute)
   "Return GLYPH with its glyph id replaced by SUBSTITUTE."
@@ -282,7 +288,9 @@ The result is a vector; an empty vector means the glyph is deleted."
    :glyph-id substitute
    :cluster (fontsloth-shape-glyph-cluster glyph)
    :ligature? (fontsloth-shape-glyph-ligature? glyph)
-   :joining (fontsloth-shape-glyph-joining glyph)))
+   :joining (fontsloth-shape-glyph-joining glyph)
+   :x-offset (fontsloth-shape-glyph-x-offset glyph)
+   :y-offset (fontsloth-shape-glyph-y-offset glyph)))
 
 (defun fontsloth-shape-apply-single-lookup (glyphs lookup)
   "Apply GSUB type-1 LOOKUP to GLYPHS and return the shaped glyph list."
@@ -976,6 +984,74 @@ LOOKUP-LIST resolves the substitution records of contextual lookups."
       (setq result (fontsloth-shape-apply-lookup
                     result lookup lookup-list)))))
 
+(defun fontsloth-shape--gpos-lookups (data script lang)
+  "Return GPOS lookups for the mark and mkmk features."
+  (when-let* ((lang-sys (fontsloth-otf-typo-gpos-get-lang-sys-table
+                         script lang data))
+              (feature-indices (alist-get 'feature-indices lang-sys))
+              (feature-list (fontsloth-otf--get-table-value
+                             'feature-list "GPOS" data))
+              (features (alist-get 'features feature-list))
+              (lookups (alist-get 'lookups
+                                  (fontsloth-otf--get-table-value
+                                   'lookup-list "GPOS" data))))
+    (let (indices)
+      (cl-loop for feature-index in (append feature-indices nil)
+               for feature = (and (< feature-index (length features))
+                                  (aref features feature-index))
+               for tag = (and feature (alist-get 'tag feature))
+               when (member tag '("mark" "mkmk"))
+               do (setq indices
+                        (append indices
+                                (append (alist-get 'lookup-indices feature)
+                                        nil))))
+      (cl-loop for lookup-index in (sort (delete-dups indices) #'<)
+               for lookup = (and (< lookup-index (length lookups))
+                                 (aref lookups lookup-index))
+               when lookup collect lookup))))
+
+(defun fontsloth-shape--previous-base (glyphs index)
+  "Return the index of the non-mark glyph before mark INDEX, or nil."
+  (cl-loop for j from (1- index) downto 0
+           for glyph = (nth j glyphs)
+           unless (= 3 (fontsloth-shape--glyph-class
+                        (fontsloth-shape-glyph-glyph-id glyph)))
+           return j))
+
+(defun fontsloth-shape--apply-mark-to-base-at (glyphs index lookup)
+  "Attach the mark at INDEX to its base using LOOKUP's type-4 subtables.
+Return non-nil when an offset was applied."
+  (when (= 4 (alist-get 'lookup-type lookup))
+    (let* ((glyph (nth index glyphs))
+           (mark-id (fontsloth-shape-glyph-glyph-id glyph))
+           (base-index (fontsloth-shape--previous-base glyphs index))
+           (base-id (and base-index
+                         (fontsloth-shape-glyph-glyph-id
+                          (nth base-index glyphs)))))
+      (cl-loop for subtable across (alist-get 'subtables lookup)
+               for offset = (and subtable base-id
+                                 (fontsloth-shape--mark-to-base-offset
+                                  subtable mark-id base-id))
+               when offset
+               do (setcar (nthcdr index glyphs)
+                          (fontsloth-shape-glyph-create
+                           :glyph-id mark-id
+                           :cluster (fontsloth-shape-glyph-cluster glyph)
+                           :ligature? (fontsloth-shape-glyph-ligature? glyph)
+                           :joining (fontsloth-shape-glyph-joining glyph)
+                           :x-offset (car offset)
+                           :y-offset (cdr offset)))
+               and return t))))
+
+(defun fontsloth-shape-apply-mark-attachment (glyphs lookups)
+  "Attach mark glyphs in GLYPHS with GPOS LOOKUPS.
+Only GPOS mark-to-base lookups are applied for now."
+  (let ((result (copy-sequence glyphs)))
+    (dotimes (index (length result))
+      (dolist (lookup lookups)
+        (fontsloth-shape--apply-mark-to-base-at result index lookup)))
+    result))
+
 (defun fontsloth-shape-glyphs (font text &optional script lang feature-tags)
   "Return shape glyphs for TEXT using FONT's GSUB lookups.
 SCRIPT and LANG select the GSUB language system.  FEATURE-TAGS is an
@@ -998,8 +1074,11 @@ when listed in `fontsloth-shape-default-feature-tags'."
                        'lookups
                        (fontsloth-otf--get-table-value
                         'lookup-list "GSUB" data)))
-         (lookups (fontsloth-shape--lookups data script lang feature-tags)))
-    (fontsloth-shape-apply-lookups glyphs lookups lookup-list)))
+         (lookups (fontsloth-shape--lookups data script lang feature-tags))
+         (gpos (fontsloth-shape--gpos-lookups data script lang)))
+    (fontsloth-shape-apply-mark-attachment
+     (fontsloth-shape-apply-lookups glyphs lookups lookup-list)
+     gpos)))
 
 (defconst fontsloth-shape-script-tags
   '((latin . "latn") (greek . "grek") (cyrillic . "cyrl")

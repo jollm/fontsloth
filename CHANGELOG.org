@@ -49,6 +49,11 @@
   spec now parses the flat classCount x baseCount anchor array.  A new
   `fontsloth-shape--mark-to-base-offset` helper computes the
   (dx . dy) offset between a mark and base anchor pair.
+- GPOS mark attachment application: the shaper selects `mark` and
+  `mkmk` GPOS lookups, walks each mark to its preceding base, and stores
+  the mark-to-base offset on the shaped glyph.  Layout carries those
+  offsets into its glyph units, scales them from font units, and applies
+  them to the positioned x/y coordinates.
 - Layout splits shaping runs at script boundaries and passes each run's
   OpenType script tag, so Arabic defaults apply without relying on
   text inference.
