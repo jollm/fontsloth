@@ -279,6 +279,43 @@ See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-t
     (_ type (fontsloth-otf-typo--make-single-pos-spec offset single-pos-format)))
   "A spec for a GPOS single adjustment positioning lookup subtable.")
 
+(defun fontsloth-otf-typo--make-cursive-pos-spec (offset format)
+  "Given cursive attachment subtable OFFSET and FORMAT, return a spec.
+See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-type-3-cursive-attachment-positioning-subtable'"
+  (cl-case format
+    (1 (bindat-type
+         (offset-base unit bindat-idx)
+         (coverage-offset uint 16)
+         (entry-exit-count uint 16)
+         (entry-exit-records
+          vec entry-exit-count type
+          (bindat-type
+            (entry-anchor-offset uint 16)
+            (entry-anchor type
+                          (if (= 0 entry-anchor-offset)
+                              (bindat-type unit nil)
+                            (fontsloth-otf-typo--offset-spec
+                             (+ offset-base entry-anchor-offset)
+                             fontsloth-otf-typo--anchor-spec)))
+            (exit-anchor-offset uint 16)
+            (exit-anchor type
+                         (if (= 0 exit-anchor-offset)
+                             (bindat-type unit nil)
+                           (fontsloth-otf-typo--offset-spec
+                            (+ offset-base exit-anchor-offset)
+                            fontsloth-otf-typo--anchor-spec)))))
+         (coverage type (fontsloth-otf-typo--offset-spec
+                         (+ offset-base coverage-offset)
+                         fontsloth-otf-typo--coverage-spec))))
+    (t (bindat-type unit nil))))
+
+(defvar fontsloth-otf-typo--cursive-pos-spec
+  (bindat-type
+    (offset unit bindat-idx)
+    (cursive-pos-format uint 16)
+    (_ type (fontsloth-otf-typo--make-cursive-pos-spec offset cursive-pos-format)))
+  "A spec for a GPOS cursive attachment positioning lookup subtable.")
+
 (defvar fontsloth-otf-typo--pair-set-specs (make-hash-table :test 'equal)
   "Cache of GPOS pair set specs by value format pair.")
 
@@ -527,6 +564,7 @@ loaded.  GSUB lookups are parsed separately."
       (let ((spec
              (cl-case lookup-type
                (1 fontsloth-otf-typo--single-pos-spec)
+               (3 fontsloth-otf-typo--cursive-pos-spec)
                (2 fontsloth-otf-typo--pair-pos-spec)
                (5 (fontsloth-otf-typo--make-mark-to-ligature-spec))
                (6 (fontsloth-otf-typo--make-mark-to-mark-spec))

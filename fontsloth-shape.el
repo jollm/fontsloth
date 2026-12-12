@@ -1487,6 +1487,82 @@ advance, the fields HarfBuzz applies for a type-1 lookup."
                                      (or (alist-get 'x-advance value) 0)))))))))
     result))
 
+(defun fontsloth-shape--cursive-anchors (subtable glyph-id)
+  "Return (ENTRY . EXIT) anchors for GLYPH-ID in SUBTABLE, or nil.
+Either side is nil when the glyph has no anchor there."
+  (let ((index (fontsloth-shape--coverage-index
+                (alist-get 'coverage subtable) glyph-id)))
+    (when index
+      (let ((records (alist-get 'entry-exit-records subtable)))
+        (when (< index (length records))
+          (let ((record (aref records index)))
+            (cons (alist-get 'entry-anchor record)
+                  (alist-get 'exit-anchor record))))))))
+
+(defun fontsloth-shape--cursive-pair (lookups glyph next)
+  "Return (EXIT . ENTRY) anchors joining GLYPH to NEXT, or nil."
+  (cl-loop for lookup in lookups
+           when (= 3 (alist-get 'lookup-type lookup))
+           thereis
+           (cl-loop
+            for subtable across (alist-get 'subtables lookup)
+               for anchors = (and subtable
+                                  (fontsloth-shape--cursive-anchors
+                                   subtable
+                                   (fontsloth-shape-glyph-glyph-id glyph)))
+               for next-anchors = (and anchors (cdr anchors)
+                                       (fontsloth-shape--cursive-anchors
+                                        subtable
+                                        (fontsloth-shape-glyph-glyph-id next)))
+               when (and (cdr anchors) (car next-anchors))
+               return (cons (cdr anchors) (car next-anchors)))))
+
+(defun fontsloth-shape--with-adjustments (glyph x-advance y-offset)
+  "Return GLYPH with X-ADVANCE and Y-OFFSET added."
+  (fontsloth-shape-glyph-create
+   :glyph-id (fontsloth-shape-glyph-glyph-id glyph)
+   :cluster (fontsloth-shape-glyph-cluster glyph)
+   :source (fontsloth-shape-glyph-source glyph)
+   :form (fontsloth-shape-glyph-form glyph)
+   :inserted? (fontsloth-shape-glyph-inserted? glyph)
+   :ligature? (fontsloth-shape-glyph-ligature? glyph)
+   :joining (fontsloth-shape-glyph-joining glyph)
+   :x-offset (fontsloth-shape-glyph-x-offset glyph)
+   :y-offset (+ (fontsloth-shape-glyph-y-offset glyph) y-offset)
+   :components (fontsloth-shape-glyph-components glyph)
+   :x-advance (+ (fontsloth-shape-glyph-x-advance glyph) x-advance)))
+
+(defun fontsloth-shape-apply-cursive (glyphs lookups data)
+  "Apply GPOS cursive attachment LOOKUPS to adjacent glyphs in GLYPHS.
+A glyph's exit anchor joins the next glyph's entry anchor: the advance
+changes so the anchors meet and the next glyph shifts vertically to
+match, which is how HarfBuzz applies the `curs' feature.  DATA supplies
+the horizontal advances that the adjustment replaces."
+  (let ((result (copy-sequence glyphs)))
+    (dotimes (index (1- (length result)))
+      (let* ((glyph (nth index result))
+             (next (nth (1+ index) result))
+             (pair (fontsloth-shape--cursive-pair lookups glyph next)))
+        (when pair
+          (let* ((exit (car pair))
+                 (entry (cdr pair))
+                 (exit-x (alist-get 'x-coord exit))
+                 (exit-y (alist-get 'y-coord exit))
+                 (entry-x (alist-get 'x-coord entry))
+                 (entry-y (alist-get 'y-coord entry))
+                 (advance (fontsloth-shape--glyph-advance glyph data))
+                 (adjustment (- (+ entry-x
+                                   (fontsloth-shape-glyph-x-offset next))
+                                exit-x
+                                (fontsloth-shape-glyph-x-offset glyph)
+                                advance)))
+            (setcar (nthcdr index result)
+                    (fontsloth-shape--with-adjustments glyph adjustment 0))
+            (setcar (nthcdr (1+ index) result)
+                    (fontsloth-shape--with-adjustments
+                     next 0 (- exit-y entry-y)))))))
+    result))
+
 (defun fontsloth-shape-apply-mark-attachment (glyphs lookups &optional data rtl?)
   "Attach mark glyphs in GLYPHS with GPOS LOOKUPS.
 DATA supplies the glyph advances used to finish the offsets.  When it is
@@ -2047,7 +2123,10 @@ that question separately."
          (pair-lookups
           (and (fontsloth-shape-feature-value "kern" feature-tags '("kern"))
                (fontsloth-shape--gpos-feature-lookups
-                data script lang '("kern" "dist")))))
+                data script lang '("kern" "dist"))))
+         (curs-lookups
+          (fontsloth-shape--gpos-feature-lookups
+           data script lang '("curs"))))
     (let ((shaped glyphs))
       (if (not indic?)
           (setq shaped (fontsloth-shape-apply-lookup-stages
@@ -2075,9 +2154,11 @@ that question separately."
                       shaped shaped-text syllable-of))
         (setq shaped (fontsloth-shape--reorder-reph shaped syllable-of)))
       (fontsloth-shape-apply-mark-attachment
-       (fontsloth-shape-apply-single-pos
-        (fontsloth-shape-apply-kern shaped pair-lookups)
-        pair-lookups)
+       (fontsloth-shape-apply-cursive
+        (fontsloth-shape-apply-single-pos
+         (fontsloth-shape-apply-kern shaped pair-lookups)
+         pair-lookups)
+        curs-lookups data)
        gpos
        data
        (and (member script fontsloth-shape-rtl-scripts) t)))))

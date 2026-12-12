@@ -1207,5 +1207,37 @@ which is how HarfBuzz applies a type-1 lookup."
     (should (= 10 (fontsloth-shape-glyph-x-advance (nth 0 output))))
     (should (= 20 (fontsloth-shape-glyph-x-advance (nth 1 output))))))
 
+(ert-deftest fontsloth-shape-test-cursive-attachment ()
+  "A cursive exit anchor joins the next glyph's entry anchor.
+The advance is shortened by the anchor gap and the next glyph shifts
+vertically so the anchors meet, the horizontal case HarfBuzz applies for
+the curs feature."
+  (let* ((records
+          (vector
+           (list (cons 'entry-anchor nil)
+                 (cons 'exit-anchor (list (cons 'x-coord 100)
+                                          (cons 'y-coord 10))))
+           (list (cons 'entry-anchor (list (cons 'x-coord 20)
+                                           (cons 'y-coord 0)))
+                 (cons 'exit-anchor nil))))
+         (subtable (list (cons 'cursive-pos-format 1)
+                         (cons 'coverage
+                               (list (cons 'format 1)
+                                     (cons 'glyph-count 2)
+                                     (cons 'glyphs (vector 1 2))))
+                         (cons 'entry-exit-records records)))
+         (lookup (list (cons 'lookup-type 3)
+                       (cons 'subtables (vector subtable))))
+         (glyphs (list (fontsloth-shape-glyph-create :glyph-id 1 :cluster 0)
+                       (fontsloth-shape-glyph-create :glyph-id 2 :cluster 1))))
+    (cl-letf (((symbol-function 'fontsloth-shape--glyph-advance)
+               (lambda (_glyph _data) 50)))
+      (let ((output (fontsloth-shape-apply-cursive glyphs (list lookup) nil)))
+        ;; 20 (entry x) - 100 (exit x) - 50 (advance) = -130.
+        (should (= -130 (fontsloth-shape-glyph-x-advance (nth 0 output))))
+        ;; 10 (exit y) - 0 (entry y) shifts the next glyph up.
+        (should (= 10 (fontsloth-shape-glyph-y-offset (nth 1 output))))
+        (should (= 0 (fontsloth-shape-glyph-x-advance (nth 1 output))))))))
+
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here

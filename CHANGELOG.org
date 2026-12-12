@@ -88,6 +88,11 @@
   shapes as `é` when the font has it, while `q` plus U+0301 stays two
   glyphs.  Each output character keeps the original text index, so
   clusters still point at the source.
+- GPOS type-3 cursive attachment is parsed and applied for the `curs`
+  feature: a glyph's exit anchor joins the next glyph's entry anchor, so
+  the advance changes so the anchors meet and the next glyph shifts
+  vertically to match, the horizontal case HarfBuzz handles.  The
+  subtable keeps the entry and exit anchors of every covered glyph.
 - GPOS type-1 single adjustment lookups (formats 1 and 2) are parsed and
   applied: a value record's placement shifts the glyph offset and its
   advance adjusts the advance, the fields HarfBuzz applies for a type-1
