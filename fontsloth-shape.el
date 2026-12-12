@@ -90,6 +90,46 @@ after reordering.  The stage boundaries matter because a later feature
 must not be applied by an earlier lookup's index.  Syllable analysis is
 not implemented yet, so each stage applies to the whole run.")
 
+(defconst fontsloth-shape-use-scripts
+  '("khmr")
+  "OpenType script tags shaped with the Universal Shaping Engine stages.
+HarfBuzz routes these scripts through its USE shaper, whose syllable
+model and feature order differ from the Indic one.  A script belongs
+here once its cases are validated against HarfBuzz, because the staged
+path changes its output.")
+
+(defconst fontsloth-shape-use-feature-stages
+  '(("locl" "ccmp")
+    ("rkrf" "abvf" "blwf" "half" "pstf" "vatu" "cjct" "rphf" "pref")
+    ("abvs" "blws" "psts" "haln")
+    ("rlig" "calt" "clig" "liga" "rclt"))
+  "GSUB feature tags for USE scripts, grouped by application stage.
+These are HarfBuzz's USE groups: composition first, then the features
+that build conjuncts, half forms, and subjoined forms, then the
+presentation features that act within a syllable, and last the generic
+ligature and contextual set.")
+
+(defconst fontsloth-shape-use-feature-tags
+  (delete-dups (apply #'append fontsloth-shape-use-feature-stages))
+  "GSUB feature tags enabled by default for USE scripts.
+The application order comes from `fontsloth-shape-use-feature-stages'.")
+
+(defconst fontsloth-shape--use-decompositions
+  '((#x17BE #x17C1) (#x17BF #x17C1) (#x17C0 #x17C1)
+    (#x17C4 #x17C1) (#x17C5 #x17C1))
+  "Two-part USE vowel signs and the pre-base part they split into.
+Khmer stores these as one code point, but the USE shaper splits off a
+pre-base E-part so it can lead the syllable.  The sign itself stays as the
+right part and the `psts' feature fuses it with the base.")
+
+(defconst fontsloth-shape--use-reordering-consonants
+  '(("khmr" . (#x179A)))
+  "Letters that lead their syllable after a stacker.
+A USE syllable whose stacker (coeng, virama) is followed by one of these
+letters is reordered before any substitution runs, so the `pref' feature
+fuses the pair into the pre-base form in place.  Khmer COENG + RA is the
+case this covers.")
+
 (defconst fontsloth-shape-indic2-script-tags
   '(("deva" . "dev2") ("beng" . "bng2") ("guru" . "gur2") ("gujr" . "gjr2")
     ("orya" . "ory2") ("taml" . "tml2") ("telu" . "tel2")
@@ -117,6 +157,8 @@ The application order comes from `fontsloth-shape-indic-feature-stages'.")
   (cond ((equal script "arab") fontsloth-shape-arabic-feature-tags)
         ((member script fontsloth-shape-indic-scripts)
          fontsloth-shape-indic-feature-tags)
+        ((member script fontsloth-shape-use-scripts)
+         fontsloth-shape-use-feature-tags)
         (t fontsloth-shape-default-feature-tags)))
 
 (defvar fontsloth-shape--nested-depth 0
@@ -311,9 +353,11 @@ group they sit between.  Every other script returns one stage holding
 all the enabled features."
   (mapcar (lambda (tags)
             (fontsloth-shape--lookups data script lang feature-tags tags))
-          (if (member script fontsloth-shape-indic-scripts)
-              fontsloth-shape-indic-feature-stages
-            (list nil))))
+          (cond ((member script fontsloth-shape-indic-scripts)
+                 fontsloth-shape-indic-feature-stages)
+                ((member script fontsloth-shape-use-scripts)
+                 fontsloth-shape-use-feature-stages)
+                (t (list nil)))))
 
 (defun fontsloth-shape-apply-lookup-stages (glyphs stages &optional lookup-list)
   "Apply GSUB lookup STAGES to GLYPHS in order.
@@ -1627,19 +1671,24 @@ character, matching HarfBuzz's default cluster level."
     ("taml" . (#x0BC6 #x0BC7 #x0BC8))
     ("telu" . (#x0C46)) ("knda" . (#x0CC6))
     ("mlym" . (#x0D46 #x0D47 #x0D48))
-    ("sinh" . (#x0DD9 #x0DDA #x0DDB)))
+    ("sinh" . (#x0DD9 #x0DDA #x0DDB))
+    ("khmr" . (#x17C1 #x17C2 #x17C3)))
   "Pre-base vowel signs per Indic script.
 Two-part vowel signs such as TAMIL VOWEL SIGN O are decomposed into their
-left and right parts before shaping, so only the left part is listed.")
+left and right parts before shaping, so only the left part is listed.
+USE scripts list the vowel signs that are stored in pre-base order
+themselves, such as Khmer VOWEL SIGN E.")
 
 (defun fontsloth-shape--indic-classic-tag (script)
   "Return SCRIPT's classic Indic tag, mapping Indic2 tags back."
   (or (car (rassoc script fontsloth-shape-indic2-script-tags)) script))
 
 (defun fontsloth-shape--indic-halant-p (character)
-  "Return non-nil when CHARACTER is an Indic halant (virama)."
+  "Return non-nil when CHARACTER is a halant, virama, or stacker.
+Khmer spells its stacker COENG rather than VIRAMA, and the syllable and
+reordering rules treat it the same way."
   (let ((name (get-char-code-property character 'name)))
-    (and name (string-match-p "VIRAMA\\|HALANT\\|AL-LAKUNA" name))))
+    (and name (string-match-p "VIRAMA\\|HALANT\\|AL-LAKUNA\\|COENG" name))))
 
 (defun fontsloth-shape--indic-mark-character-p (character)
   "Return non-nil when CHARACTER is a combining mark or a joiner."
@@ -1733,19 +1782,34 @@ maps each index of the result to the original text."
       (cons (apply #'string (nreverse result))
             (vconcat (nreverse result-sources))))))
 
-(defun fontsloth-shape--decomposed-text (font text)
+(defun fontsloth-shape--use-decomposition (font character)
+  "Return the parts CHARACTER should be shaped from in a USE run.
+A two-part vowel sign splits into its pre-base part and the sign itself
+when the font maps both, which is what HarfBuzz's USE shaper requires
+before it splits one."
+  (when-let* ((left (cadr (assq character fontsloth-shape--use-decompositions)))
+              ((fontsloth-font-glyph-id font left))
+              ((fontsloth-font-glyph-id font character)))
+    (list left character)))
+
+(defun fontsloth-shape--decomposed-text (font text &optional script)
   "Return (TEXT . SOURCE-OF) splitting the characters FONT should split.
 Two-part Indic vowel signs are single code points that render as a left
 and a right glyph, so they are split into their canonical parts.  A
-character the font cannot map is split as well.  SOURCE-OF maps each
-index of the result back to the original text, which keeps clusters
-pointing at the source."
-  (let (characters source-of)
+character the font cannot map is split as well.  USE scripts split their
+two-part vowel signs the way the USE shaper does.  See
+`fontsloth-shape--use-decompositions'.  SOURCE-OF maps each index of the
+result back to the original text, which keeps clusters pointing at the
+source."
+  (let ((use? (and (member script fontsloth-shape-use-scripts) t))
+        characters source-of)
     (dotimes (character-index (length text))
       (let* ((character (aref text character-index))
-             (parts (and (fontsloth-shape--decompose-p font character)
-                         (fontsloth-shape--canonical-decomposition
-                          character))))
+             (parts (if use?
+                        (fontsloth-shape--use-decomposition font character)
+                      (and (fontsloth-shape--decompose-p font character)
+                           (fontsloth-shape--canonical-decomposition
+                            character)))))
         (dolist (part (or parts (list character)))
           (push part characters)
           (push character-index source-of))))
@@ -2019,6 +2083,60 @@ glyph and the glyphs it crosses share the lowest cluster."
                           tail)))))
           (fontsloth-shape--glyph-syllable-blocks glyphs syllable-of))))
 
+(defun fontsloth-shape--use-reordering-pair-p (text first second script)
+  "Return non-nil when FIRST and SECOND lead their syllable in SCRIPT.
+FIRST is a stacker glyph and SECOND the letter it stacks, and SCRIPT
+lists that letter in `fontsloth-shape--use-reordering-consonants'."
+  (let ((stacker (aref text (fontsloth-shape-glyph-source first)))
+        (letter (aref text (fontsloth-shape-glyph-source second))))
+    (and (fontsloth-shape--indic-halant-p stacker)
+         (memq letter
+               (cdr (assoc script
+                           fontsloth-shape--use-reordering-consonants))))))
+
+(defun fontsloth-shape--reorder-use-block (block text script)
+  "Move BLOCK's pre-base items to the front the way the USE shaper does.
+Pre-base vowel signs lead in logical order, then a stacker plus
+reordering consonant pair, whose `pref' form fuses in place later.  A
+syllable that moves something shares one cluster, as HarfBuzz merges the
+glyphs it crosses."
+  (let (matras others)
+    (dolist (glyph block)
+      (if (fontsloth-shape--indic-left-matra-p
+           script (aref text (fontsloth-shape-glyph-source glyph)))
+          (push glyph matras)
+        (push glyph others)))
+    (setq matras (nreverse matras)
+          others (nreverse others))
+    (let ((pair nil)
+          (cell others))
+      (while (and cell (null pair))
+        (let ((first (car cell))
+              (second (cadr cell)))
+          (when (and second
+                     (fontsloth-shape--use-reordering-pair-p
+                      text first second script))
+            (setq pair (list first second))))
+        (setq cell (cdr cell)))
+      (if (or matras pair)
+          (let ((rest (if pair
+                          (cl-remove-if (lambda (glyph) (memq glyph pair))
+                                        others)
+                        others)))
+            (fontsloth-shape--merge-cluster-range
+             (append matras pair rest)))
+        others))))
+
+(defun fontsloth-shape--reorder-use (glyphs text syllable-of script)
+  "Reorder each USE syllable of GLYPHS before any GSUB lookup runs.
+HarfBuzz's USE shaper reorders within the syllable at setup time, so the
+substitutions see pre-base vowels and a reordering stacker pair already
+at the front of their syllable."
+  (apply #'append
+         (mapcar (lambda (block)
+                   (fontsloth-shape--reorder-use-block block text script))
+                 (fontsloth-shape--glyph-syllable-blocks glyphs syllable-of))))
+
 (defun fontsloth-shape--merge-indic-mark-clusters (glyphs text syllable-of)
   "Give each combining mark glyph the cluster of the glyph before it.
 Only glyphs from the same syllable merge, so a mark that starts a
@@ -2089,14 +2207,17 @@ nil or 0 disables it.  Tags without an entry are enabled with value 1
 when listed in `fontsloth-shape-default-feature-tags'.
 
 GSUB lookups are applied in stages: Indic scripts use
-`fontsloth-shape-indic-feature-stages', other scripts apply every
-enabled feature in lookup-index order.  Indic runs are also segmented
+`fontsloth-shape-indic-feature-stages', USE scripts use
+`fontsloth-shape-use-feature-stages', and other scripts apply every
+enabled feature in lookup-index order.  Complex runs are also segmented
 into syllables, a syllable with no base gets a dotted circle, pre-base
 matras and pre-base reordering consonants move to the front of the
 syllable between the conjunct and presentation stages, and a reph moves
 after the syllable's base at the end, as HarfBuzz does.  Two-part vowel
 signs are split into their parts when the font has no glyph for the
-composed character.  GPOS `kern' lookups apply unless FEATURE-TAGS
+composed character.  USE runs reorder pre-base vowels and a stacker plus
+reordering consonant to the front of their syllable before any lookup
+runs.  GPOS `kern' lookups apply unless FEATURE-TAGS
 disables \"kern\".  See `fontsloth-shape-gpos-kern-applied-p' for asking
 that question separately."
   (let* ((data (fontsloth--font-data font))
@@ -2105,8 +2226,10 @@ that question separately."
                      (fontsloth-shape--script-from-characters text)))
          (fontsloth-shape--gdef (fontsloth-shape--gdef-tables data))
          (indic? (and (member script fontsloth-shape-indic-scripts) t))
-         (normalized (if indic?
-                         (fontsloth-shape--decomposed-text font text)
+         (use? (and (member script fontsloth-shape-use-scripts) t))
+         (complex? (or indic? use?))
+         (normalized (if complex?
+                         (fontsloth-shape--decomposed-text font text script)
                        (fontsloth-shape--normalized-text font text)))
          (shaped-text (car normalized))
          (source-of (cdr normalized))
@@ -2131,9 +2254,9 @@ that question separately."
                         'lookup-list "GSUB" data)))
          (stages (fontsloth-shape--lookup-stages
                   data script lang feature-tags))
-         (syllables (and indic?
+         (syllables (and complex?
                          (fontsloth-shape--indic-syllables shaped-text)))
-         (syllable-of (and indic?
+         (syllable-of (and complex?
                            (fontsloth-shape--syllable-start-vector
                             shaped-text syllables)))
          (bases (and indic?
@@ -2147,9 +2270,20 @@ that question separately."
           (fontsloth-shape--gpos-feature-lookups
            data script lang '("curs"))))
     (let ((shaped glyphs))
-      (if (not indic?)
-          (setq shaped (fontsloth-shape-apply-lookup-stages
-                        shaped stages lookup-list))
+      (cond
+       (use?
+        ;; The USE shaper reorders inside each syllable before any
+        ;; substitution runs, so the presentation features see the
+        ;; pre-base vowels and the stacker pair at the front.
+        (setq shaped (fontsloth-shape--insert-dotted-circles
+                      shaped shaped-text syllable-of font))
+        (setq shaped (fontsloth-shape--reorder-use
+                      shaped shaped-text syllable-of script))
+        (setq shaped (fontsloth-shape-apply-lookup-stages
+                      shaped stages lookup-list))
+        (setq shaped (fontsloth-shape--merge-indic-mark-clusters
+                      shaped shaped-text syllable-of)))
+       (indic?
         ;; HarfBuzz's pause points: a dotted circle first, then the
         ;; conjunct and half forms, then the pre-base matras and
         ;; pre-base reordering consonants, then the presentation features.
@@ -2172,6 +2306,9 @@ that question separately."
         (setq shaped (fontsloth-shape--merge-indic-mark-clusters
                       shaped shaped-text syllable-of))
         (setq shaped (fontsloth-shape--reorder-reph shaped syllable-of)))
+       (t
+        (setq shaped (fontsloth-shape-apply-lookup-stages
+                      shaped stages lookup-list))))
       (fontsloth-shape-apply-mark-attachment
        (fontsloth-shape-apply-cursive
         (fontsloth-shape-apply-single-pos

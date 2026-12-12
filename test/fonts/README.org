@@ -179,6 +179,38 @@ renumbered).  Between them the cases cover isolated, initial, medial,
 and final forms, the lam-alef ligatures, U+06C1 HEH GOAL, U+06BA NOON
 GHUNNA, the =rlig= connector chain, and two words separated by a space.
 
+* Noto Sans Khmer subset
+
+=NotoSansKhmer-Regular-subset.otf= is a subset of Noto Sans Khmer 2.004,
+used for the Universal Shaping Engine pilot.  Khmer exercises the parts
+of the USE model that the Indic path does not: COENG (U+17D2) stacks a
+consonant and stays in the syllable, a stacker plus RA (U+179A) leads
+the syllable and the `pref' feature fuses that pair into the subjoined
+RA, `blwf' builds the other subscripts, and the two-part vowel signs
+(U+17BE..U+17C0, U+17C4..U+17C5) split into a pre-base E-part plus the
+sign itself.  It keeps the Khmer block, every layout feature, and the
+characters the goldens need.  It is redistributed under the SIL Open
+Font License 1.1.  See =OFL.txt=.
+
+Copyright 2022 The Noto Project Authors
+(https://github.com/notofonts/khmer).
+
+Regenerate from =NotoSansKhmer-Regular.otf= with:
+
+#+begin_src shell
+pyftsubset NotoSansKhmer-Regular.otf \
+  --output-file=test/fonts/NotoSansKhmer-Regular-subset.otf \
+  --unicodes='U+0020,U+1780-17DD,U+200C,U+200D,U+25CC' \
+  --layout-features='*' \
+  --name-IDs='*' --name-legacy --name-languages='*' \
+  --glyph-names --notdef-outline --recommended-glyphs
+#+end_src
+
+The subset shapes identically to the source font (only glyph ids are
+renumbered).  Keeping the whole block matters: pruning the characters
+the cases do not use also prunes the `psts' rules that fuse a base with
+the right half of a two-part vowel.
+
 * Noto Sans Devanagari subset
 
 =NotoSansDevanagari-Regular-subset.otf= is a subset of Noto Sans

@@ -39,6 +39,23 @@
   only on glyphs whose Arabic joining form matches, including in
   contextual and reverse-chain scans.  Shaped glyphs carry the joining
   form of their source character.
+- Universal Shaping Engine path, piloted on Khmer.  `fontsloth-shape-use-scripts`
+  names the scripts routed through `fontsloth-shape-use-feature-stages`
+  (HarfBuzz's USE feature groups) instead of the default
+  apply-every-feature-in-lookup-order path, and USE runs are segmented
+  into syllables the same way Indic runs are.  A USE syllable is
+  reordered before any lookup runs, so a pre-base vowel sign and a
+  stacker plus reordering consonant (Khmer COENG + RA) lead it.  The
+  `pref` feature then fuses the pair in place, and the `blwf` subscripts
+  stay with the base.  Two-part USE vowel signs split into a pre-base
+  E-part plus the sign itself, as HarfBuzz's USE shaper does.  Halant
+  detection recognises Khmer's COENG spelling of the stacker.
+- Noto Sans Khmer shaping fixture and goldens: a subset of Noto Sans
+  Khmer 2.004 and twelve `hb-shape` cases covering the `pref`
+  reordering, `blwf` subscripts, two-part vowels, and two-syllable
+  words.  Ten match HarfBuzz exactly.  Two document gaps in the `psts`
+  interactions (`ស្មៅ`, `ខ្ញុំឈ្មោះ`) and are recorded as
+  `:expected-fail`.
 - Noto Nastaliq Urdu shaping fixture and goldens: a subset of Noto
   Nastaliq Urdu 4.000 and seven `hb-shape` cases covering Urdu joining,
   lam-alef ligatures, U+06C1 HEH GOAL, U+06BA NOON GHUNNA, the `rlig`

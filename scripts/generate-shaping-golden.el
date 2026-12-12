@@ -212,7 +212,43 @@
      :text "میں")
     (:label "nastaliq-two-words"
      :font "NotoNastaliqUrdu-Regular-subset.otf"
-     :text "میں نے"))
+     :text "میں نے")
+    (:label "khmer-pref-reorder"
+     :font "NotoSansKhmer-Regular-subset.otf"
+     :text "ក្រ")
+    (:label "khmer-pref-vowel"
+     :font "NotoSansKhmer-Regular-subset.otf"
+     :text "ស្រី")
+    (:label "khmer-blwf-subscript"
+     :font "NotoSansKhmer-Regular-subset.otf"
+     :text "ខ្មែរ")
+    (:label "khmer-two-syllables"
+     :font "NotoSansKhmer-Regular-subset.otf"
+     :text "ក្សត្រ")
+    (:label "khmer-two-part-vowel-oo"
+     :font "NotoSansKhmer-Regular-subset.otf"
+     :text "កោ")
+    (:label "khmer-two-part-vowel-oe"
+     :font "NotoSansKhmer-Regular-subset.otf"
+     :text "កើ")
+    (:label "khmer-word"
+     :font "NotoSansKhmer-Regular-subset.otf"
+     :text "ភាសា")
+    (:label "khmer-word-subscript"
+     :font "NotoSansKhmer-Regular-subset.otf"
+     :text "ខ្ញុំ")
+    (:label "khmer-word-final"
+     :font "NotoSansKhmer-Regular-subset.otf"
+     :text "ទឹក")
+    (:label "khmer-isolated"
+     :font "NotoSansKhmer-Regular-subset.otf"
+     :text "ជា")
+    (:label "khmer-psts-over-subscript"
+     :font "NotoSansKhmer-Regular-subset.otf"
+     :text "ស្មៅ")
+    (:label "khmer-phrase"
+     :font "NotoSansKhmer-Regular-subset.otf"
+     :text "ខ្ញុំឈ្មោះ"))
   "Shaping cases compared against hb-shape.
 Each case is a plist with :label, :font, :text, and optionally
 :feature-tags (fontsloth overrides), :hb-features, and :hb-direction.")
