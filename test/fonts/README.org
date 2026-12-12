@@ -14,18 +14,19 @@ dependency):
 python3 test/fonts/generate.py
 #+end_src
 
-| File                                  | Contents                                            |
-|---------------------------------------+-----------------------------------------------------|
-| =fontsloth-test.ttf=                    | TrueType: simple and composite glyf, cmap 4 and 12  |
-| =fontsloth-test.otf=                    | CFF1: cubic outlines, same cmap                     |
-| =fontsloth-test.woff=                   | WOFF1 wrapping =fontsloth-test.ttf=                   |
-| =fontsloth-test.ttc=                    | TTC containing the TTF face and the CFF face        |
-| =fontsloth-test-cff2.ttc=               | TTC containing the TTF face and a CFF2 face         |
-| =fontsloth-test-vf.ttf=                 | TrueType with an fvar wght axis and two instances   |
-| =fontsloth-test-kern.ttf=               | legacy =kern= table and GPOS =kern= feature, same pairs |
-| =NotoSansDevanagari-Regular-subset.otf= | Devanagari shaping fixture, Indic2 layout tables    |
-| =NotoSansTamil-Regular-subset.otf=      | Tamil shaping fixture, two-part vowel signs         |
+| File                                  | Contents                                              |
+|---------------------------------------+-------------------------------------------------------|
+| =fontsloth-test.ttf=                    | TrueType: simple and composite glyf, cmap 4 and 12    |
+| =fontsloth-test.otf=                    | CFF1: cubic outlines, same cmap                       |
+| =fontsloth-test.woff=                   | WOFF1 wrapping =fontsloth-test.ttf=                     |
+| =fontsloth-test.ttc=                    | TTC containing the TTF face and the CFF face          |
+| =fontsloth-test-cff2.ttc=               | TTC containing the TTF face and a CFF2 face           |
+| =fontsloth-test-vf.ttf=                 | TrueType with an fvar wght axis and two instances     |
+| =fontsloth-test-kern.ttf=               | legacy =kern= table and GPOS =kern= feature, same pairs   |
+| =NotoSansDevanagari-Regular-subset.otf= | Devanagari shaping fixture, Indic2 layout tables      |
+| =NotoSansTamil-Regular-subset.otf=      | Tamil shaping fixture, two-part vowel signs           |
 | =NotoSansMalayalam-Regular-subset.otf=  | Malayalam shaping fixture, `pref' and two-part vowels |
+| =NotoSansBengali-Regular-subset.otf=    | Bengali shaping fixture, word-initial `init' feature  |
 
 The synthetic fonts are original to this project and carry the same
 license as fontsloth.
@@ -222,3 +223,31 @@ pyftsubset NotoSansMalayalam-Regular.otf \
   --name-IDs='*' --name-legacy --name-languages='*' \
   --glyph-names --notdef-outline --recommended-glyphs
 #+end_src
+
+* Noto Sans Bengali subset
+
+=NotoSansBengali-Regular-subset.otf= is a subset of Noto Sans Bengali
+2.003, used for the word-initial =init= feature.  It registers =init= in
+the =bng2= language system with single substitutions for the =ে= and =ৈ=
+vowel signs, plus the characters and every layout feature the cases
+need.  It is redistributed under the SIL Open Font License 1.1.  See
+=OFL.txt=.
+
+Copyright 2022 The Noto Project Authors
+(https://github.com/notofonts/bengali).
+
+Regenerate from =NotoSansBengali-Regular.otf= with:
+
+#+begin_src shell
+pyftsubset NotoSansBengali-Regular.otf \
+  --output-file=test/fonts/NotoSansBengali-Regular-subset.otf \
+  --text='ককে কে ক্ষে' \
+  --unicodes='U+09C7-09C8,U+09CD,U+0995-0997,U+09B7,U+25CC,U+200C,U+200D,U+0020' \
+  --layout-features='*' \
+  --name-IDs='*' --name-legacy --name-languages='*' \
+  --glyph-names --notdef-outline --recommended-glyphs
+#+end_src
+
+HarfBuzz applies =init= to the first glyph of each whitespace-delimited
+word only, so =কে= uses the =init= form, the second syllable of =ককে=
+does not, and both words of =কে কে= do.

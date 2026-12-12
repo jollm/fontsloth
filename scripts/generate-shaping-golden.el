@@ -170,7 +170,19 @@
      :text "क्")
     (:label "malayalam-halant-only"
      :font "NotoSansMalayalam-Regular-subset.otf"
-     :text "ക്"))
+     :text "ക്")
+    (:label "bengali-init"
+     :font "NotoSansBengali-Regular-subset.otf"
+     :text "কে")
+    (:label "bengali-init-second-syllable"
+     :font "NotoSansBengali-Regular-subset.otf"
+     :text "ককে")
+    (:label "bengali-init-two-words"
+     :font "NotoSansBengali-Regular-subset.otf"
+     :text "কে কে")
+    (:label "bengali-init-conjunct"
+     :font "NotoSansBengali-Regular-subset.otf"
+     :text "ক্ষে"))
   "Shaping cases compared against hb-shape.
 Each case is a plist with :label, :font, :text, and optionally
 :feature-tags (fontsloth overrides), :hb-features, and :hb-direction.")

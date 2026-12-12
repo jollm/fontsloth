@@ -105,16 +105,24 @@
 - Indic positional masking: `fontsloth-shape-indic-feature-positions`
   restricts `half` to consonants before a syllable's base, so a
   syllable-final consonant plus halant keeps both glyphs (`क्`) instead
-  of becoming a half form, and `init` applies only to a syllable's first
-  glyph.  The presentation features (`pres`, `abvs`, `blws`, `psts`,
-  `haln`) stay global, matching HarfBuzz: their rules often start at the
-  base and still substitute a pre-base glyph.
+  of becoming a half form.  `init` is a word-initial feature: it reaches
+  only the first glyph of each whitespace-delimited word, so Bengali
+  `কে` takes its init form while the second syllable of `ককে` does not
+  and both words of `কে কে` do.  The presentation features (`pres`,
+  `abvs`, `blws`, `psts`, `haln`) stay global, matching HarfBuzz: their
+  rules often start at the base and still substitute a pre-base glyph.
+- Arabic joining gating is limited to Arabic runs.  `init`, `medi`,
+  `fina`, and `isol` also name Indic features, and gating a Bengali
+  glyph by joining form suppressed the Indic `init` substitution.
+- A reordered pre-base matra merges clusters with the glyphs it crosses,
+  as HarfBuzz does, so Bengali `ক্ষে` reports both glyphs at cluster 0.
 - Indic shaping fixtures and oracle cases, all matching HarfBuzz:
   `NotoSansDevanagari-Regular-subset.otf` (conjunct formation, half
   forms, clusters, pre-base matra and reph reordering, dotted circles),
   plus `NotoSansTamil-Regular-subset.otf` and
   `NotoSansMalayalam-Regular-subset.otf` (two-part vowel signs and the
-  pre-base `ra` form).
+  pre-base `ra` form) and `NotoSansBengali-Regular-subset.otf` (the
+  word-initial `init` feature).
 - Cluster merging: combining marks (Mn, Mc, Me) share the cluster of
   the preceding character when shaping, matching HarfBuzz's default
   cluster level.  `fontsloth-shape--clusters` exposes the mapping and the

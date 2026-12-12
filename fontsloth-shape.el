@@ -210,10 +210,17 @@ reph (\"rphf\") from a pre-base reordering consonant (\"pref\").")
     ("fina" :final)
     (_ nil)))
 
+(defvar fontsloth-shape--joining-forms? t
+  "Non-nil when the run is shaped with Arabic joining forms.
+`init', `medi', `fina', and `isol' gate glyphs by joining form in Arabic
+runs, but `init' is also the Indic word-initial feature, so the gate is
+off for other scripts.")
+
 (defun fontsloth-shape--joining-ignored-p (glyph lookup)
   "Return non-nil when GLYPH's joining form excludes LOOKUP's feature."
-  (let ((form (fontsloth-shape--feature-joining-form lookup)))
-    (and form (not (eq form (fontsloth-shape-glyph-joining glyph))))))
+  (when fontsloth-shape--joining-forms?
+    (let ((form (fontsloth-shape--feature-joining-form lookup)))
+      (and form (not (eq form (fontsloth-shape-glyph-joining glyph)))))))
 
 (defun fontsloth-shape--next-position (glyphs position skip)
   "Return the first position from POSITION whose glyph SKIP does not ignore."
@@ -1471,7 +1478,8 @@ character, matching HarfBuzz's default cluster level."
     clusters))
 
 (defconst fontsloth-shape--indic-left-matras
-  '(("deva" . (#x093F)) ("beng" . (#x09BF)) ("guru" . (#x0A3F))
+  '(("deva" . (#x093F)) ("beng" . (#x09BF #x09C7 #x09C8))
+    ("guru" . (#x0A3F))
     ("gujr" . (#x0ABF)) ("orya" . (#x0B3F))
     ("taml" . (#x0BC6 #x0BC7 #x0BC8))
     ("telu" . (#x0C46)) ("knda" . (#x0CC6))
@@ -1610,11 +1618,12 @@ falls back to its first character."
     bases))
 
 (defconst fontsloth-shape-indic-feature-positions
-  '(("half" . before-base) ("init" . syllable-start))
+  '(("half" . before-base) ("init" . word-start))
   "Indic features that only apply at one position in a syllable.
 `half` forms only belong to consonants before the base: a syllable-final
-consonant plus halant keeps both glyphs, as in Devanagari क्.  `init`
-applies to the first glyph of a syllable.
+consonant plus halant keeps both glyphs, as in Devanagari क्.  `init` is
+a word-initial feature: HarfBuzz applies it to the first glyph of each
+whitespace-delimited word only, not to every syllable of the word.
 
 The presentation features (`pres', `abvs', `blws', `psts', `haln') are
 not listed because HarfBuzz treats them as global: their rules often
@@ -1633,28 +1642,47 @@ restricted to the glyphs before a syllable's base.")
   (or (null fontsloth-shape--position-gate)
       (aref fontsloth-shape--position-gate index)))
 
-(defun fontsloth-shape--feature-gate (lookup glyphs syllable-of bases)
+(defun fontsloth-shape--space-character-p (character)
+  "Return non-nil when CHARACTER separates words."
+  (memq (get-char-code-property character 'general-category)
+        '(Zs Zl Zp Cc)))
+
+(defun fontsloth-shape--word-start-vector (text)
+  "Return a vector mapping each TEXT index to the start of its word."
+  (let* ((n (length text))
+         (starts (make-vector n 0))
+         (current 0))
+    (dotimes (index n)
+      (when (and (> index 0)
+                 (fontsloth-shape--space-character-p (aref text (1- index))))
+        (setq current index))
+      (aset starts index current))
+    starts))
+
+(defun fontsloth-shape--feature-gate (lookup glyphs text syllable-of bases)
   "Return a per-glyph permission vector for LOOKUP, or nil when unmasked.
-GLYPHS is the current glyph list, SYLLABLE-OF maps a source index to its
-syllable start, and BASES maps a syllable start to its base source
-index.  The vector is parallel to GLYPHS."
+GLYPHS is the current glyph list, TEXT the shaped text, SYLLABLE-OF maps
+a source index to its syllable start, and BASES maps a syllable start to
+its base source index.  The vector is parallel to GLYPHS."
   (let ((position (cdr (assoc (alist-get 'feature-tag lookup)
                               fontsloth-shape-indic-feature-positions))))
     (when position
       (let ((gate (make-vector (length glyphs) nil))
-            (seen (make-hash-table :test 'eq)))
+            (seen (make-hash-table :test 'eq))
+            (words (fontsloth-shape--word-start-vector text)))
         (dotimes (index (length glyphs))
           (let* ((glyph (nth index glyphs))
                  (source (fontsloth-shape-glyph-source glyph))
                  (start (aref syllable-of source))
-                 (base (gethash start bases)))
+                 (base (gethash start bases))
+                 (word (aref words source)))
             (aset gate index
                   (pcase position
                     ('before-base (< source base))
                     ('after-base (>= source base))
-                    ('syllable-start
-                     (unless (gethash start seen)
-                       (puthash start t seen)
+                    ('word-start
+                     (unless (gethash word seen)
+                       (puthash word t seen)
                        t))))))
         gate))))
 
@@ -1666,7 +1694,7 @@ TEXT, SYLLABLE-OF and BASES describe the shaped text and its syllables."
     (dolist (lookup lookups result)
       (let ((fontsloth-shape--position-gate
              (fontsloth-shape--feature-gate
-              lookup result syllable-of bases)))
+              lookup result text syllable-of bases)))
         (setq result (fontsloth-shape-apply-lookup result lookup lookup-list))))))
 
 (defun fontsloth-shape--glyph-syllable-blocks (glyphs syllable-of)
@@ -1742,7 +1770,18 @@ and half-form features and before the presentation features."
                           (aref text (fontsloth-shape-glyph-source glyph))))
                     (push glyph matras)
                   (push glyph others)))
-              (append (nreverse matras) (nreverse others))))
+              (let ((moved (nreverse matras))
+                    (rest (nreverse others)))
+                (if (null moved)
+                    rest
+                  ;; HarfBuzz merges the clusters of a reordered matra and
+                  ;; the glyphs it crosses, so the syllable shares one.
+                  (let ((cluster
+                         (cl-loop for glyph in (append moved rest)
+                                  minimize (fontsloth-shape-glyph-cluster glyph))))
+                    (mapcar (lambda (glyph)
+                              (fontsloth-shape--set-cluster glyph cluster))
+                            (append moved rest)))))))
           (fontsloth-shape--glyph-syllable-blocks glyphs syllable-of))))
 
 (defun fontsloth-shape--reorder-pref (glyphs text syllable-of script)
@@ -1869,6 +1908,7 @@ that question separately."
          (shaped-text (if split (car split) text))
          (source-of (cdr split))
          (joining (fontsloth-shape-joining-forms shaped-text))
+         (fontsloth-shape--joining-forms? (equal script "arab"))
          (clusters (fontsloth-shape--clusters shaped-text))
          (glyphs
           (cl-loop for character across shaped-text

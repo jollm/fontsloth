@@ -1099,7 +1099,7 @@ left-to-right text and adds them for right-to-left text."
                                    :glyph-id index :source index))))
     (should (equal [t t nil]
                    (fontsloth-shape--feature-gate
-                    '((feature-tag . "half")) glyphs syllable-of bases))))
+                    '((feature-tag . "half")) glyphs text syllable-of bases))))
   (let* ((text "क्")
          (syllables (fontsloth-shape--indic-syllables text))
          (syllable-of (fontsloth-shape--syllable-start-vector text syllables))
@@ -1109,7 +1109,33 @@ left-to-right text and adds them for right-to-left text."
                                    :glyph-id index :source index))))
     (should (equal [nil nil]
                    (fontsloth-shape--feature-gate
-                    '((feature-tag . "half")) glyphs syllable-of bases)))))
+                    '((feature-tag . "half")) glyphs text syllable-of bases)))))
+
+(ert-deftest fontsloth-shape-test-indic-word-start-gate ()
+  "The init feature only reaches the first glyph of each word.
+HarfBuzz treats it as a word-initial feature, so a second syllable of the
+same word and a glyph after a space are excluded."
+  (let* ((text "क क")
+         (syllables (fontsloth-shape--indic-syllables text))
+         (syllable-of (fontsloth-shape--syllable-start-vector text syllables))
+         (bases (fontsloth-shape--syllable-bases text syllables))
+         (glyphs (cl-loop for source in '(0 1 2)
+                          collect (fontsloth-shape-glyph-create
+                                   :glyph-id source :source source))))
+    (should (equal [t nil t]
+                   (fontsloth-shape--feature-gate
+                    '((feature-tag . "init")) glyphs text syllable-of bases))))
+  ;; A single word with two syllables only marks its first glyph.
+  (let* ((text "कक")
+         (syllables (fontsloth-shape--indic-syllables text))
+         (syllable-of (fontsloth-shape--syllable-start-vector text syllables))
+         (bases (fontsloth-shape--syllable-bases text syllables))
+         (glyphs (cl-loop for source in '(0 1)
+                          collect (fontsloth-shape-glyph-create
+                                   :glyph-id source :source source))))
+    (should (equal [t nil]
+                   (fontsloth-shape--feature-gate
+                    '((feature-tag . "init")) glyphs text syllable-of bases)))))
 
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here
