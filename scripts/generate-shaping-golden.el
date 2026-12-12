@@ -248,7 +248,37 @@
      :text "ស្មៅ")
     (:label "khmer-phrase"
      :font "NotoSansKhmer-Regular-subset.otf"
-     :text "ខ្ញុំឈ្មោះ"))
+     :text "ខ្ញុំឈ្មោះ")
+    (:label "myanmar-word"
+     :font "NotoSansMyanmar-Regular-subset.otf"
+     :text "မြန်မာ")
+    (:label "myanmar-medial-ra"
+     :font "NotoSansMyanmar-Regular-subset.otf"
+     :text "ကြ")
+    (:label "myanmar-medial-ra-vowel"
+     :font "NotoSansMyanmar-Regular-subset.otf"
+     :text "ပြော")
+    (:label "myanmar-kinzi"
+     :font "NotoSansMyanmar-Regular-subset.otf"
+     :text "င်္က")
+    (:label "myanmar-kinzi-word"
+     :font "NotoSansMyanmar-Regular-subset.otf"
+     :text "မင်္ဂလာပါ")
+    (:label "myanmar-kinzi-medial"
+     :font "NotoSansMyanmar-Regular-subset.otf"
+     :text "သင်္ချာ")
+    (:label "myanmar-medials"
+     :font "NotoSansMyanmar-Regular-subset.otf"
+     :text "ကျောင်း")
+    (:label "myanmar-medial-ya-wa"
+     :font "NotoSansMyanmar-Regular-subset.otf"
+     :text "ကျွန်တော်")
+    (:label "myanmar-vowel"
+     :font "NotoSansMyanmar-Regular-subset.otf"
+     :text "ကို")
+    (:label "myanmar-medial-ra-vowel-e"
+     :font "NotoSansMyanmar-Regular-subset.otf"
+     :text "ကျွေး"))
   "Shaping cases compared against hb-shape.
 Each case is a plist with :label, :font, :text, and optionally
 :feature-tags (fontsloth overrides), :hb-features, and :hb-direction.")

@@ -91,7 +91,7 @@ must not be applied by an earlier lookup's index.  Syllable analysis is
 not implemented yet, so each stage applies to the whole run.")
 
 (defconst fontsloth-shape-use-scripts
-  '("khmr")
+  '("khmr" "mymr")
   "OpenType script tags shaped with the Universal Shaping Engine stages.
 HarfBuzz routes these scripts through its USE shaper, whose syllable
 model and feature order differ from the Indic one.  A script belongs
@@ -151,7 +151,7 @@ case this covers.")
 (defconst fontsloth-shape-indic2-script-tags
   '(("deva" . "dev2") ("beng" . "bng2") ("guru" . "gur2") ("gujr" . "gjr2")
     ("orya" . "ory2") ("taml" . "tml2") ("telu" . "tel2")
-    ("knda" . "knd2") ("mlym" . "mlm2"))
+    ("knda" . "knd2") ("mlym" . "mlm2") ("mymr" . "mym2"))
   "Classic Indic script tags mapped to their Indic2 equivalents.")
 
 (defun fontsloth-shape--layout-script-tag (table script data)
@@ -326,7 +326,11 @@ order, which is the GSUB application order.  Each lookup carries the
 `feature-value' that enabled it, so alternate substitutions can select
 an alternate by feature value.  FEATURE-SUBSET, when non-nil, restricts
 collection to those feature tags."
-  (let ((script (fontsloth-shape--layout-script-tag "GSUB" script data)))
+  ;; The default tags come from the script the caller named, not from the
+  ;; layout tag the font registers: a USE script maps to its Indic2-style
+  ;; tag (mymr to mym2), which is not in `fontsloth-shape-use-scripts'.
+  (let ((defaults (fontsloth-shape-default-feature-tags-for-script script))
+        (script (fontsloth-shape--layout-script-tag "GSUB" script data)))
     (when-let* ((lang-sys (fontsloth-otf-typo-gsub-get-lang-sys-table
                            script lang data))
                 (feature-indices (alist-get 'feature-indices lang-sys))
@@ -336,9 +340,7 @@ collection to those feature tags."
                 (lookups (alist-get 'lookups
                                     (fontsloth-otf--get-table-value
                                      'lookup-list "GSUB" data))))
-      (let ((defaults
-             (fontsloth-shape-default-feature-tags-for-script script))
-            entries)
+      (let (entries)
         (cl-loop for feature-index in (append feature-indices nil)
                  for feature = (and (< feature-index (length features))
                                     (aref features feature-index))
@@ -1721,7 +1723,10 @@ character, matching HarfBuzz's default cluster level."
     ("telu" . (#x0C46)) ("knda" . (#x0CC6))
     ("mlym" . (#x0D46 #x0D47 #x0D48))
     ("sinh" . (#x0DD9 #x0DDA #x0DDB))
-    ("khmr" . (#x17C1 #x17C2 #x17C3)))
+    ("khmr" . (#x17C1 #x17C2 #x17C3))
+    ;; Myanmar spells MEDIAL RA as a consonant sign, but it leads its
+    ;; syllable like a pre-base vowel.
+    ("mymr" . (#x1031 #x103C)))
   "Pre-base vowel signs per Indic script.
 Two-part vowel signs such as TAMIL VOWEL SIGN O are decomposed into their
 left and right parts before shaping, so only the left part is listed.
@@ -2132,6 +2137,15 @@ glyph and the glyphs it crosses share the lowest cluster."
                           tail)))))
           (fontsloth-shape--glyph-syllable-blocks glyphs syllable-of))))
 
+(defconst fontsloth-shape--use-preceding-rephas
+  '(("mymr" . (#x1004)))
+  "Syllable-initial letters whose cluster becomes a repha in USE.
+Myanmar spells kinzi as NGA + ASAT + VIRAMA: the font ligates the whole
+cluster into one glyph, and that glyph belongs after the base, sharing
+its cluster, rather than where the ligature first formed.  Unicode's
+Consonant_Preceding_Repha does not list these letters, so the script
+lists them here.")
+
 (defun fontsloth-shape--use-reordering-pair-p (text first second script)
   "Return non-nil when FIRST and SECOND lead their syllable in SCRIPT.
 FIRST is a stacker glyph and SECOND the letter it stacks, and SCRIPT
@@ -2145,36 +2159,83 @@ lists that letter in `fontsloth-shape--use-reordering-consonants'."
 
 (defun fontsloth-shape--reorder-use-block (block text script)
   "Move BLOCK's pre-base items to the front the way the USE shaper does.
-Pre-base vowel signs lead in logical order, then a stacker plus
-reordering consonant pair, whose `pref' form fuses in place later.  A
-syllable that moves something shares one cluster, as HarfBuzz merges the
-glyphs it crosses."
-  (let (matras others)
-    (dolist (glyph block)
-      (if (fontsloth-shape--indic-left-matra-p
+Pre-base vowel signs and a stacker plus reordering consonant pair lead
+the syllable.  Each item moves to the front in turn, so they end up in
+reverse logical order, and a syllable that moves something shares one
+cluster, as HarfBuzz merges the glyphs it reorders across."
+  (let (pre others
+        (cell block))
+    (while cell
+      (let ((glyph (car cell))
+            (next (cadr cell)))
+        (cond
+         ((fontsloth-shape--indic-left-matra-p
            script (aref text (fontsloth-shape-glyph-source glyph)))
-          (push glyph matras)
-        (push glyph others)))
-    (setq matras (nreverse matras)
-          others (nreverse others))
-    (let ((pair nil)
-          (cell others))
-      (while (and cell (null pair))
-        (let ((first (car cell))
-              (second (cadr cell)))
-          (when (and second
-                     (fontsloth-shape--use-reordering-pair-p
-                      text first second script))
-            (setq pair (list first second))))
-        (setq cell (cdr cell)))
-      (if (or matras pair)
-          (let ((rest (if pair
-                          (cl-remove-if (lambda (glyph) (memq glyph pair))
-                                        others)
-                        others)))
-            (fontsloth-shape--merge-cluster-range
-             (append matras pair rest)))
+          (push (list glyph) pre)
+          (setq cell (cdr cell)))
+         ((and next
+               (fontsloth-shape--use-reordering-pair-p
+                text glyph next script))
+          (push (list glyph next) pre)
+          (setq cell (cddr cell)))
+         (t
+          (push glyph others)
+          (setq cell (cdr cell))))))
+    (setq others (nreverse others))
+    (let ((moved (apply #'append pre)))
+      (if moved
+          (fontsloth-shape--merge-cluster-range (append moved others))
         others))))
+
+(defun fontsloth-shape--move-after-base (block &optional first-base)
+  "Return BLOCK with its first glyph moved after a non-mark glyph.
+FIRST-BASE moves it after the first non-mark glyph, which keeps a repha
+ahead of the post-base marks that follow the base.  Otherwise it moves
+after the last one.  The moved glyph and the glyphs it crosses share the
+lowest cluster, as HarfBuzz merges the clusters it reorders across."
+  (let* ((glyph (car block))
+         (rest (cdr block))
+         (base-index
+          (cl-loop for other in rest
+                   for position from 0
+                   when (/= 3 (fontsloth-shape--glyph-class
+                               (fontsloth-shape-glyph-glyph-id other)))
+                   collect position into indices
+                   finally return (if first-base
+                                      (car indices)
+                                    (car (last indices))))))
+    (if (null base-index)
+        block
+      (let* ((head (cl-subseq rest 0 (1+ base-index)))
+             (tail (nthcdr (1+ base-index) rest))
+             (cluster (cl-loop for other in (cons glyph head)
+                               minimize (fontsloth-shape-glyph-cluster other))))
+        (append (mapcar (lambda (other)
+                          (fontsloth-shape--set-cluster other cluster))
+                        head)
+                (list (fontsloth-shape--set-cluster glyph cluster))
+                tail)))))
+
+(defun fontsloth-shape--reorder-use-repha-block (block text script)
+  "Move BLOCK's repha cluster after its base.
+A repha is the ligature the presentation features formed from a syllable
+initial letter listed in `fontsloth-shape--use-preceding-rephas'."
+  (let ((first (car block)))
+    (if (and first
+             (fontsloth-shape-glyph-ligature? first)
+             (> (length block) 1)
+             (memq (aref text (fontsloth-shape-glyph-source first))
+                   (cdr (assoc script fontsloth-shape--use-preceding-rephas))))
+        (fontsloth-shape--move-after-base block t)
+      block)))
+
+(defun fontsloth-shape--reorder-use-rephas (glyphs text syllable-of script)
+  "Move each USE repha of GLYPHS after the base of its syllable.
+The presentation features form kinzi, so this runs after they do."
+  (apply #'append
+         (mapcar (lambda (block)
+                   (fontsloth-shape--reorder-use-repha-block block text script))
+                 (fontsloth-shape--glyph-syllable-blocks glyphs syllable-of))))
 
 (defun fontsloth-shape--reorder-use (glyphs text syllable-of script)
   "Reorder each USE syllable of GLYPHS before any GSUB lookup runs.
@@ -2338,6 +2399,8 @@ that question separately."
                       shaped shaped-text syllable-of script))
         (setq shaped (fontsloth-shape-apply-lookup-stages
                       shaped stages lookup-list))
+        (setq shaped (fontsloth-shape--reorder-use-rephas
+                      shaped shaped-text syllable-of script))
         (setq shaped (fontsloth-shape--merge-indic-mark-clusters
                       shaped shaped-text syllable-of)))
        (indic?
@@ -2392,7 +2455,7 @@ fallback for it."
     (arabic . "arab") (hebrew . "hebr") (armenian . "armn")
     (georgian . "geor") (devanagari . "deva") (bengali . "beng")
     (thai . "thai") (han . "hani") (kana . "kana") (hangul . "hang")
-    (khmer . "khmr") (myanmar . "mymr") (tamil . "taml")
+    (khmer . "khmr") (myanmar . "mymr") (burmese . "mymr") (tamil . "taml")
     (telugu . "telu") (kannada . "knda") (malayalam . "mlym")
     (gujarati . "gujr") (gurmukhi . "guru") (oriya . "orya")
     (sinhala . "sinh") (lao . "lao ") (tibetan . "tibt"))

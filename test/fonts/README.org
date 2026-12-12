@@ -211,6 +211,37 @@ renumbered).  Keeping the whole block matters: pruning the characters
 the cases do not use also prunes the `psts' rules that fuse a base with
 the right half of a two-part vowel.
 
+* Noto Sans Myanmar subset
+
+=NotoSansMyanmar-Regular-subset.otf= is a subset of Noto Sans Myanmar
+2.107, used for the second Universal Shaping Engine script.  Myanmar
+exercises USE machinery that Khmer does not: kinzi (NGA + ASAT +
+VIRAMA) ligates into one repha glyph that belongs after the base and
+shares its cluster, MEDIAL RA (U+103C) leads its syllable even though it
+is spelled as a consonant sign, and the pre-base vowel E (U+1031)
+together with a medial ends up in reverse logical order.  The font
+registers only the Myanmar Indic2 tag =mym2=, with no =mymr= entry.  It
+keeps the Myanmar block, every layout feature, and the characters the
+goldens need.  It is redistributed under the SIL Open Font License 1.1.
+See =OFL.txt=.
+
+Copyright 2022 The Noto Project Authors
+(https://github.com/notofonts/myanmar).
+
+Regenerate from =NotoSansMyanmar-Regular.otf= with:
+
+#+begin_src shell
+pyftsubset NotoSansMyanmar-Regular.otf \
+  --output-file=test/fonts/NotoSansMyanmar-Regular-subset.otf \
+  --unicodes='U+0020,U+1000-109F,U+200C,U+200D,U+25CC' \
+  --layout-features='*' \
+  --name-IDs='*' --name-legacy --name-languages='*' \
+  --glyph-names --notdef-outline --recommended-glyphs
+#+end_src
+
+The subset shapes identically to the source font (only glyph ids are
+renumbered).
+
 * Noto Sans Devanagari subset
 
 =NotoSansDevanagari-Regular-subset.otf= is a subset of Noto Sans

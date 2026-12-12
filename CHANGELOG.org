@@ -75,6 +75,26 @@
   attachment chain instead of `t`, which crashed the offset propagation
   pass (`wrong-type-argument number-or-marker-p t`) as soon as a mark
   actually attached to a ligature.
+- Myanmar joins the USE path (`mymr` in `fontsloth-shape-use-scripts`).
+  Its syllables keep kinzi together, MEDIAL RA leads the syllable with
+  the pre-base vowel signs, and a ligated repha (kinzi) moves after the
+  base and before the post-base marks, sharing its cluster, the way
+  HarfBuzz's USE reordering does.  Pre-base items lead in reverse
+  logical order, which is what HarfBuzz's successive move-to-the-front
+  leaves, so a vowel sign that follows a medial ends up ahead of it.
+  The font registers only the Myanmar Indic2 tag `mym2`, so `mymr` maps
+  to it like the Indic scripts map to their Indic2 tags.
+- `fontsloth-shape-script-tags` maps Emacs's `burmese` script symbol to
+  `mymr`.  Emacs calls the script `burmese`, so Myanmar text resolved to
+  no script at all and shaped with the default feature set.
+- `fontsloth-shape--lookups` takes its default feature tags from the
+  script the caller named, not from the layout tag the font registers.
+  It computed them after rewriting `mymr` to `mym2`, so a USE script
+  whose font only registers the Indic2-style tag lost every USE feature
+  (abvs, blwf, blws) and matched no substitutions at all.
+- Noto Sans Myanmar shaping fixture and goldens: a subset of Noto Sans
+  Myanmar 2.107 and ten `hb-shape` cases covering kinzi, medial RA,
+  medial YA + WA, pre-base vowels, and two-syllable words.
 - Noto Sans Khmer shaping fixture and goldens: a subset of Noto Sans
   Khmer 2.004 and twelve `hb-shape` cases covering the `pref`
   reordering, `blwf` subscripts, two-part vowels, and two-syllable
