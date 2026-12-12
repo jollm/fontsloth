@@ -83,6 +83,105 @@ lookup must both report -5."
                           (fontsloth-otf-typo-gpos-build-kern-mappings font))
                  -5)))))
 
+(ert-deftest fontsloth-otf-typo-test-map-class-kerns-class-def-format-1 ()
+  "Index class pairs when both class definitions use format 1.
+DejaVu-style fonts store the class definitions as start glyph plus a
+class array rather than as ranges, and the builder must handle them."
+  (let* ((subtable
+          (list (cons 'pair-pos-format 2)
+                (cons 'class-def-1
+                      (list (cons 'format 1)
+                            (cons 'start-glyph-id 1)
+                            (cons 'glyph-count 3)
+                            (cons 'class-value-array (vector 1 0 7))))
+                (cons 'class-def-2
+                      (list (cons 'format 1)
+                            (cons 'start-glyph-id 5)
+                            (cons 'glyph-count 3)
+                            (cons 'class-value-array (vector 1 2 2))))
+                (cons 'class-records
+                      (vector
+                       ;; Class 0 left contributes no pairs.
+                       (vector nil nil nil)
+                       ;; Class 1 left: -50 against class 1, -70 against 2.
+                       (vector nil
+                               (list (cons 'value-1
+                                           (list (cons 'x-advance -50))))
+                               (list (cons 'value-1
+                                           (list (cons 'x-advance -70)))))))))
+         (mappings (make-hash-table :test 'eq))
+         ;; Glyph 3 is class 7, past the class records, and must be skipped.
+         (left-is '((1 . 0) (2 . 1) (3 . 2))))
+    (fontsloth-otf-typo--gpos-map-class-kerns mappings left-is subtable)
+    (should (= (gethash (logior (ash 1 16) 5) mappings) -50))
+    (should (= (gethash (logior (ash 1 16) 6) mappings) -70))
+    (should (= (gethash (logior (ash 1 16) 7) mappings) -70))
+    (should-not (gethash (logior (ash 2 16) 5) mappings))
+    (should-not (gethash (logior (ash 3 16) 5) mappings))
+    (should (= 3 (hash-table-count mappings)))))
+
+(ert-deftest fontsloth-otf-typo-test-map-class-kerns-skips-zero-values ()
+  "A zero class pair is not indexed."
+  (let* ((subtable
+          (list (cons 'pair-pos-format 2)
+                (cons 'class-def-1
+                      (list (cons 'format 1)
+                            (cons 'start-glyph-id 1)
+                            (cons 'glyph-count 1)
+                            (cons 'class-value-array (vector 1))))
+                (cons 'class-def-2
+                      (list (cons 'format 2)
+                            (cons 'ranges
+                                  (vector (list (cons 'start-glyph-id 5)
+                                                (cons 'end-glyph-id 6)
+                                                (cons 'index 1))))))
+                (cons 'class-records
+                      (vector (vector nil
+                                      (list (cons 'value-1
+                                                  (list (cons 'x-advance 0)))))))))
+         (mappings (make-hash-table :test 'eq)))
+    (fontsloth-otf-typo--gpos-map-class-kerns mappings '((1 . 0)) subtable)
+    (should (= 0 (hash-table-count mappings)))))
+
+(ert-deftest fontsloth-otf-typo-test-hkern-mappings-cached ()
+  "The GPOS-built kern map is cached on the parsed tables."
+  (let ((font (fontsloth-otf-load-font-data
+               (fontsloth-test--fixture-font
+                "IBMPlexSerif-Regular-subset.otf"))))
+    (skip-unless font)
+    (let ((first (fontsloth-otf-find-hkern-mappings font))
+          (second (fontsloth-otf-find-hkern-mappings font)))
+      (should (hash-table-p first))
+      (should (> (hash-table-count first) 0))
+      (should (eq first second)))))
+
+(ert-deftest fontsloth-otf-typo-test-hkern-mappings-prefers-legacy-kern ()
+  "A legacy kern table with pairs wins over the GPOS-built map."
+  (let ((font (fontsloth-otf-load-font-data
+               (fontsloth-test--fixture-font "fontsloth-test-kern.ttf"))))
+    (skip-unless font)
+    (let* ((tables (fontsloth-otf--font-tables font))
+           (legacy (alist-get 'mappings (gethash "kern" tables))))
+      (should (= 2 (hash-table-count legacy)))
+      (should (eq (fontsloth-otf-find-hkern-mappings font) legacy))
+      ;; GPOS is not indexed while the legacy table has pairs.
+      (should-not (alist-get 'mappings (gethash "GPOS" tables))))))
+
+(ert-deftest fontsloth-otf-typo-test-hkern-mappings-empty-legacy-falls-back ()
+  "An unusable legacy kern table does not hide GPOS kerning."
+  (let ((font (fontsloth-otf-load-font-data
+               (fontsloth-test--fixture-font "fontsloth-test-kern.ttf"))))
+    (skip-unless font)
+    (let* ((tables (fontsloth-otf--font-tables font))
+           (kern (gethash "kern" tables)))
+      ;; Simulate a kern table whose subtables contributed no pairs.
+      (setf (alist-get 'mappings kern) (make-hash-table :test 'eq))
+      (let ((mappings (fontsloth-otf-find-hkern-mappings font)))
+        (should (= 2 (hash-table-count mappings)))
+        (should (= -100 (gethash (logior (ash 1 16) 2) mappings)))
+        (should (eq mappings
+                    (alist-get 'mappings (gethash "GPOS" tables))))))))
+
 (ert-deftest fontsloth-otf-typo-test-script-without-default-lang-sys ()
   "Skip a script whose default language-system offset is zero."
   (let* ((bytes [0 1 ?c ?y ?r ?l 0 8 0 0 0 0])

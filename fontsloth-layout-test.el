@@ -194,6 +194,61 @@ EUSER-DATA expected user data"
                   (elt (elt positions 0) 1))
                kern))))
 
+(defvar fontsloth-layout-test--kern-font
+  (fontsloth-test--fixture-font "fontsloth-test-kern.ttf")
+  "Fixture font carrying the same pairs in a legacy kern table and in GPOS.")
+
+(ert-deftest fontsloth-layout-test-kerning-applies-once ()
+  "GPOS kerning and the legacy `kern' table must not both move the pen.
+The fixture stores A/V -100 in both tables, so a doubling consumer
+advances A by 400 units instead of 500."
+  (skip-unless (f-exists-p fontsloth-layout-test--kern-font))
+  (let* ((font (fontsloth-load-font fontsloth-layout-test--kern-font
+                                    :cache 'bypass))
+         (upem (fontsloth-font-units-per-em font))
+         (advances
+          (cl-loop
+           for kern? in '(nil t)
+           collect
+           (let ((layout (fontsloth-layout-create)))
+             (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+             (fontsloth-layout-append
+              layout `(,font)
+              (fontsloth-layout-text-style-create
+               :text "AV" :px (float upem) :font-index 0
+               :horizontal-kern? kern?))
+             (fontsloth-layout-glyph-position-advance
+              (elt (fontsloth-layout-finalize layout) 0))))))
+    ;; Kerning off: the plain horizontal advance, with no GPOS kern baked in.
+    (should (= 600 (elt advances 0)))
+    ;; Kerning on: one application of A/V = -100, not two.
+    (should (= 500 (elt advances 1)))))
+
+(ert-deftest fontsloth-layout-test-legacy-kerning-fallback ()
+  "The legacy `kern' table applies when GPOS has no kern feature.
+Layout only reaches for the legacy table when the run's shaping did not
+already apply GPOS kerning."
+  (skip-unless (f-exists-p fontsloth-layout-test--kern-font))
+  (let* ((font (fontsloth-load-font fontsloth-layout-test--kern-font
+                                    :cache 'bypass))
+         (data (fontsloth--font-data font))
+         (upem (fontsloth-font-units-per-em font)))
+    ;; Drop GPOS so the run has no GPOS kerning to fall back from.
+    (remhash "GPOS" (fontsloth-otf-font-tables data))
+    (let ((layout (fontsloth-layout-create)))
+      (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+      (fontsloth-layout-append
+       layout `(,font)
+       (fontsloth-layout-text-style-create
+        :text "AV" :px (float upem) :font-index 0 :horizontal-kern? t))
+      (let* ((output (fontsloth-layout-finalize layout))
+             (advance (fontsloth-layout-glyph-position-advance (elt output 0))))
+        ;; The legacy table moves the pen, so the kern shows up in the
+        ;; second glyph's position rather than in A's advance.
+        (should (= 600 advance))
+        (should (= 500 (- (fontsloth-layout-glyph-position-x (elt output 1))
+                          (fontsloth-layout-glyph-position-x (elt output 0)))))))))
+
 (ert-deftest fontsloth-layout-test-text-style-fallback-indices ()
   "Check that text styles retain an ordered fallback font list."
   (let ((default (fontsloth-layout-text-style-create :text "x"))
@@ -244,7 +299,9 @@ EUSER-DATA expected user data"
         :horizontal-kern? nil
         :feature-tags feature-tags)))
     (let ((output (fontsloth-layout-finalize layout)))
-      (should (equal feature-tags seen))
+      ;; Kerning is off for this run, so layout disables GPOS kern too.
+      (should (equal feature-tags (cdr seen)))
+      (should-not (cdr (assoc "kern" seen)))
       (should (= 2 (length output)))
       (should (= 9 (fontsloth-layout-glyph-raster-config-glyph-id
                     (fontsloth-layout-glyph-position-key (nth 0 output)))))

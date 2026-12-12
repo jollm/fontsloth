@@ -7,16 +7,19 @@ fontsloth.  It writes into the directory containing this script:
   fontsloth-test.ttf   synthetic TrueType (simple + composite glyf)
   fontsloth-test.otf   synthetic CFF1 outlines
   fontsloth-test.woff  WOFF1 wrapping fontsloth-test.ttf
+  fontsloth-test-kern.ttf  legacy kern table and GPOS kern feature
 
 The IBM Plex Serif subset is generated separately with pyftsubset; see
 README.org in this directory for the command.
 """
 from pathlib import Path
 
+from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.t2CharStringPen import T2CharStringPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
-from fontTools.ttLib import TTCollection, TTFont
+from fontTools.ttLib import TTCollection, TTFont, newTable
+from fontTools.ttLib.tables._k_e_r_n import KernTable_format_0
 
 HERE = Path(__file__).resolve().parent
 
@@ -122,6 +125,55 @@ def setup_common(fb, glyph_order, cmap, widths):
     # Keep the generated fixtures byte-for-byte reproducible.
     fb.font["head"].created = BUILD_TIME
     fb.font["head"].modified = BUILD_TIME
+
+
+def kern_fixture():
+    """Write a font carrying both a legacy ``kern`` table and GPOS kerning.
+
+    Both tables hold the same adjustments (A/V -100, B/B -40).  A
+    consumer that applies the legacy table on top of GPOS kerning moves
+    the glyphs twice as far as HarfBuzz does, so layout tests can assert
+    the pen movement directly.
+    """
+    drawers = {".notdef": draw_box, "A": draw_a, "V": draw_a, "B": draw_b}
+    widths = {".notdef": 600, "A": 600, "V": 600, "B": 650}
+    glyph_order = [".notdef", "A", "V", "B"]
+    cmap = {0x41: "A", 0x56: "V", 0x42: "B"}
+
+    fb = FontBuilder(UPM, isTTF=True)
+    setup_common(fb, glyph_order, cmap, widths)
+    glyphs = {}
+    for name, draw in drawers.items():
+        pen = TTGlyphPen(None)
+        draw(pen)
+        glyphs[name] = pen.glyph()
+    fb.setupGlyf(glyphs)
+
+    font = fb.font
+    addOpenTypeFeaturesFromString(
+        font,
+        """
+languagesystem DFLT dflt;
+languagesystem latn dflt;
+
+feature kern {
+    pos A V -100;
+    pos B B -40;
+} kern;
+""",
+    )
+
+    kern = newTable("kern")
+    kern.version = 0
+    subtable = KernTable_format_0()
+    subtable.version = 0
+    subtable.format = 0
+    subtable.coverage = 1
+    subtable.kernTable = {("A", "V"): -100, ("B", "B"): -40}
+    kern.kernTables = [subtable]
+    font["kern"] = kern
+
+    font.save(HERE / "fontsloth-test-kern.ttf")
 
 
 def main():

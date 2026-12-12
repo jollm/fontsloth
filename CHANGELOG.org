@@ -62,6 +62,11 @@
   and mark-to-ligature: ligature glyphs carry their component clusters,
   marks attach to the preceding mark or to the ligature component that
   covers their cluster, and the resulting offsets flow into layout.
+- GPOS pair kerning: the shaper selects the `kern` feature and applies
+  format-1 and format-2 pair adjustments to adjacent glyph advances.
+  Layout scales the adjustment and folds it into advances and pen
+  positions.  A real-font golden compares mark offsets from the Noto
+  Arabic fixture against live hb-shape output.
 - Cluster merging: combining marks (Mn, Mc, Me) share the cluster of
   the preceding character when shaping, matching HarfBuzz's default
   cluster level.  `fontsloth-shape--clusters` exposes the mapping and the
@@ -160,6 +165,20 @@
 
 ** Fixed
 
+- Layout now treats the legacy `kern` table as a fallback, applying it only
+  when the run's shaping did not apply GPOS `kern`, and it kerns by glyph id
+  rather than by source code point.
+- `horizontal-kern?` now disables GPOS kerning in the shaper as well as
+  the legacy table.  Previously the shaped advances stayed kerned, so the
+  option only changed the legacy contribution.
+- `fontsloth-otf-find-hkern-mappings` caches the GPOS-built map on the
+  parsed tables.  The old `setf` wrote to a local alist variable, so the
+  expensive map was rebuilt on every call.  The legacy `kern` table now
+  wins only when it actually contains pairs.  An unusable one no longer
+  hides GPOS kerning.
+- GPOS class pair kerning indexes `ClassDef` format 1 (start glyph plus
+  class array), which fonts such as DejaVu use for both class
+  definitions.  Those subtables previously contributed no pairs at all.
 - `fontsloth-layout-finalize` no longer duplicates glyphs across
   multiple lines.
 - Layout linebreak indices use the live glyph count instead of a stale

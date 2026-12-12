@@ -51,7 +51,9 @@
   (y-offset 0 :type 'number
             :documentation "GPOS mark attachment y offset, in font units.")
   (components nil :type 'vector
-              :documentation "Source cluster of each ligature component."))
+              :documentation "Source cluster of each ligature component.")
+  (x-advance 0 :type 'number
+             :documentation "GPOS pair kerning adjustment, in font units."))
 
 (defconst fontsloth-shape-default-feature-tags '("ccmp" "calt" "liga" "rlig")
   "GSUB feature tags enabled when no override is given.")
@@ -283,7 +285,8 @@ The result is a vector; an empty vector means the glyph is deleted."
    :joining (fontsloth-shape-glyph-joining glyph)
    :x-offset (fontsloth-shape-glyph-x-offset glyph)
    :y-offset (fontsloth-shape-glyph-y-offset glyph)
-   :components (fontsloth-shape-glyph-components glyph)))
+   :components (fontsloth-shape-glyph-components glyph)
+   :x-advance (fontsloth-shape-glyph-x-advance glyph)))
 
 (defun fontsloth-shape--apply-single-substitute (glyph substitute)
   "Return GLYPH with its glyph id replaced by SUBSTITUTE."
@@ -294,7 +297,8 @@ The result is a vector; an empty vector means the glyph is deleted."
    :joining (fontsloth-shape-glyph-joining glyph)
    :x-offset (fontsloth-shape-glyph-x-offset glyph)
    :y-offset (fontsloth-shape-glyph-y-offset glyph)
-   :components (fontsloth-shape-glyph-components glyph)))
+   :components (fontsloth-shape-glyph-components glyph)
+   :x-advance (fontsloth-shape-glyph-x-advance glyph)))
 
 (defun fontsloth-shape-apply-single-lookup (glyphs lookup)
   "Apply GSUB type-1 LOOKUP to GLYPHS and return the shaped glyph list."
@@ -1080,6 +1084,99 @@ COMPONENT-INDEX selects the ligature component anchor."
                 (- (alist-get 'y-coord base-anchor)
                    (alist-get 'y-coord mark-anchor))))))))
 
+(defun fontsloth-shape--gpos-kern-lookups (data script lang)
+  "Return GPOS lookups for the kern feature."
+  (when-let* ((lang-sys (fontsloth-otf-typo-gpos-get-lang-sys-table
+                         script lang data))
+              (feature-indices (alist-get 'feature-indices lang-sys))
+              (feature-list (fontsloth-otf--get-table-value
+                             'feature-list "GPOS" data))
+              (features (alist-get 'features feature-list))
+              (lookups (alist-get 'lookups
+                                  (fontsloth-otf--get-table-value
+                                   'lookup-list "GPOS" data))))
+    (let (indices)
+      (cl-loop for feature-index in (append feature-indices nil)
+               for feature = (and (< feature-index (length features))
+                                  (aref features feature-index))
+               for tag = (and feature (alist-get 'tag feature))
+               when (equal tag "kern")
+               do (setq indices
+                        (append indices
+                                (append (alist-get 'lookup-indices feature)
+                                        nil))))
+      (cl-loop for lookup-index in (sort (delete-dups indices) #'<)
+               for lookup = (and (< lookup-index (length lookups))
+                                 (aref lookups lookup-index))
+               when lookup collect lookup))))
+
+(defun fontsloth-shape--pair-adjustment (lookup glyph1 glyph2)
+  "Return (DX1 . DX2) advance adjustments for GLYPH1/GLYPH2, or nil."
+  (cl-loop for subtable across (alist-get 'subtables lookup)
+           for adjustment =
+           (let ((index (fontsloth-shape--coverage-index
+                         (alist-get 'coverage subtable) glyph1)))
+             (when index
+               (pcase (alist-get 'pair-pos-format subtable)
+                 (1
+                  (let* ((sets (alist-get 'pair-sets subtable))
+                         (set (and (< index (length sets))
+                                   (aref sets index))))
+                    (when set
+                      (cl-loop for pair across (alist-get 'pair-values set)
+                               when (= glyph2 (alist-get 'second-glyph-id pair))
+                               return (cons (alist-get
+                                             'x-advance
+                                             (alist-get 'value-1 pair))
+                                            (alist-get
+                                             'x-advance
+                                             (alist-get 'value-2 pair)))))))
+                 (2
+                  (let* ((class1 (fontsloth-otf-typo-gpos-get-glyph-class
+                                  (alist-get 'class-def-1 subtable) glyph1))
+                         (class2 (fontsloth-otf-typo-gpos-get-glyph-class
+                                  (alist-get 'class-def-2 subtable) glyph2))
+                         (records (alist-get 'class-records subtable)))
+                    (when (and (< class1 (length records))
+                               (< class2 (length (aref records class1))))
+                      (let ((record (aref (aref records class1) class2)))
+                        (cons (alist-get 'x-advance
+                                         (alist-get 'value-1 record))
+                              (alist-get 'x-advance
+                                         (alist-get 'value-2 record))))))))))
+           when adjustment return adjustment))
+
+(defun fontsloth-shape-apply-kern (glyphs lookups)
+  "Apply GPOS kern LOOKUPS to adjacent glyph pairs in GLYPHS."
+  (let* ((n (length glyphs))
+         (advances (make-vector n 0)))
+    (cl-loop for i from 0 below (1- n) do
+             (let ((glyph1 (fontsloth-shape-glyph-glyph-id (nth i glyphs)))
+                   (glyph2 (fontsloth-shape-glyph-glyph-id
+                            (nth (1+ i) glyphs))))
+               (dolist (lookup lookups)
+                 (when-let* ((adjustment
+                              (fontsloth-shape--pair-adjustment
+                               lookup glyph1 glyph2)))
+                   (aset advances i
+                         (+ (aref advances i) (or (car adjustment) 0)))
+                   (aset advances (1+ i)
+                         (+ (aref advances (1+ i))
+                            (or (cdr adjustment) 0)))))))
+    (cl-loop for glyph in glyphs
+             for i from 0
+             if (= 0 (aref advances i))
+             collect glyph
+             else collect (fontsloth-shape-glyph-create
+                           :glyph-id (fontsloth-shape-glyph-glyph-id glyph)
+                           :cluster (fontsloth-shape-glyph-cluster glyph)
+                           :ligature? (fontsloth-shape-glyph-ligature? glyph)
+                           :joining (fontsloth-shape-glyph-joining glyph)
+                           :x-offset (fontsloth-shape-glyph-x-offset glyph)
+                           :y-offset (fontsloth-shape-glyph-y-offset glyph)
+                           :components (fontsloth-shape-glyph-components glyph)
+                           :x-advance (aref advances i)))))
+
 (defun fontsloth-shape--previous-base (glyphs index)
   "Return the index of the non-mark glyph before mark INDEX, or nil."
   (cl-loop for j from (1- index) downto 0
@@ -1210,12 +1307,16 @@ character, matching HarfBuzz's default cluster level."
     clusters))
 
 (defun fontsloth-shape-glyphs (font text &optional script lang feature-tags)
-  "Return shape glyphs for TEXT using FONT's GSUB lookups.
+  "Return shape glyphs for TEXT using FONT's GSUB and GPOS lookups.
 SCRIPT and LANG select the GSUB language system.  FEATURE-TAGS is an
 alist of (TAG . VALUE) overrides: t or a positive integer enables the
 tag, and the integer selects an alternate for alternate substitutions;
 nil or 0 disables it.  Tags without an entry are enabled with value 1
-when listed in `fontsloth-shape-default-feature-tags'."
+when listed in `fontsloth-shape-default-feature-tags'.
+
+GPOS `kern' lookups apply unless FEATURE-TAGS disables \"kern\"; see
+`fontsloth-shape-gpos-kern-applied-p' for asking that question
+separately."
   (let* ((data (fontsloth--font-data font))
          (script (or script (fontsloth-shape-text-script text)))
          (fontsloth-shape--gdef (fontsloth-shape--gdef-tables data))
@@ -1234,10 +1335,26 @@ when listed in `fontsloth-shape-default-feature-tags'."
                        (fontsloth-otf--get-table-value
                         'lookup-list "GSUB" data)))
          (lookups (fontsloth-shape--lookups data script lang feature-tags))
-         (gpos (fontsloth-shape--gpos-lookups data script lang)))
+         (gpos (fontsloth-shape--gpos-lookups data script lang))
+         (kern-lookups
+          (and (fontsloth-shape-feature-value "kern" feature-tags '("kern"))
+               (fontsloth-shape--gpos-kern-lookups data script lang))))
     (fontsloth-shape-apply-mark-attachment
-     (fontsloth-shape-apply-lookups glyphs lookups lookup-list)
+     (fontsloth-shape-apply-kern
+      (fontsloth-shape-apply-lookups glyphs lookups lookup-list)
+      kern-lookups)
      gpos)))
+
+(defun fontsloth-shape-gpos-kern-applied-p (font script lang feature-tags)
+  "Return non-nil when shaping FONT applies GPOS `kern' for SCRIPT and LANG.
+FEATURE-TAGS is the same feature override alist passed to
+`fontsloth-shape-glyphs'.  When this is non-nil the run's advances
+already carry the kerning, so the legacy `kern' table is not a
+fallback for it."
+  (and (fontsloth-shape-feature-value "kern" feature-tags '("kern"))
+       (fontsloth-shape--gpos-kern-lookups
+        (fontsloth--font-data font) script lang)
+       t))
 
 (defconst fontsloth-shape-script-tags
   '((latin . "latn") (greek . "grek") (cyrillic . "cyrl")

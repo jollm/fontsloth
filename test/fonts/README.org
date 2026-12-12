@@ -14,14 +14,15 @@ dependency):
 python3 test/fonts/generate.py
 #+end_src
 
-| File                   | Contents                                             |
-|------------------------+------------------------------------------------------|
-| =fontsloth-test.ttf=   | TrueType: simple and composite glyf, cmap 4 and 12   |
-| =fontsloth-test.otf=   | CFF1: cubic outlines, same cmap                        |
-| =fontsloth-test.woff=  | WOFF1 wrapping =fontsloth-test.ttf=                   |
-| =fontsloth-test.ttc=   | TTC containing the TTF face and the CFF face          |
-| =fontsloth-test-cff2.ttc= | TTC containing the TTF face and a CFF2 face        |
-| =fontsloth-test-vf.ttf= | TrueType with an fvar wght axis and two instances    |
+| File                    | Contents                                            |
+|-------------------------+-----------------------------------------------------|
+| =fontsloth-test.ttf=      | TrueType: simple and composite glyf, cmap 4 and 12  |
+| =fontsloth-test.otf=      | CFF1: cubic outlines, same cmap                     |
+| =fontsloth-test.woff=     | WOFF1 wrapping =fontsloth-test.ttf=                   |
+| =fontsloth-test.ttc=      | TTC containing the TTF face and the CFF face        |
+| =fontsloth-test-cff2.ttc= | TTC containing the TTF face and a CFF2 face         |
+| =fontsloth-test-vf.ttf=   | TrueType with an fvar wght axis and two instances   |
+| =fontsloth-test-kern.ttf= | legacy =kern= table and GPOS =kern= feature, same pairs |
 
 The synthetic fonts are original to this project and carry the same
 license as fontsloth.

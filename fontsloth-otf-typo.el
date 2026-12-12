@@ -1659,26 +1659,46 @@ non-zero adjustment, so zero adjustments must not mask later lookups."
             (unless (map-contains-key mappings id)
               (puthash id v mappings)))))))))
 
+(defun fontsloth-otf-typo--gpos-class-def-glyphs (class-def)
+  "Return a hash mapping class numbers to the glyph ids in CLASS-DEF.
+CLASS-DEF is a parsed ClassDef table in format 1 or 2.  Glyphs it does
+not mention are class 0 and are not returned."
+  (let ((glyphs (make-hash-table :test 'eq)))
+    (cl-case (alist-get 'format class-def)
+      (1 (cl-loop for value across (alist-get 'class-value-array class-def)
+                  for glyph-id from (alist-get 'start-glyph-id class-def)
+                  do (push glyph-id (gethash value glyphs))))
+      (2 (cl-loop for range across (alist-get 'ranges class-def)
+                  for class = (alist-get 'index range)
+                  do (cl-loop for glyph-id from (alist-get 'start-glyph-id range)
+                              to (alist-get 'end-glyph-id range)
+                              do (push glyph-id (gethash class glyphs))))))
+    glyphs))
+
 (defun fontsloth-otf-typo--gpos-map-class-kerns (mappings left-is subtable)
-  "Given left of pair LEFT-IS map from SUBTABLE class 2 as right into MAPPINGS."
-  (cl-loop
-   for (left . _) in left-is do
-   (let* ((c1 (fontsloth-otf-typo-gpos-get-glyph-class
-               (alist-get 'class-def-1 subtable) left))
-          (class-records (alist-get 'class-records subtable))
-          (c2s (elt class-records c1))
-          ;; can it be format 1? that would be surprising
-          (ranges (map-nested-elt subtable '(class-def-2 ranges))))
-     (cl-loop
-      for r across ranges do
-      (cl-loop for right from (alist-get 'start-glyph-id r)
-               to (alist-get 'end-glyph-id r)
-               for id = (logior (ash left 16) right)
-               for p = (elt c2s (alist-get 'index r))
-               for v = (map-nested-elt p '(value-1 x-advance))
-               when (and v (/= 0 v)) do
-               (unless (map-contains-key mappings id)
-                 (puthash id v mappings)))))))
+  "Given left of pair LEFT-IS map from SUBTABLE class 2 as right into MAPPINGS.
+LEFT-IS is an alist of glyph id to coverage index.  A class with no
+record contributes no pairs, so a class number past the class records
+is skipped rather than signalled."
+  (let* ((class-records (alist-get 'class-records subtable))
+         (class-def-1 (alist-get 'class-def-1 subtable))
+         (rights (fontsloth-otf-typo--gpos-class-def-glyphs
+                  (alist-get 'class-def-2 subtable))))
+    (cl-loop
+     for (left . _) in left-is
+     for c1 = (fontsloth-otf-typo-gpos-get-glyph-class class-def-1 left)
+     when (< c1 (length class-records))
+     do (let ((c2s (elt class-records c1)))
+          (maphash
+           (lambda (c2 c2-glyphs)
+             (when (< c2 (length c2s))
+               (let ((v (map-nested-elt (elt c2s c2) '(value-1 x-advance))))
+                 (when (and v (/= 0 v))
+                   (dolist (right c2-glyphs)
+                     (let ((id (logior (ash left 16) right)))
+                       (unless (map-contains-key mappings id)
+                         (puthash id v mappings))))))))
+           rights)))))
 
 (defun fontsloth-otf-typo--n-choose-k (n k)
   "Just an N choose K calc."

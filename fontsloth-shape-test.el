@@ -985,5 +985,41 @@ single-subtable lookup."
     (should (= 120 (fontsloth-shape-glyph-x-offset (nth 1 output))))
     (should (= 210 (fontsloth-shape-glyph-y-offset (nth 1 output))))))
 
+
+(ert-deftest fontsloth-shape-test-kern-pair-format1 ()
+  "Apply a GPOS format-1 pair kerning adjustment."
+  (let* ((pair (list (cons 'second-glyph-id 2)
+                     (cons 'value-1 (list (cons 'x-advance -50)))
+                     (cons 'value-2 nil)))
+         (set (list (cons 'pair-values (vector pair))))
+         (subtable (list (cons 'pair-pos-format 1)
+                         (cons 'coverage (fontsloth-shape-test--coverage 1))
+                         (cons 'pair-sets (vector set))))
+         (lookup (list (cons 'lookup-type 2)
+                       (cons 'subtables (vector subtable))))
+         (glyphs (list (fontsloth-shape-test--glyph 1 0)
+                       (fontsloth-shape-test--glyph 2 1)))
+         (output (fontsloth-shape-apply-kern glyphs (list lookup))))
+    (should (= -50 (fontsloth-shape-glyph-x-advance (nth 0 output))))
+    (should (= 0 (fontsloth-shape-glyph-x-advance (nth 1 output))))))
+
+(ert-deftest fontsloth-shape-test-kern-pair-format2 ()
+  "Apply a GPOS format-2 class pair kerning adjustment."
+  (let* ((record (list (cons 'value-1 (list (cons 'x-advance -30)))
+                       (cons 'value-2 nil)))
+         (subtable (list (cons 'pair-pos-format 2)
+                         (cons 'coverage (fontsloth-shape-test--coverage 1))
+                         (cons 'class-def-1
+                               (fontsloth-shape-test--class-def 1 0))
+                         (cons 'class-def-2
+                               (fontsloth-shape-test--class-def 2 0))
+                         (cons 'class-records (vector (vector record)))))
+         (lookup (list (cons 'lookup-type 2)
+                       (cons 'subtables (vector subtable))))
+         (glyphs (list (fontsloth-shape-test--glyph 1 0)
+                       (fontsloth-shape-test--glyph 2 1)))
+         (output (fontsloth-shape-apply-kern glyphs (list lookup))))
+    (should (= -30 (fontsloth-shape-glyph-x-advance (nth 0 output))))))
+
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here

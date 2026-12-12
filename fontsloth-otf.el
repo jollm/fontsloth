@@ -1165,13 +1165,23 @@ FONT is ignored, vertical metrics are not implemented yet."
 
 (defun fontsloth-otf-find-hkern-mappings (&optional font)
   "Try to find indexed horizontal pair kern mappings for the current font.
-FONT an optional `fontsloth-otf-font', defaults to the current context."
-  (when-let* ((table (or (gethash "kern" (fontsloth-otf--font-tables font))
-                        (gethash "GPOS" (fontsloth-otf--font-tables font)))))
-    (or (alist-get 'mappings table)
-        (let ((mappings (fontsloth-otf-typo-gpos-build-kern-mappings font)))
-          (setf (alist-get 'mappings table) mappings)
-          mappings))))
+FONT an optional `fontsloth-otf-font', defaults to the current context.
+A legacy `kern' table that has pairs is preferred; otherwise the mapping
+is built from the GPOS `kern' feature and cached on the parsed table it
+came from, so repeated lookups do not rebuild it."
+  (when-let* ((tables (fontsloth-otf--font-tables font)))
+    (let ((legacy (alist-get 'mappings (gethash "kern" tables))))
+      (if (and legacy (not (zerop (hash-table-count legacy))))
+          legacy
+        (let* ((tag (if (gethash "GPOS" tables) "GPOS" "kern"))
+               (table (gethash tag tables)))
+          (when table
+            (or (alist-get 'mappings table)
+                (let ((mappings
+                       (fontsloth-otf-typo-gpos-build-kern-mappings font)))
+                  (setf (gethash tag tables)
+                        (cons (cons 'mappings mappings) table))
+                  mappings))))))))
 
 ;;; generics for glyph outline construction (not table specific):
 
