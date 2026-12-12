@@ -625,5 +625,69 @@ lookup must both report -5."
     (should (= 210 (alist-get 'y-coord (aref anchors 1))))
     (should (= 130 (alist-get 'x-coord (aref anchors 3))))))
 
+
+(ert-deftest fontsloth-otf-typo-test-gpos-mark-to-ligature ()
+  "Parse a GPOS mark-to-ligature format-1 subtable."
+  (let* ((bytes (concat (unibyte-string 0 1 0 12 0 18 0 2 0 24 0 36)
+                        (unibyte-string 0 1 0 1 0 50)
+                        (unibyte-string 0 1 0 1 0 60)
+                        (unibyte-string 0 1 0 1 0 6)
+                        (unibyte-string 0 1 0 10 0 20)
+                        (unibyte-string 0 1 0 4)
+                        (unibyte-string 0 2 0 10 0 16 0 22 0 28)
+                        (unibyte-string 0 1 0 100 0 200)
+                        (unibyte-string 0 1 0 110 0 210)
+                        (unibyte-string 0 1 0 120 0 220)
+                        (unibyte-string 0 1 0 130 0 230)))
+         (result (bindat-unpack
+                  (fontsloth-otf-typo--make-mark-to-ligature-spec)
+                  bytes 0))
+         (ligature-array (alist-get 'ligature-array result))
+         (attach (aref (alist-get 'attachments ligature-array) 0))
+         (anchors (alist-get 'anchors attach)))
+    (should (= 1 (alist-get 'format result)))
+    (should (= 2 (alist-get 'class-count result)))
+    (should (= 50 (aref (alist-get 'glyphs
+                                   (alist-get 'mark-coverage result))
+                        0)))
+    (should (= 60 (aref (alist-get 'glyphs
+                                   (alist-get 'ligature-coverage result))
+                        0)))
+    (should (= 1 (alist-get 'ligature-count ligature-array)))
+    (should (= 2 (alist-get 'component-count attach)))
+    (should (= 4 (length anchors)))
+    (should (= 100 (alist-get 'x-coord (aref anchors 0))))
+    (should (= 130 (alist-get 'x-coord (aref anchors 3))))))
+
+(ert-deftest fontsloth-otf-typo-test-gpos-mark-to-mark ()
+  "Parse a GPOS mark-to-mark format-1 subtable."
+  (let* ((bytes (concat (unibyte-string 0 1 0 12 0 18 0 2 0 24 0 36)
+                        (unibyte-string 0 1 0 1 0 50)
+                        (unibyte-string 0 1 0 1 0 60)
+                        (unibyte-string 0 1 0 1 0 6)
+                        (unibyte-string 0 1 0 10 0 20)
+                        (unibyte-string 0 2 0 10 0 16 0 22 0 28)
+                        (unibyte-string 0 1 0 100 0 200)
+                        (unibyte-string 0 1 0 110 0 210)
+                        (unibyte-string 0 1 0 120 0 220)
+                        (unibyte-string 0 1 0 130 0 230)))
+         (result (bindat-unpack
+                  (fontsloth-otf-typo--make-mark-to-mark-spec)
+                  bytes 0))
+         (mark2-array (alist-get 'mark2-array result))
+         (anchors (alist-get 'anchors mark2-array)))
+    (should (= 1 (alist-get 'format result)))
+    (should (= 2 (alist-get 'class-count result)))
+    (should (= 50 (aref (alist-get 'glyphs
+                                   (alist-get 'mark1-coverage result))
+                        0)))
+    (should (= 60 (aref (alist-get 'glyphs
+                                   (alist-get 'mark2-coverage result))
+                        0)))
+    (should (= 2 (alist-get 'mark2-count mark2-array)))
+    (should (= 4 (length anchors)))
+    (should (= 100 (alist-get 'x-coord (aref anchors 0))))
+    (should (= 130 (alist-get 'x-coord (aref anchors 3))))))
+
 (provide 'fontsloth-otf-typo-test)
 ;;; fontsloth-otf-typo-test.el ends here

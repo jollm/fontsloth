@@ -370,6 +370,99 @@ by base index and then mark class."
                  (elt base-anchor-offsets bindat--i))
               fontsloth-otf-typo--anchor-spec))))
 
+(defun fontsloth-otf-typo--make-mark2-array-spec (class-count)
+  "Return a spec for a GPOS Mark2Array with CLASS-COUNT mark classes."
+  (bindat-type
+    (mark2-offset unit bindat-idx)
+    (mark2-count uint 16)
+    (mark2-anchor-offsets vec (* mark2-count class-count) uint 16)
+    (anchors vec (* mark2-count class-count) type
+             (fontsloth-otf-typo--offset-spec
+              (+ mark2-offset
+                 (elt mark2-anchor-offsets bindat--i))
+              fontsloth-otf-typo--anchor-spec))))
+
+(defun fontsloth-otf-typo--make-ligature-attach-spec (class-count)
+  "Return a spec for a GPOS LigatureAttach with CLASS-COUNT mark classes."
+  (bindat-type
+    (attach-offset unit bindat-idx)
+    (component-count uint 16)
+    (component-anchor-offsets vec (* component-count class-count) uint 16)
+    (anchors vec (* component-count class-count) type
+             (fontsloth-otf-typo--offset-spec
+              (+ attach-offset
+                 (elt component-anchor-offsets bindat--i))
+              fontsloth-otf-typo--anchor-spec))))
+
+(defun fontsloth-otf-typo--make-ligature-array-spec (class-count)
+  "Return a spec for a GPOS LigatureArray with CLASS-COUNT mark classes."
+  (let ((attach (fontsloth-otf-typo--make-ligature-attach-spec class-count)))
+    (bindat-type
+      (ligature-array-offset unit bindat-idx)
+      (ligature-count uint 16)
+      (ligature-attach-offsets vec ligature-count uint 16)
+      (attachments vec ligature-count type
+                   (fontsloth-otf-typo--offset-spec
+                    (+ ligature-array-offset
+                       (elt ligature-attach-offsets bindat--i))
+                    attach)))))
+
+(defun fontsloth-otf-typo--make-mark-to-ligature-spec ()
+  "Return a spec for a GPOS mark-to-ligature format-1 subtable."
+  (bindat-type
+    (offset-base unit bindat-idx)
+    (format uint 16)
+    (mark-coverage-offset uint 16)
+    (ligature-coverage-offset uint 16)
+    (class-count uint 16)
+    (mark-array-offset uint 16)
+    (ligature-array-offset uint 16)
+    (mark-coverage type
+                   (fontsloth-otf-typo--offset-spec
+                    (+ offset-base mark-coverage-offset)
+                    fontsloth-otf-typo--coverage-spec))
+    (ligature-coverage type
+                       (fontsloth-otf-typo--offset-spec
+                        (+ offset-base ligature-coverage-offset)
+                        fontsloth-otf-typo--coverage-spec))
+    (mark-array type
+                (fontsloth-otf-typo--offset-spec
+                 (+ offset-base mark-array-offset)
+                 fontsloth-otf-typo--mark-array-spec))
+    (ligature-array type
+                    (fontsloth-otf-typo--offset-spec
+                     (+ offset-base ligature-array-offset)
+                     (fontsloth-otf-typo--make-ligature-array-spec
+                      class-count)))))
+
+(defun fontsloth-otf-typo--make-mark-to-mark-spec ()
+  "Return a spec for a GPOS mark-to-mark format-1 subtable."
+  (bindat-type
+    (offset-base unit bindat-idx)
+    (format uint 16)
+    (mark1-coverage-offset uint 16)
+    (mark2-coverage-offset uint 16)
+    (class-count uint 16)
+    (mark1-array-offset uint 16)
+    (mark2-array-offset uint 16)
+    (mark1-coverage type
+                    (fontsloth-otf-typo--offset-spec
+                     (+ offset-base mark1-coverage-offset)
+                     fontsloth-otf-typo--coverage-spec))
+    (mark2-coverage type
+                    (fontsloth-otf-typo--offset-spec
+                     (+ offset-base mark2-coverage-offset)
+                     fontsloth-otf-typo--coverage-spec))
+    (mark1-array type
+                 (fontsloth-otf-typo--offset-spec
+                  (+ offset-base mark1-array-offset)
+                  fontsloth-otf-typo--mark-array-spec))
+    (mark2-array type
+                 (fontsloth-otf-typo--offset-spec
+                  (+ offset-base mark2-array-offset)
+                  (fontsloth-otf-typo--make-mark2-array-spec
+                   class-count)))))
+
 (defvar fontsloth-otf-typo--lookup-subtable-specs (make-hash-table :test 'eq)
   "Cache of GPOS lookup subtable specs by lookup type.")
 
@@ -384,6 +477,8 @@ TODO: support more types"
       (let ((spec
              (cl-case lookup-type
                (2 fontsloth-otf-typo--pair-pos-spec)
+               (5 (fontsloth-otf-typo--make-mark-to-ligature-spec))
+               (6 (fontsloth-otf-typo--make-mark-to-mark-spec))
                (4 (bindat-type
          (offset-base unit bindat-idx)
          (format uint 16)
