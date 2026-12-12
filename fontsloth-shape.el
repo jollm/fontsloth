@@ -49,7 +49,9 @@
   (x-offset 0 :type 'number
             :documentation "GPOS mark attachment x offset, in font units.")
   (y-offset 0 :type 'number
-            :documentation "GPOS mark attachment y offset, in font units."))
+            :documentation "GPOS mark attachment y offset, in font units.")
+  (components nil :type 'vector
+              :documentation "Source cluster of each ligature component."))
 
 (defconst fontsloth-shape-default-feature-tags '("ccmp" "calt" "liga" "rlig")
   "GSUB feature tags enabled when no override is given.")
@@ -280,7 +282,8 @@ The result is a vector; an empty vector means the glyph is deleted."
    :ligature? (fontsloth-shape-glyph-ligature? glyph)
    :joining (fontsloth-shape-glyph-joining glyph)
    :x-offset (fontsloth-shape-glyph-x-offset glyph)
-   :y-offset (fontsloth-shape-glyph-y-offset glyph)))
+   :y-offset (fontsloth-shape-glyph-y-offset glyph)
+   :components (fontsloth-shape-glyph-components glyph)))
 
 (defun fontsloth-shape--apply-single-substitute (glyph substitute)
   "Return GLYPH with its glyph id replaced by SUBSTITUTE."
@@ -290,7 +293,8 @@ The result is a vector; an empty vector means the glyph is deleted."
    :ligature? (fontsloth-shape-glyph-ligature? glyph)
    :joining (fontsloth-shape-glyph-joining glyph)
    :x-offset (fontsloth-shape-glyph-x-offset glyph)
-   :y-offset (fontsloth-shape-glyph-y-offset glyph)))
+   :y-offset (fontsloth-shape-glyph-y-offset glyph)
+   :components (fontsloth-shape-glyph-components glyph)))
 
 (defun fontsloth-shape-apply-single-lookup (glyphs lookup)
   "Apply GSUB type-1 LOOKUP to GLYPHS and return the shaped glyph list."
@@ -642,7 +646,12 @@ the glyphs that follow INDEX."
                   (ligature (fontsloth-shape-glyph-create
                              :glyph-id (car match)
                              :cluster (fontsloth-shape-glyph-cluster glyph)
-                             :ligature? t)))
+                             :ligature? t
+                             :components
+                             (vconcat
+                              (mapcar #'fontsloth-shape-glyph-cluster
+                                      (cl-subseq glyphs index
+                                                 (+ index count)))))))
              (cons (append (cl-subseq glyphs 0 index)
                            (list ligature)
                            (nthcdr (+ index count) glyphs))
@@ -951,7 +960,12 @@ Return (LIGATURE-GLYPH-ID . COMPONENT-COUNT) or nil."
                        (glyph (fontsloth-shape-glyph-create
                                :glyph-id (car match)
                                :cluster (fontsloth-shape-glyph-cluster first)
-                               :ligature? t)))
+                               :ligature? t
+                               :components
+                               (vconcat
+                                (mapcar #'fontsloth-shape-glyph-cluster
+                                        (cl-subseq glyphs index
+                                                   (+ index count)))))))
                   (push glyph result)
                   (setq index (+ index count)))
               (push (nth index glyphs) result)
@@ -1010,6 +1024,62 @@ LOOKUP-LIST resolves the substitution records of contextual lookups."
                                  (aref lookups lookup-index))
                when lookup collect lookup))))
 
+(defun fontsloth-shape--mark-to-mark-offset (subtable mark1-id mark2-id)
+  "Return (DX . DY) attaching MARK1-ID to MARK2-ID, or nil."
+  (let* ((class-count (alist-get 'class-count subtable))
+         (mark1-index (fontsloth-shape--coverage-index
+                       (alist-get 'mark1-coverage subtable) mark1-id))
+         (mark2-index (fontsloth-shape--coverage-index
+                       (alist-get 'mark2-coverage subtable) mark2-id))
+         (records (alist-get 'mark-records (alist-get 'mark1-array subtable)))
+         (mark1-anchors (alist-get 'anchors (alist-get 'mark1-array subtable)))
+         (mark2-anchors (alist-get 'anchors (alist-get 'mark2-array subtable))))
+    (when (and mark1-index mark2-index
+               (< mark1-index (length records))
+               (< mark1-index (length mark1-anchors)))
+      (let* ((class (alist-get 'mark-class (aref records mark1-index)))
+             (mark1-anchor (aref mark1-anchors mark1-index))
+             (mark2-anchor-index (+ (* mark2-index class-count) class))
+             (mark2-anchor (and (< mark2-anchor-index (length mark2-anchors))
+                                (aref mark2-anchors mark2-anchor-index))))
+        (when (and mark1-anchor mark2-anchor (< class class-count))
+          (cons (- (alist-get 'x-coord mark2-anchor)
+                   (alist-get 'x-coord mark1-anchor))
+                (- (alist-get 'y-coord mark2-anchor)
+                   (alist-get 'y-coord mark1-anchor))))))))
+
+(defun fontsloth-shape--mark-to-ligature-offset (subtable mark-id ligature-id
+                                                          component-index)
+  "Return (DX . DY) attaching MARK-ID to LIGATURE-ID, or nil.
+COMPONENT-INDEX selects the ligature component anchor."
+  (let* ((class-count (alist-get 'class-count subtable))
+         (mark-index (fontsloth-shape--coverage-index
+                      (alist-get 'mark-coverage subtable) mark-id))
+         (ligature-index (fontsloth-shape--coverage-index
+                          (alist-get 'ligature-coverage subtable) ligature-id))
+         (attachments (alist-get 'attachments
+                                 (alist-get 'ligature-array subtable)))
+         (attach (and ligature-index
+                      (< ligature-index (length attachments))
+                      (aref attachments ligature-index)))
+         (records (alist-get 'mark-records (alist-get 'mark-array subtable)))
+         (mark-anchors (alist-get 'anchors (alist-get 'mark-array subtable))))
+    (when (and attach mark-index (< mark-index (length records))
+               (< mark-index (length mark-anchors)))
+      (let* ((class (alist-get 'mark-class (aref records mark-index)))
+             (mark-anchor (aref mark-anchors mark-index))
+             (component (min (max 0 (or component-index 0))
+                             (1- (alist-get 'component-count attach))))
+             (anchors (alist-get 'anchors attach))
+             (anchor-index (+ (* component class-count) class))
+             (base-anchor (and (< anchor-index (length anchors))
+                               (aref anchors anchor-index))))
+        (when (and mark-anchor base-anchor (< class class-count))
+          (cons (- (alist-get 'x-coord base-anchor)
+                   (alist-get 'x-coord mark-anchor))
+                (- (alist-get 'y-coord base-anchor)
+                   (alist-get 'y-coord mark-anchor))))))))
+
 (defun fontsloth-shape--previous-base (glyphs index)
   "Return the index of the non-mark glyph before mark INDEX, or nil."
   (cl-loop for j from (1- index) downto 0
@@ -1043,13 +1113,84 @@ Return non-nil when an offset was applied."
                            :y-offset (cdr offset)))
                and return t))))
 
+(defun fontsloth-shape--previous-mark (glyphs index)
+  "Return the index of the mark glyph before mark INDEX, or nil."
+  (cl-loop for j from (1- index) downto 0
+           for glyph = (nth j glyphs)
+           when (= 3 (fontsloth-shape--glyph-class
+                      (fontsloth-shape-glyph-glyph-id glyph)))
+           return j))
+
+(defun fontsloth-shape--apply-mark-to-mark-at (glyphs index lookup)
+  "Attach the mark at INDEX to the preceding mark using LOOKUP."
+  (when (= 6 (alist-get 'lookup-type lookup))
+    (let* ((glyph (nth index glyphs))
+           (mark1-id (fontsloth-shape-glyph-glyph-id glyph))
+           (mark2-index (fontsloth-shape--previous-mark glyphs index))
+           (mark2-id (and mark2-index
+                          (fontsloth-shape-glyph-glyph-id
+                           (nth mark2-index glyphs)))))
+      (cl-loop for subtable across (alist-get 'subtables lookup)
+               for offset = (and subtable mark2-id
+                                 (fontsloth-shape--mark-to-mark-offset
+                                  subtable mark1-id mark2-id))
+               when offset
+               do (setcar (nthcdr index glyphs)
+                          (fontsloth-shape-glyph-create
+                           :glyph-id mark1-id
+                           :cluster (fontsloth-shape-glyph-cluster glyph)
+                           :ligature? (fontsloth-shape-glyph-ligature? glyph)
+                           :joining (fontsloth-shape-glyph-joining glyph)
+                           :x-offset (car offset)
+                           :y-offset (cdr offset)))
+               and return t))))
+
+(defun fontsloth-shape--apply-mark-to-ligature-at (glyphs index lookup)
+  "Attach the mark at INDEX to the preceding ligature using LOOKUP."
+  (when (= 5 (alist-get 'lookup-type lookup))
+    (let* ((glyph (nth index glyphs))
+           (mark-id (fontsloth-shape-glyph-glyph-id glyph))
+           (cluster (fontsloth-shape-glyph-cluster glyph))
+           (ligature-index (fontsloth-shape--previous-base glyphs index))
+           (ligature (and ligature-index (nth ligature-index glyphs)))
+           (ligature-id (and ligature
+                             (fontsloth-shape-glyph-glyph-id ligature)))
+           (components (and ligature
+                            (fontsloth-shape-glyph-components ligature)))
+           (component-index
+            (if components
+                (cl-loop for component across components
+                         for i from 0
+                         when (<= component cluster)
+                         maximize i into best
+                         finally return (or best 0))
+              0)))
+      (when (and ligature
+                 (= 2 (fontsloth-shape--glyph-class ligature-id)))
+        (cl-loop for subtable across (alist-get 'subtables lookup)
+                 for offset = (fontsloth-shape--mark-to-ligature-offset
+                               subtable mark-id ligature-id component-index)
+                 when offset
+                 do (setcar (nthcdr index glyphs)
+                            (fontsloth-shape-glyph-create
+                             :glyph-id mark-id
+                             :cluster cluster
+                             :ligature? (fontsloth-shape-glyph-ligature? glyph)
+                             :joining (fontsloth-shape-glyph-joining glyph)
+                             :x-offset (car offset)
+                             :y-offset (cdr offset)))
+                 and return t)))))
+
 (defun fontsloth-shape-apply-mark-attachment (glyphs lookups)
   "Attach mark glyphs in GLYPHS with GPOS LOOKUPS.
 Only GPOS mark-to-base lookups are applied for now."
   (let ((result (copy-sequence glyphs)))
     (dotimes (index (length result))
       (dolist (lookup lookups)
-        (fontsloth-shape--apply-mark-to-base-at result index lookup)))
+        (pcase (alist-get 'lookup-type lookup)
+          (4 (fontsloth-shape--apply-mark-to-base-at result index lookup))
+          (5 (fontsloth-shape--apply-mark-to-ligature-at result index lookup))
+          (6 (fontsloth-shape--apply-mark-to-mark-at result index lookup)))))
     result))
 
 (defun fontsloth-shape--clusters (text)

@@ -58,6 +58,10 @@
   subtables now resolve Mark2Array anchors and LigatureAttach
   (componentCount x classCount) anchors, and lookup types 5 and 6 are
   wired into the GPOS subtable dispatch.
+- Mark attachment application now covers mark-to-base, mark-to-mark,
+  and mark-to-ligature: ligature glyphs carry their component clusters,
+  marks attach to the preceding mark or to the ligature component that
+  covers their cluster, and the resulting offsets flow into layout.
 - Cluster merging: combining marks (Mn, Mc, Me) share the cluster of
   the preceding character when shaping, matching HarfBuzz's default
   cluster level.  `fontsloth-shape--clusters` exposes the mapping and the

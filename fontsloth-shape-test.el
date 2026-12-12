@@ -912,5 +912,78 @@ single-subtable lookup."
   (should (equal [0 0] (fontsloth-shape--clusters "مَ")))
   (should (equal [0 1 2] (fontsloth-shape--clusters "abc"))))
 
+(ert-deftest fontsloth-shape-test-mark-to-mark-attachment ()
+  "Attach a mark to the preceding mark with a GPOS type-6 lookup."
+  (let* ((mark-anchor (list (cons 'x-coord 10) (cons 'y-coord 20)))
+         (mark1-array (list (cons 'mark-records
+                                  (vector (list (cons 'mark-class 1))))
+                            (cons 'anchors (vector mark-anchor))))
+         (mark2-array (list (cons 'anchors
+                                  (vector (list (cons 'x-coord 100)
+                                                (cons 'y-coord 200))
+                                          (list (cons 'x-coord 110)
+                                                (cons 'y-coord 210))))))
+         (subtable (list (cons 'class-count 2)
+                         (cons 'mark1-coverage
+                               (fontsloth-shape-test--coverage 50))
+                         (cons 'mark2-coverage
+                               (fontsloth-shape-test--coverage 51))
+                         (cons 'mark1-array mark1-array)
+                         (cons 'mark2-array mark2-array)))
+         (lookup (list (cons 'lookup-type 6)
+                       (cons 'subtables (vector subtable))))
+         (glyphs (list (fontsloth-shape-test--glyph 51 0)
+                       (fontsloth-shape-test--glyph 50 1)))
+         (class-def (list (cons 'format 1)
+                          (cons 'start-glyph-id 50)
+                          (cons 'glyph-count 2)
+                          (cons 'class-value-array (vector 3 3))))
+         (fontsloth-shape--gdef (list (cons 'glyph-class-def class-def)))
+         (output (fontsloth-shape-apply-mark-attachment
+                  glyphs (list lookup))))
+    (should (= 100 (fontsloth-shape-glyph-x-offset (nth 1 output))))
+    (should (= 190 (fontsloth-shape-glyph-y-offset (nth 1 output))))))
+
+(ert-deftest fontsloth-shape-test-mark-to-ligature-attachment ()
+  "Attach a mark to the matching ligature component with a type-5 lookup."
+  (let* ((mark-anchor (list (cons 'x-coord 10) (cons 'y-coord 20)))
+         (attach (list (cons 'component-count 2)
+                       (cons 'anchors
+                             (vector (list (cons 'x-coord 100)
+                                           (cons 'y-coord 200))
+                                     (list (cons 'x-coord 110)
+                                           (cons 'y-coord 210))
+                                     (list (cons 'x-coord 120)
+                                           (cons 'y-coord 220))
+                                     (list (cons 'x-coord 130)
+                                           (cons 'y-coord 230))))))
+         (subtable (list (cons 'class-count 2)
+                         (cons 'mark-coverage
+                               (fontsloth-shape-test--coverage 50))
+                         (cons 'ligature-coverage
+                               (fontsloth-shape-test--coverage 60))
+                         (cons 'mark-array
+                               (list (cons 'mark-records
+                                           (vector (list (cons 'mark-class 1))))
+                                     (cons 'anchors (vector mark-anchor))))
+                         (cons 'ligature-array
+                               (list (cons 'attachments (vector attach))))))
+         (lookup (list (cons 'lookup-type 5)
+                       (cons 'subtables (vector subtable))))
+         (ligature (fontsloth-shape-glyph-create
+                    :glyph-id 60 :cluster 0 :ligature? t
+                    :components (vector 0 1)))
+         (glyphs (list ligature (fontsloth-shape-test--glyph 50 1)))
+         (class-def (list (cons 'format 1)
+                          (cons 'start-glyph-id 50)
+                          (cons 'glyph-count 11)
+                          (cons 'class-value-array
+                                (vector 3 0 0 0 0 0 0 0 0 0 2))))
+         (fontsloth-shape--gdef (list (cons 'glyph-class-def class-def)))
+         (output (fontsloth-shape-apply-mark-attachment
+                  glyphs (list lookup))))
+    (should (= 120 (fontsloth-shape-glyph-x-offset (nth 1 output))))
+    (should (= 210 (fontsloth-shape-glyph-y-offset (nth 1 output))))))
+
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here
