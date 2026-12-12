@@ -28,6 +28,7 @@ python3 test/fonts/generate.py
 | =NotoSansMalayalam-Regular-subset.otf=   | Malayalam shaping fixture, `pref' and two-part vowels |
 | =NotoSansBengali-Regular-subset.otf=     | Bengali shaping fixture, word-initial `init' feature  |
 | =NotoSansEthiopic-ExtraLight-subset.otf= | Kerning behind a GPOS type-9 extension lookup         |
+| =NotoSans-Regular-subset.otf=            | Latin canonical composition fixture                   |
 
 The synthetic fonts are original to this project and carry the same
 license as fontsloth.
@@ -277,3 +278,30 @@ pyftsubset NotoSansEthiopic-ExtraLight.otf \
   --name-IDs='*' --name-legacy --name-languages='*' \
   --glyph-names --notdef-outline --recommended-glyphs
 #+end_src
+
+* Noto Sans Regular subset
+
+=NotoSans-Regular-subset.otf= is a subset of Noto Sans Regular 2.012,
+used for canonical normalization tests.  It keeps =a=, =q= and the
+precomposed =é= with the combining acute, every layout feature and the
+dotted circle.  It is redistributed under the SIL Open Font License 1.1.
+See =OFL.txt=.
+
+Copyright 2022 The Noto Project Authors
+(https://github.com/notofonts/latin-greek-cyrillic).
+
+Regenerate from =NotoSans-Regular.otf= with:
+
+#+begin_src shell
+pyftsubset NotoSans-Regular.otf \
+  --output-file=test/fonts/NotoSans-Regular-subset.otf \
+  --text='aéq' \
+  --unicodes='U+0301,U+25CC,U+200C,U+200D,U+0020' \
+  --layout-features='*' \
+  --name-IDs='*' --name-legacy --name-languages='*' \
+  --glyph-names --notdef-outline --recommended-glyphs
+#+end_src
+
+The font maps =é= and the combining acute but no precomposed =q́=, so
+=e= plus acute composes while =q= plus acute stays two glyphs, matching
+HarfBuzz's composed-diacritics normalization.

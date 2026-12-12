@@ -80,6 +80,14 @@
 - GPOS mark attachment also applies the `abvm` and `blwm` above-base and
   below-base mark positioning features, and `dist` lookups are applied
   together with `kern` as pair adjustments.
+- Canonical normalization for non-Indic runs: a character the font
+  cannot map is split into the parts of its canonical decomposition when
+  the font maps all of them, and a base plus a following combining mark
+  are composed back when the font maps the composed character, which is
+  HarfBuzz's composed-diacritics rule.  Decomposed `e` plus U+0301 now
+  shapes as `é` when the font has it, while `q` plus U+0301 stays two
+  glyphs.  Each output character keeps the original text index, so
+  clusters still point at the source.
 - GPOS type-9 extension lookups are unwrapped when the table is loaded,
   so a font that wraps its positioning behind extension subtables (the
   way offsets beyond 16 bits are reached) now kerns and attaches marks.

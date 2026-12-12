@@ -32,6 +32,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'ucs-normalize)
 
 (require 'fontsloth)
 (require 'fontsloth-otf-typo)
@@ -1532,6 +1533,64 @@ spacing marks, because the split is what carries the reordering."
                               '(Mc Me)))
                       (cdr parts))))))
 
+(defun fontsloth-shape--decompose-character (font character)
+  "Return the parts to shape for CHARACTER.
+HarfBuzz keeps a character whole unless the font cannot map it and maps
+every part of its canonical decomposition, so a composed character the
+font lacks is still shaped from parts that exist."
+  (let ((parts (fontsloth-shape--canonical-decomposition character)))
+    (if (and parts
+             (null (fontsloth-font-glyph-id font character))
+             (cl-every (lambda (part) (fontsloth-font-glyph-id font part))
+                       parts))
+        parts
+      (list character))))
+
+(defun fontsloth-shape--composed-character (font starter mark)
+  "Return STARTER and MARK composed into one character, or nil.
+Composition needs the font to map the composed character, which is what
+HarfBuzz requires before it merges a base and its mark."
+  (let ((composed (ucs-normalize-NFC-string (string starter mark))))
+    (when (and (= 1 (length composed))
+               (fontsloth-font-glyph-id font (aref composed 0)))
+      (aref composed 0))))
+
+(defun fontsloth-shape--normalized-text (font text)
+  "Return (TEXT . SOURCE-OF) with canonical normalization for FONT.
+A character the font cannot map is split into the parts of its canonical
+decomposition when the font maps all of them, and a base plus a following
+mark are composed back when the font maps the composed character, which
+is what HarfBuzz's composed-diacritics normalization does.  SOURCE-OF
+maps each index of the result to the original text."
+  (let (characters sources)
+    (dotimes (index (length text))
+      (dolist (part (fontsloth-shape--decompose-character font (aref text index)))
+        (push part characters)
+        (push index sources)))
+    (let ((result nil)
+          (result-sources nil)
+          (remaining (nreverse characters))
+          (remaining-sources (nreverse sources)))
+      (while remaining
+        (let* ((character (car remaining))
+               (source (car remaining-sources))
+               (previous (car result))
+               (composed (and previous
+                              (not (fontsloth-shape--indic-mark-character-p
+                                    previous))
+                              (fontsloth-shape--indic-mark-character-p
+                               character)
+                              (fontsloth-shape--composed-character
+                               font previous character))))
+          (if composed
+              (setcar result composed)
+            (push character result)
+            (push source result-sources)))
+        (setq remaining (cdr remaining)
+              remaining-sources (cdr remaining-sources)))
+      (cons (apply #'string (nreverse result))
+            (vconcat (nreverse result-sources))))))
+
 (defun fontsloth-shape--decomposed-text (font text)
   "Return (TEXT . SOURCE-OF) splitting the characters FONT should split.
 Two-part Indic vowel signs are single code points that render as a left
@@ -1904,9 +1963,11 @@ that question separately."
                      (fontsloth-shape--script-from-characters text)))
          (fontsloth-shape--gdef (fontsloth-shape--gdef-tables data))
          (indic? (and (member script fontsloth-shape-indic-scripts) t))
-         (split (and indic? (fontsloth-shape--decomposed-text font text)))
-         (shaped-text (if split (car split) text))
-         (source-of (cdr split))
+         (normalized (if indic?
+                         (fontsloth-shape--decomposed-text font text)
+                       (fontsloth-shape--normalized-text font text)))
+         (shaped-text (car normalized))
+         (source-of (cdr normalized))
          (joining (fontsloth-shape-joining-forms shaped-text))
          (fontsloth-shape--joining-forms? (equal script "arab"))
          (clusters (fontsloth-shape--clusters shaped-text))

@@ -182,7 +182,16 @@
      :text "কে কে")
     (:label "bengali-init-conjunct"
      :font "NotoSansBengali-Regular-subset.otf"
-     :text "ক্ষে"))
+     :text "ক্ষে")
+    (:label "latin-composed"
+     :font "NotoSans-Regular-subset.otf"
+     :text "aéa")
+    (:label "latin-decomposed-input"
+     :font "NotoSans-Regular-subset.otf"
+     :text "é")
+    (:label "latin-no-composition"
+     :font "NotoSans-Regular-subset.otf"
+     :text "q́"))
   "Shaping cases compared against hb-shape.
 Each case is a plist with :label, :font, :text, and optionally
 :feature-tags (fontsloth overrides), :hb-features, and :hb-direction.")

@@ -1137,5 +1137,30 @@ same word and a glyph after a space are excluded."
                    (fontsloth-shape--feature-gate
                     '((feature-tag . "init")) glyphs text syllable-of bases)))))
 
+(ert-deftest fontsloth-shape-test-normalized-text ()
+  "Compose a base and its mark when the font maps the composed character.
+A character the font lacks is split into its canonical parts when the
+font maps both of them, keeping the original index for both."
+  (cl-letf (((symbol-function 'fontsloth-font-glyph-id)
+             (lambda (_font character)
+               (and (memq character (list ?e ?q #xe9 #x301)) 1))))
+    (let ((normalized (fontsloth-shape--normalized-text nil (string ?e #x301))))
+      (should (equal (string #xe9) (car normalized)))
+      (should (equal [0] (cdr normalized)))))
+  (cl-letf (((symbol-function 'fontsloth-font-glyph-id)
+             (lambda (_font character)
+               (and (memq character (list ?q #x301)) 1))))
+    ;; No composed glyph for q plus acute: the parts stay separate.
+    (let ((normalized (fontsloth-shape--normalized-text nil (string ?q #x301))))
+      (should (equal (string ?q #x301) (car normalized)))
+      (should (equal [0 1] (cdr normalized)))))
+  (cl-letf (((symbol-function 'fontsloth-font-glyph-id)
+             (lambda (_font character)
+               (and (memq character (list ?e #x301)) 1))))
+    ;; The font maps e and acute but not e-acute, so e-acute splits.
+    (let ((normalized (fontsloth-shape--normalized-text nil (string #xe9))))
+      (should (equal (string ?e #x301) (car normalized)))
+      (should (equal [0 0] (cdr normalized))))))
+
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here
