@@ -159,6 +159,25 @@ PATH is the font file.  FEATURE-TAGS is a feature alist or nil."
                     (fontsloth-shape-glyph-cluster glyph)))
             (fontsloth-shape-glyphs font text nil nil feature-tags))))
 
+(defun generate-shaping-golden--rtl-p (pairs)
+  "Return non-nil when PAIRS are in visual RTL order."
+  (and (> (length pairs) 1)
+       (> (cdr (car pairs)) (cdr (cadr pairs)))))
+
+(defun generate-shaping-golden--normalize (pairs reverse-groups)
+  "Order PAIRS by cluster, reversing same-cluster groups when asked."
+  (let ((sorted (cl-stable-sort (copy-sequence pairs)
+                                (lambda (a b) (< (cdr a) (cdr b)))))
+        result)
+    (while sorted
+      (let ((cluster (cdr (car sorted)))
+            group)
+        (while (and sorted (eql cluster (cdr (car sorted))))
+          (push (pop sorted) group))
+        (setq result (append result
+                             (if reverse-groups group (nreverse group))))))
+    result))
+
 (defun generate-shaping-golden--entries ()
   "Return the golden entries for all cases."
   (cl-loop
@@ -172,8 +191,12 @@ PATH is the font file.  FEATURE-TAGS is a feature alist or nil."
              path (plist-get case :text)
              (plist-get case :hb-direction)
              (plist-get case :hb-features))
+   for text = (plist-get case :text)
+   for rtl = (or (equal (plist-get case :hb-direction) "rtl")
+                 (member (fontsloth-shape-text-script text)
+                         '("arab" "hebr")))
    for ours = (generate-shaping-golden--fontsloth
-               path (plist-get case :text)
+               path text
                (plist-get case :feature-tags))
    collect (list :label label
                  :font name
@@ -181,13 +204,10 @@ PATH is the font file.  FEATURE-TAGS is a feature alist or nil."
                  :feature-tags (plist-get case :feature-tags)
                  :hb-direction (plist-get case :hb-direction)
                  :hb-features (plist-get case :hb-features)
+                 :rtl rtl
                  :status (if (equal
-                              (cl-stable-sort
-                               (copy-sequence hb)
-                               (lambda (a b) (< (cdr a) (cdr b))))
-                              (cl-stable-sort
-                               (copy-sequence ours)
-                               (lambda (a b) (< (cdr a) (cdr b)))))
+                              (generate-shaping-golden--normalize hb nil)
+                              (generate-shaping-golden--normalize ours rtl))
                              :pass :expected-fail)
                  :hb-glyph-ids (mapcar #'car hb)
                  :hb-clusters (mapcar #'cdr hb))))

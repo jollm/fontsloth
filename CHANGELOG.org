@@ -62,6 +62,10 @@
   the preceding character when shaping, matching HarfBuzz's default
   cluster level.  `fontsloth-shape--clusters` exposes the mapping and the
   oracle's `combining-mark-cluster` case now passes.
+- RTL oracle normalisation: for RTL runs the glyph order within each
+  cluster is reversed before comparison, modelling HarfBuzz's visual
+  buffer reversal, and goldens now record an explicit `:rtl` flag.  The
+  `arabic-joining` and `arabic-mark` cases now pass.
 - Layout splits shaping runs at script boundaries and passes each run's
   OpenType script tag, so Arabic defaults apply without relying on
   text inference.

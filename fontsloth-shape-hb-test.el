@@ -45,10 +45,21 @@
 (when (file-exists-p fontsloth-shape-hb-test--golden-file)
   (load fontsloth-shape-hb-test--golden-file nil t))
 
-(defun fontsloth-shape-hb-test--pairs (ids clusters)
-  "Pair IDS with CLUSTERS and sort by cluster, stabilising RTL output."
-  (cl-stable-sort (cl-mapcar #'cons ids clusters)
-                  (lambda (a b) (< (cdr a) (cdr b)))))
+(defun fontsloth-shape-hb-test--pairs (ids clusters reverse-groups)
+  "Pair IDS with CLUSTERS and order by cluster.
+When REVERSE-GROUPS is non-nil, reverse the order inside each group of
+glyphs sharing a cluster, matching visual RTL output."
+  (let ((sorted (cl-stable-sort (cl-mapcar #'cons ids clusters)
+                                (lambda (a b) (< (cdr a) (cdr b)))))
+        result)
+    (while sorted
+      (let ((cluster (cdr (car sorted)))
+            group)
+        (while (and sorted (eql cluster (cdr (car sorted))))
+          (push (pop sorted) group))
+        (setq result (append result
+                             (if reverse-groups group (nreverse group))))))
+    result))
 
 (defun fontsloth-shape-hb-test--shape (font text feature-tags)
   "Return (GLYPH-IDS CLUSTERS) for TEXT shaped with FONT.
@@ -71,13 +82,14 @@ FEATURE-TAGS is passed to `fontsloth-shape-glyphs'."
                           font
                           (plist-get golden :text)
                           (plist-get golden :feature-tags)))
+                 (rtl (plist-get golden :rtl))
                  (output-pairs
                   (fontsloth-shape-hb-test--pairs
-                   (car output) (cadr output)))
+                   (car output) (cadr output) rtl))
                  (hb-pairs
                   (fontsloth-shape-hb-test--pairs
                    (plist-get golden :hb-glyph-ids)
-                   (plist-get golden :hb-clusters))))
+                   (plist-get golden :hb-clusters) nil)))
             (pcase (plist-get golden :status)
               (:pass
                (unless (equal hb-pairs output-pairs)
