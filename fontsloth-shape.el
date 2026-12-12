@@ -401,10 +401,13 @@ The result is a vector; an empty vector means the glyph is deleted."
       glyphs
     (let ((subtables (alist-get 'subtables lookup))
           (skip (fontsloth-shape--lookup-skip lookup))
-          (result nil))
+          (result nil)
+          (index -1))
       (dolist (glyph glyphs)
+        (cl-incf index)
         (let ((substitute
-               (and (not (funcall skip glyph))
+               (and (fontsloth-shape--gated-p index)
+                    (not (funcall skip glyph))
                     (not (fontsloth-shape--joining-ignored-p glyph lookup))
                     (fontsloth-shape--single-substitute
                      (fontsloth-shape-glyph-glyph-id glyph) subtables))))
@@ -420,10 +423,13 @@ The result is a vector; an empty vector means the glyph is deleted."
       glyphs
     (let ((subtables (alist-get 'subtables lookup))
           (skip (fontsloth-shape--lookup-skip lookup))
-          (result nil))
+          (result nil)
+          (index -1))
       (dolist (glyph glyphs)
+        (cl-incf index)
         (let ((substitutes
-               (and (not (funcall skip glyph))
+               (and (fontsloth-shape--gated-p index)
+                    (not (funcall skip glyph))
                     (not (fontsloth-shape--joining-ignored-p glyph lookup))
                     (fontsloth-shape--multiple-substitute
                      (fontsloth-shape-glyph-glyph-id glyph) subtables))))
@@ -445,10 +451,13 @@ leaves the glyph unchanged."
     (let ((subtables (alist-get 'subtables lookup))
           (value (or (alist-get 'feature-value lookup) 1))
           (skip (fontsloth-shape--lookup-skip lookup))
-          (result nil))
+          (result nil)
+          (index -1))
       (dolist (glyph glyphs)
+        (cl-incf index)
         (let ((substitute
-               (and (>= value 1)
+               (and (fontsloth-shape--gated-p index)
+                    (>= value 1)
                     (not (funcall skip glyph))
                     (not (fontsloth-shape--joining-ignored-p glyph lookup))
                     (fontsloth-shape--alternate-substitute
@@ -844,7 +853,8 @@ records in matched rules."
           (index 0)
           (result glyphs))
       (while (< index (length result))
-        (if (or (funcall skip (nth index result))
+        (if (or (not (fontsloth-shape--gated-p index))
+                (funcall skip (nth index result))
                 (fontsloth-shape--joining-ignored-p
                  (nth index result) lookup))
             (setq index (1+ index))
@@ -940,7 +950,8 @@ Coverage gates the first glyph.  Its class value selects the rule set."
           (index 0)
           (result glyphs))
       (while (< index (length result))
-        (if (or (funcall skip (nth index result))
+        (if (or (not (fontsloth-shape--gated-p index))
+                (funcall skip (nth index result))
                 (fontsloth-shape--joining-ignored-p
                  (nth index result) lookup))
             (setq index (1+ index))
@@ -989,7 +1000,8 @@ Reverse chaining substitutions run from the end of the sequence."
     (let ((result (copy-sequence glyphs))
           (skip (fontsloth-shape--lookup-skip lookup)))
       (cl-loop for index from (1- (length result)) downto 0 do
-               (unless (or (funcall skip (nth index result))
+               (unless (or (not (fontsloth-shape--gated-p index))
+                           (funcall skip (nth index result))
                            (fontsloth-shape--joining-ignored-p
                             (nth index result) lookup))
                  (when-let* ((match (fontsloth-shape--match-reverse-chain-at
@@ -1046,7 +1058,8 @@ Return (LIGATURE-GLYPH-ID . COMPONENT-COUNT) or nil."
           (index 0)
           (length (length glyphs)))
       (while (< index length)
-        (if (funcall skip (nth index glyphs))
+        (if (or (not (fontsloth-shape--gated-p index))
+                (funcall skip (nth index glyphs)))
             (progn
               (push (nth index glyphs) result)
               (setq index (1+ index)))
@@ -1567,6 +1580,95 @@ scope reordering, and it does not yet insert dotted circles."
                do (aset starts index (car syllable))))
     starts))
 
+(defun fontsloth-shape--syllable-base (text syllable)
+  "Return the source index of SYLLABLE's base character in TEXT.
+The base is the last consonant that a halant does not follow.  When every
+consonant is followed by one, as in a syllable-final consonant plus
+halant, the last consonant is the base.  A syllable without consonants
+falls back to its first character."
+  (let ((end (cdr syllable))
+        (base nil)
+        (last nil))
+    (cl-loop for index from (car syllable) below end
+             for character = (aref text index)
+             do (when (eq (get-char-code-property character 'general-category)
+                          'Lo)
+                  (setq last index)
+                  (unless (and (< (1+ index) end)
+                               (fontsloth-shape--indic-halant-p
+                                (aref text (1+ index))))
+                    (setq base index))))
+    (or base last (car syllable))))
+
+(defun fontsloth-shape--syllable-bases (text syllables)
+  "Return a hash mapping each syllable start to its base source index."
+  (let ((bases (make-hash-table :test 'eq)))
+    (dolist (syllable syllables)
+      (puthash (car syllable)
+               (fontsloth-shape--syllable-base text syllable)
+               bases))
+    bases))
+
+(defconst fontsloth-shape-indic-feature-positions
+  '(("half" . before-base) ("init" . syllable-start))
+  "Indic features that only apply at one position in a syllable.
+`half` forms only belong to consonants before the base: a syllable-final
+consonant plus halant keeps both glyphs, as in Devanagari क्.  `init`
+applies to the first glyph of a syllable.
+
+The presentation features (`pres', `abvs', `blws', `psts', `haln') are
+not listed because HarfBuzz treats them as global: their rules often
+start at the base and still substitute a pre-base glyph, so restricting
+them by position would lose those substitutions.  The features that
+select or move the base (`rphf', `pref', `blwf', `abvf', `pstf', `vatu',
+`cjct', `nukt', `akhn') are global for the same reason.")
+
+(defvar fontsloth-shape--position-gate nil
+  "Per-glyph permission vector for the lookup being applied, or nil.
+`fontsloth-shape--gated-p' consults it so a feature such as `half' can be
+restricted to the glyphs before a syllable's base.")
+
+(defun fontsloth-shape--gated-p (index)
+  "Return non-nil when a lookup may apply at INDEX."
+  (or (null fontsloth-shape--position-gate)
+      (aref fontsloth-shape--position-gate index)))
+
+(defun fontsloth-shape--feature-gate (lookup glyphs syllable-of bases)
+  "Return a per-glyph permission vector for LOOKUP, or nil when unmasked.
+GLYPHS is the current glyph list, SYLLABLE-OF maps a source index to its
+syllable start, and BASES maps a syllable start to its base source
+index.  The vector is parallel to GLYPHS."
+  (let ((position (cdr (assoc (alist-get 'feature-tag lookup)
+                              fontsloth-shape-indic-feature-positions))))
+    (when position
+      (let ((gate (make-vector (length glyphs) nil))
+            (seen (make-hash-table :test 'eq)))
+        (dotimes (index (length glyphs))
+          (let* ((glyph (nth index glyphs))
+                 (source (fontsloth-shape-glyph-source glyph))
+                 (start (aref syllable-of source))
+                 (base (gethash start bases)))
+            (aset gate index
+                  (pcase position
+                    ('before-base (< source base))
+                    ('after-base (>= source base))
+                    ('syllable-start
+                     (unless (gethash start seen)
+                       (puthash start t seen)
+                       t))))))
+        gate))))
+
+(defun fontsloth-shape-apply-indic-lookups (glyphs lookups text syllable-of
+                                                  bases lookup-list)
+  "Apply INDIC LOOKUPS to GLYPHS, gating each feature by syllable position.
+TEXT, SYLLABLE-OF and BASES describe the shaped text and its syllables."
+  (let ((result glyphs))
+    (dolist (lookup lookups result)
+      (let ((fontsloth-shape--position-gate
+             (fontsloth-shape--feature-gate
+              lookup result syllable-of bases)))
+        (setq result (fontsloth-shape-apply-lookup result lookup lookup-list))))))
+
 (defun fontsloth-shape--glyph-syllable-blocks (glyphs syllable-of)
   "Split GLYPHS into per-syllable blocks, in source order.
 SYLLABLE-OF maps a source index to its syllable start.  Shaping never
@@ -1791,6 +1893,8 @@ that question separately."
          (syllable-of (and indic?
                            (fontsloth-shape--syllable-start-vector
                             shaped-text syllables)))
+         (bases (and indic?
+                     (fontsloth-shape--syllable-bases shaped-text syllables)))
          (gpos (fontsloth-shape--gpos-lookups data script lang))
          (pair-lookups
           (and (fontsloth-shape-feature-value "kern" feature-tags '("kern"))
@@ -1809,14 +1913,16 @@ that question separately."
                       shaped (nth 0 stages) lookup-list))
         (setq shaped (fontsloth-shape-apply-lookups
                       shaped (nth 1 stages) lookup-list))
-        (setq shaped (fontsloth-shape-apply-lookups
-                      shaped (nth 2 stages) lookup-list))
+        (setq shaped (fontsloth-shape-apply-indic-lookups
+                      shaped (nth 2 stages) shaped-text syllable-of bases
+                      lookup-list))
         (setq shaped (fontsloth-shape--reorder-left-matras
                       shaped shaped-text syllable-of script))
         (setq shaped (fontsloth-shape--reorder-pref
                       shaped shaped-text syllable-of script))
-        (setq shaped (fontsloth-shape-apply-lookups
-                      shaped (nth 3 stages) lookup-list))
+        (setq shaped (fontsloth-shape-apply-indic-lookups
+                      shaped (nth 3 stages) shaped-text syllable-of bases
+                      lookup-list))
         (setq shaped (fontsloth-shape--merge-indic-mark-clusters
                       shaped shaped-text syllable-of))
         (setq shaped (fontsloth-shape--reorder-reph shaped syllable-of)))

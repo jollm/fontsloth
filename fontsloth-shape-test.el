@@ -1080,5 +1080,36 @@ left-to-right text and adds them for right-to-left text."
       (should (= 620 (fontsloth-shape-glyph-x-offset mark2)))
       (should (= 5 (fontsloth-shape-glyph-y-offset mark2))))))
 
+(ert-deftest fontsloth-shape-test-indic-syllable-base ()
+  "The base is the last consonant that a halant does not follow."
+  (should (= 2 (fontsloth-shape--syllable-base "क्ष" '(0 . 3))))
+  (should (= 3 (fontsloth-shape--syllable-base "कर्म" '(1 . 4))))
+  (should (= 4 (fontsloth-shape--syllable-base "स्त्री" '(0 . 6))))
+  ;; A syllable-final halant leaves the consonant before it as the base.
+  (should (= 0 (fontsloth-shape--syllable-base "क्" '(0 . 2)))))
+
+(ert-deftest fontsloth-shape-test-indic-feature-gate ()
+  "The half feature only reaches glyphs before the base."
+  (let* ((text "क्ष")
+         (syllables (fontsloth-shape--indic-syllables text))
+         (syllable-of (fontsloth-shape--syllable-start-vector text syllables))
+         (bases (fontsloth-shape--syllable-bases text syllables))
+         (glyphs (cl-loop for index below 3
+                          collect (fontsloth-shape-glyph-create
+                                   :glyph-id index :source index))))
+    (should (equal [t t nil]
+                   (fontsloth-shape--feature-gate
+                    '((feature-tag . "half")) glyphs syllable-of bases))))
+  (let* ((text "क्")
+         (syllables (fontsloth-shape--indic-syllables text))
+         (syllable-of (fontsloth-shape--syllable-start-vector text syllables))
+         (bases (fontsloth-shape--syllable-bases text syllables))
+         (glyphs (cl-loop for index below 2
+                          collect (fontsloth-shape-glyph-create
+                                   :glyph-id index :source index))))
+    (should (equal [nil nil]
+                   (fontsloth-shape--feature-gate
+                    '((feature-tag . "half")) glyphs syllable-of bases)))))
+
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here

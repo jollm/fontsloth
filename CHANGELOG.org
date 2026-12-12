@@ -102,6 +102,13 @@
 - Pre-base reordering consonants: a glyph the `pref` feature formed
   moves to the front of its syllable, after any pre-base matras, which
   is how Malayalam and Sinhala place the pre-base `ra` form.
+- Indic positional masking: `fontsloth-shape-indic-feature-positions`
+  restricts `half` to consonants before a syllable's base, so a
+  syllable-final consonant plus halant keeps both glyphs (`क्`) instead
+  of becoming a half form, and `init` applies only to a syllable's first
+  glyph.  The presentation features (`pres`, `abvs`, `blws`, `psts`,
+  `haln`) stay global, matching HarfBuzz: their rules often start at the
+  base and still substitute a pre-base glyph.
 - Indic shaping fixtures and oracle cases, all matching HarfBuzz:
   `NotoSansDevanagari-Regular-subset.otf` (conjunct formation, half
   forms, clusters, pre-base matra and reph reordering, dotted circles),

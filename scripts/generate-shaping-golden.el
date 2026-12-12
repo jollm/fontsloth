@@ -164,7 +164,13 @@
      :text "ക്ര")
     (:label "malayalam-pref-matra"
      :font "NotoSansMalayalam-Regular-subset.otf"
-     :text "ക്രൊ"))
+     :text "ക്രൊ")
+    (:label "devanagari-halant-only"
+     :font "NotoSansDevanagari-Regular-subset.otf"
+     :text "क्")
+    (:label "malayalam-halant-only"
+     :font "NotoSansMalayalam-Regular-subset.otf"
+     :text "ക്"))
   "Shaping cases compared against hb-shape.
 Each case is a plist with :label, :font, :text, and optionally
 :feature-tags (fontsloth overrides), :hb-features, and :hb-direction.")
