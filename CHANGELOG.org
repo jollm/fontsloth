@@ -65,6 +65,18 @@
   are declared in does not survive.  The topographical group has no
   joining-form masks yet, so a script that needs it does not belong in
   `fontsloth-shape-use-scripts`.
+- Complex shaping is data-driven.  `fontsloth-shape-complex-shapers` holds
+  one entry per family naming its scripts, feature-stage list, default
+  feature tags, whether its stages are position-gated, and the reordering
+  steps to run at stage boundaries.  `fontsloth-shape--complex-shaper`
+  finds the entry for a script and `fontsloth-shape--apply-complex-stages`
+  walks the stages and runs each step where it belongs.  The two dispatch
+  branches are gone, `fontsloth-shape--lookup-stages` and
+  `fontsloth-shape-default-feature-tags-for-script` read the table, and
+  every reordering step takes (GLYPHS TEXT SYLLABLE-OF SCRIPT).  Adding a
+  complex script is now a table entry plus its own rule functions and
+  goldens, and the HarfBuzz pause points one script needs are a one-line
+  change instead of a second code path.
 - Joined USE scripts get Arabic joining analysis.  Adlam (`adlm`) joins
   the USE path, and `fontsloth-shape-joining-scripts` (`arab`, `adlm`)
   selects the runs that gate `init`, `medi`, `fina`, and `isol` by each

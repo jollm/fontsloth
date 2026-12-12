@@ -180,12 +180,10 @@ The application order comes from `fontsloth-shape-indic-feature-stages'.")
 
 (defun fontsloth-shape-default-feature-tags-for-script (script)
   "Return the default GSUB feature tags for SCRIPT."
-  (cond ((equal script "arab") fontsloth-shape-arabic-feature-tags)
-        ((member script fontsloth-shape-indic-scripts)
-         fontsloth-shape-indic-feature-tags)
-        ((member script fontsloth-shape-use-scripts)
-         fontsloth-shape-use-feature-tags)
-        (t fontsloth-shape-default-feature-tags)))
+  (let ((spec (fontsloth-shape--complex-shaper script)))
+    (cond (spec (symbol-value (plist-get spec :feature-tags)))
+          ((equal script "arab") fontsloth-shape-arabic-feature-tags)
+          (t fontsloth-shape-default-feature-tags))))
 
 (defvar fontsloth-shape--nested-depth 0
   "Current nesting depth of contextual substitution application.")
@@ -371,21 +369,58 @@ collection to those feature tags."
                                                    (cons 'feature-tag tag))
                                              lookup))))))
 
+(defconst fontsloth-shape-complex-shapers
+  '((:family indic
+     :scripts fontsloth-shape-indic-scripts
+     :stages fontsloth-shape-indic-feature-stages
+     :feature-tags fontsloth-shape-indic-feature-tags
+     :gated t
+     :steps ((2 fontsloth-shape--reorder-left-matras)
+             (2 fontsloth-shape--reorder-pref)
+             (3 fontsloth-shape--merge-indic-mark-clusters)
+             (3 fontsloth-shape--reorder-reph)))
+    (:family use
+     :scripts fontsloth-shape-use-scripts
+     :stages fontsloth-shape-use-feature-stages
+     :feature-tags fontsloth-shape-use-feature-tags
+     :gated nil
+     :steps ((3 fontsloth-shape--reorder-use-rephas)
+             (3 fontsloth-shape--reorder-use)
+             (5 fontsloth-shape--merge-indic-mark-clusters))))
+  "Complex shapers as data, one entry per family of scripts.
+Each entry names the scripts it shapes, the symbol whose value is its
+feature-stage list, the symbol whose value is its default feature tags,
+whether its stages are position-gated (see
+`fontsloth-shape-indic-feature-positions'), and the reordering steps to
+run at stage boundaries.  A step is (STAGE-INDEX FUNCTION): FUNCTION
+runs after that stage with the arguments (GLYPHS TEXT SYLLABLE-OF
+SCRIPT), which keeps each script family's rules in its own functions
+while one driver walks the stages.
+
+The stage boundaries are the pauses HarfBuzz takes.  Indic reorders
+pre-base matras and `pref' forms between the conjunct and presentation
+groups and moves a reph at the end.  USE reorders the whole syllable
+(`reorder_use') after the orthographic unit group.")
+
+(defun fontsloth-shape--complex-shaper (script)
+  "Return the `fontsloth-shape-complex-shapers' entry for SCRIPT, or nil."
+  (cl-find-if (lambda (spec)
+                (member script (symbol-value (plist-get spec :scripts))))
+              fontsloth-shape-complex-shapers))
+
 (defun fontsloth-shape--lookup-stages (data script lang feature-tags)
   "Return GSUB lookups for SCRIPT and LANG as application stages.
 Each stage is a list of lookups in lookup-index order, and the stages
-must be applied in sequence.  Indic scripts use
-`fontsloth-shape-indic-feature-stages' and always return one stage per
-feature group, including empty ones, so the reordering steps know which
-group they sit between.  Every other script returns one stage holding
-all the enabled features."
-  (mapcar (lambda (tags)
-            (fontsloth-shape--lookups data script lang feature-tags tags))
-          (cond ((member script fontsloth-shape-indic-scripts)
-                 fontsloth-shape-indic-feature-stages)
-                ((member script fontsloth-shape-use-scripts)
-                 fontsloth-shape-use-feature-stages)
-                (t (list nil)))))
+must be applied in sequence.  A complex script returns one stage per
+feature group of its `fontsloth-shape-complex-shapers' entry, including
+empty ones, so the reordering steps know which group they sit between.
+Every other script returns one stage holding all the enabled features."
+  (if-let* ((spec (fontsloth-shape--complex-shaper script))
+            (stages (symbol-value (plist-get spec :stages))))
+      (mapcar (lambda (tags)
+                (fontsloth-shape--lookups data script lang feature-tags tags))
+              stages)
+    (list (fontsloth-shape--lookups data script lang feature-tags))))
 
 (defun fontsloth-shape-apply-lookup-stages (glyphs stages &optional lookup-list)
   "Apply GSUB lookup STAGES to GLYPHS in order.
@@ -2275,11 +2310,13 @@ reordering pause, after the orthographic unit group."
                    (fontsloth-shape--reorder-use-block block text script))
                  (fontsloth-shape--glyph-syllable-blocks glyphs syllable-of))))
 
-(defun fontsloth-shape--merge-indic-mark-clusters (glyphs text syllable-of)
+(defun fontsloth-shape--merge-indic-mark-clusters (glyphs text syllable-of
+                                                         &optional script)
   "Give each combining mark glyph the cluster of the glyph before it.
 Only glyphs from the same syllable merge, so a mark that starts a
 syllable, or a pre-base matra that has been moved to the front of one,
-keeps its own cluster."
+keeps its own cluster.  SCRIPT is accepted so every reordering step takes
+the same arguments."
   (let (previous)
     (dolist (glyph glyphs)
       (when (and previous
@@ -2329,12 +2366,39 @@ matching HarfBuzz's final reordering."
                     (list (fontsloth-shape--set-cluster reph cluster))
                     tail)))))))
 
-(defun fontsloth-shape--reorder-reph (glyphs syllable-of)
+(defun fontsloth-shape--reorder-reph (glyphs text syllable-of &optional script)
   "Move reph glyphs in GLYPHS after their syllable's base.
-SYLLABLE-OF maps a source index to its syllable start."
+SYLLABLE-OF maps a source index to its syllable start.  TEXT and SCRIPT
+are accepted so every reordering step takes the same arguments."
   (apply #'append
          (mapcar #'fontsloth-shape--reorder-reph-block
                  (fontsloth-shape--glyph-syllable-blocks glyphs syllable-of))))
+
+(defun fontsloth-shape--apply-complex-stages (shaped stages spec shaped-text
+                                                     syllable-of bases script
+                                                     font lookup-list)
+  "Apply STAGES and SPEC's reordering steps to SHAPED.
+SPEC is a `fontsloth-shape-complex-shapers' entry.  A step runs after the
+stage whose index it names, which is how the family's HarfBuzz pause
+points are expressed."
+  (let ((gated (plist-get spec :gated))
+        (steps (plist-get spec :steps)))
+    (setq shaped (fontsloth-shape--insert-dotted-circles
+                  shaped shaped-text syllable-of font))
+    (cl-loop for stage in stages
+             for index from 0
+             do (setq shaped
+                      (if gated
+                          (fontsloth-shape-apply-indic-lookups
+                           shaped stage shaped-text syllable-of bases
+                           lookup-list)
+                        (fontsloth-shape-apply-lookups
+                         shaped stage lookup-list)))
+             do (dolist (step steps)
+                  (when (eql index (car step))
+                    (setq shaped (funcall (cadr step) shaped shaped-text
+                                          syllable-of script)))))
+    shaped))
 
 (defun fontsloth-shape-glyphs (font text &optional script lang feature-tags)
   "Return shape glyphs for TEXT using FONT's GSUB and GPOS lookups.
@@ -2344,18 +2408,16 @@ tag, and the integer selects an alternate for alternate substitutions;
 nil or 0 disables it.  Tags without an entry are enabled with value 1
 when listed in `fontsloth-shape-default-feature-tags'.
 
-GSUB lookups are applied in stages: Indic scripts use
-`fontsloth-shape-indic-feature-stages', USE scripts use
-`fontsloth-shape-use-feature-stages', and other scripts apply every
-enabled feature in lookup-index order.  Complex runs are also segmented
-into syllables, a syllable with no base gets a dotted circle, pre-base
-matras and pre-base reordering consonants move to the front of the
-syllable between the conjunct and presentation stages, and a reph moves
-after the syllable's base at the end, as HarfBuzz does.  Two-part vowel
-signs are split into their parts when the font has no glyph for the
-composed character.  USE runs reorder pre-base vowels and a stacker plus
-reordering consonant to the front of their syllable before any lookup
-runs.  GPOS `kern' lookups apply unless FEATURE-TAGS
+Complex scripts are shaped through
+`fontsloth-shape-complex-shapers', which gives each family its feature
+stages, position gating, default tags, and the reordering steps to run
+at stage boundaries.  Other scripts apply every enabled feature in
+lookup-index order.  Complex runs are segmented into syllables, a
+syllable with no base gets a dotted circle, and each family's steps move
+pre-base items, reph or repha, and merge clusters at the pauses HarfBuzz
+takes.  Two-part vowel signs are split into their parts, using the
+family's decomposition rules, when the font has no glyph for the
+composed character.  GPOS `kern' lookups apply unless FEATURE-TAGS
 disables \"kern\".  See `fontsloth-shape-gpos-kern-applied-p' for asking
 that question separately."
   (let* ((data (fontsloth--font-data font))
@@ -2363,9 +2425,11 @@ that question separately."
                      (fontsloth-shape-text-script text)
                      (fontsloth-shape--script-from-characters text)))
          (fontsloth-shape--gdef (fontsloth-shape--gdef-tables data))
-         (indic? (and (member script fontsloth-shape-indic-scripts) t))
-         (use? (and (member script fontsloth-shape-use-scripts) t))
-         (complex? (or indic? use?))
+         (spec (fontsloth-shape--complex-shaper script))
+         (complex? (and spec t))
+         (indic? (and complex?
+                      (member script fontsloth-shape-indic-scripts)
+                      t))
          (normalized (if complex?
                          (fontsloth-shape--decomposed-text font text script)
                        (fontsloth-shape--normalized-text font text)))
@@ -2409,58 +2473,12 @@ that question separately."
           (fontsloth-shape--gpos-feature-lookups
            data script lang '("curs"))))
     (let ((shaped glyphs))
-      (cond
-       (use?
-        ;; HarfBuzz's USE groups, in order: glyph pre-processing, `rphf',
-        ;; `pref', and the orthographic unit group run first.  Then a pause
-        ;; reorders the syllable (`reorder_use'), and the topographical and
-        ;; presentation groups see the reordered buffer.
-        (setq shaped (fontsloth-shape--insert-dotted-circles
-                      shaped shaped-text syllable-of font))
-        (setq shaped (fontsloth-shape-apply-lookups
-                      shaped (nth 0 stages) lookup-list))
-        (setq shaped (fontsloth-shape-apply-lookups
-                      shaped (nth 1 stages) lookup-list))
-        (setq shaped (fontsloth-shape-apply-lookups
-                      shaped (nth 2 stages) lookup-list))
-        (setq shaped (fontsloth-shape-apply-lookups
-                      shaped (nth 3 stages) lookup-list))
-        (setq shaped (fontsloth-shape--reorder-use-rephas
-                      shaped shaped-text syllable-of script))
-        (setq shaped (fontsloth-shape--reorder-use
-                      shaped shaped-text syllable-of script))
-        (setq shaped (fontsloth-shape-apply-lookups
-                      shaped (nth 4 stages) lookup-list))
-        (setq shaped (fontsloth-shape-apply-lookups
-                      shaped (nth 5 stages) lookup-list))
-        (setq shaped (fontsloth-shape--merge-indic-mark-clusters
-                      shaped shaped-text syllable-of)))
-       (indic?
-        ;; HarfBuzz's pause points: a dotted circle first, then the
-        ;; conjunct and half forms, then the pre-base matras and
-        ;; pre-base reordering consonants, then the presentation features.
-        (setq shaped (fontsloth-shape--insert-dotted-circles
-                      shaped shaped-text syllable-of font))
-        (setq shaped (fontsloth-shape-apply-lookups
-                      shaped (nth 0 stages) lookup-list))
-        (setq shaped (fontsloth-shape-apply-lookups
-                      shaped (nth 1 stages) lookup-list))
-        (setq shaped (fontsloth-shape-apply-indic-lookups
-                      shaped (nth 2 stages) shaped-text syllable-of bases
-                      lookup-list))
-        (setq shaped (fontsloth-shape--reorder-left-matras
-                      shaped shaped-text syllable-of script))
-        (setq shaped (fontsloth-shape--reorder-pref
-                      shaped shaped-text syllable-of script))
-        (setq shaped (fontsloth-shape-apply-indic-lookups
-                      shaped (nth 3 stages) shaped-text syllable-of bases
-                      lookup-list))
-        (setq shaped (fontsloth-shape--merge-indic-mark-clusters
-                      shaped shaped-text syllable-of))
-        (setq shaped (fontsloth-shape--reorder-reph shaped syllable-of)))
-       (t
+      (if complex?
+          (setq shaped (fontsloth-shape--apply-complex-stages
+                        shaped stages spec shaped-text syllable-of bases
+                        script font lookup-list))
         (setq shaped (fontsloth-shape-apply-lookup-stages
-                      shaped stages lookup-list))))
+                      shaped stages lookup-list)))
       (fontsloth-shape-apply-mark-attachment
        (fontsloth-shape-apply-cursive
         (fontsloth-shape-apply-single-pos
