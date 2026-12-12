@@ -1041,10 +1041,9 @@ single-subtable lookup."
                   text (fontsloth-shape--indic-syllables text))))
     (should (equal [0 1 1 1] starts))))
 
-(ert-deftest fontsloth-shape-test-indic-ra-and-left-matra ()
-  "The Indic tables resolve classic and Indic2 tags alike."
+(ert-deftest fontsloth-shape-test-indic-left-matra ()
+  "Pre-base matra lookups resolve classic and Indic2 tags alike."
   (dolist (script '("deva" "dev2"))
-    (should (eql ?\u0930 (fontsloth-shape--indic-ra-char script)))
     (should (fontsloth-shape--indic-left-matra-p script ?\u093F))
     (should-not (fontsloth-shape--indic-left-matra-p script ?\u0940))))
 

@@ -24,6 +24,8 @@ python3 test/fonts/generate.py
 | =fontsloth-test-vf.ttf=                 | TrueType with an fvar wght axis and two instances   |
 | =fontsloth-test-kern.ttf=               | legacy =kern= table and GPOS =kern= feature, same pairs |
 | =NotoSansDevanagari-Regular-subset.otf= | Devanagari shaping fixture, Indic2 layout tables    |
+| =NotoSansTamil-Regular-subset.otf=      | Tamil shaping fixture, two-part vowel signs         |
+| =NotoSansMalayalam-Regular-subset.otf=  | Malayalam shaping fixture, `pref' and two-part vowels |
 
 The synthetic fonts are original to this project and carry the same
 license as fontsloth.
@@ -170,6 +172,53 @@ pyftsubset NotoSansDevanagari-Regular.otf \
 
 The subset shapes identically to the source font (only glyph ids are
 renumbered).  It covers conjunct formation (=क्ष=, =क्र=), half forms,
-and the case clusters that need syllable reordering (=कि=, =हिन्दी=,
-=र्क=).  The shaping oracle marks the reordering cases =:expected-fail=
-until fontsloth implements the Indic syllable machine.
+syllable reordering (=कि=, =हिन्दी=, =र्क=, =कर्म=), and the detached
+matras that need a dotted circle (=ि=, =ि्=).
+
+* Noto Sans Tamil subset
+
+=NotoSansTamil-Regular-subset.otf= is a subset of Noto Sans Tamil
+2.004, used for two-part vowel sign tests.  It keeps the Tamil block
+characters the cases need plus the canonical parts of the two-part vowel
+signs (=U+0BC6=, =U+0BBE=, =U+0BD7=), every layout feature, and the
+dotted circle.  It is redistributed under the SIL Open Font License 1.1.
+See =OFL.txt=.
+
+Copyright 2022 The Noto Project Authors
+(https://github.com/notofonts/tamil).
+
+Regenerate from =NotoSansTamil-Regular.otf= with:
+
+#+begin_src shell
+pyftsubset NotoSansTamil-Regular.otf \
+  --output-file=test/fonts/NotoSansTamil-Regular-subset.otf \
+  --text='கொகோகௌககாகிகௌ' \
+  --unicodes='U+0BC6-0BC8,U+0BBE,U+0BD7,U+25CC,U+200C,U+200D,U+0020' \
+  --layout-features='*' \
+  --name-IDs='*' --name-legacy --name-languages='*' \
+  --glyph-names --notdef-outline --recommended-glyphs
+#+end_src
+
+* Noto Sans Malayalam subset
+
+=NotoSansMalayalam-Regular-subset.otf= is a subset of Noto Sans Malayalam
+2.103, used for pre-base reordering (=pref=) and two-part vowel sign
+tests.  It keeps the characters the cases need plus the canonical parts
+of the two-part vowel signs (=U+0D46=, =U+0D3E=, =U+0D57=), every layout
+feature, and the dotted circle.  It is redistributed under the SIL Open
+Font License 1.1.  See =OFL.txt=.
+
+Copyright 2022 The Noto Project Authors
+(https://github.com/notofonts/malayalam).
+
+Regenerate from =NotoSansMalayalam-Regular.otf= with:
+
+#+begin_src shell
+pyftsubset NotoSansMalayalam-Regular.otf \
+  --output-file=test/fonts/NotoSansMalayalam-Regular-subset.otf \
+  --text='ക്രപ്രത്രസ്രഗ്രക്രികൊകോകൌകകാി' \
+  --unicodes='U+0D46-0D48,U+0D3E,U+0D57,U+25CC,U+200C,U+200D,U+0020' \
+  --layout-features='*' \
+  --name-IDs='*' --name-legacy --name-languages='*' \
+  --glyph-names --notdef-outline --recommended-glyphs
+#+end_src

@@ -143,7 +143,28 @@
      :text "र्क")
     (:label "devanagari-reph-word"
      :font "NotoSansDevanagari-Regular-subset.otf"
-     :text "कर्म"))
+     :text "कर्म")
+    (:label "devanagari-dotted-circle"
+     :font "NotoSansDevanagari-Regular-subset.otf"
+     :text "ि")
+    (:label "devanagari-dotted-circle-cluster"
+     :font "NotoSansDevanagari-Regular-subset.otf"
+     :text "ि्")
+    (:label "tamil-two-part-vowel"
+     :font "NotoSansTamil-Regular-subset.otf"
+     :text "கொ")
+    (:label "tamil-two-part-vowel-au"
+     :font "NotoSansTamil-Regular-subset.otf"
+     :text "கௌ")
+    (:label "malayalam-two-part-vowel"
+     :font "NotoSansMalayalam-Regular-subset.otf"
+     :text "കൊ")
+    (:label "malayalam-pref"
+     :font "NotoSansMalayalam-Regular-subset.otf"
+     :text "ക്ര")
+    (:label "malayalam-pref-matra"
+     :font "NotoSansMalayalam-Regular-subset.otf"
+     :text "ക്രൊ"))
   "Shaping cases compared against hb-shape.
 Each case is a plist with :label, :font, :text, and optionally
 :feature-tags (fontsloth overrides), :hb-features, and :hb-direction.")

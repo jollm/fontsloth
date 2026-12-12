@@ -83,17 +83,31 @@
 - Indic syllable segmentation and reordering: shaped runs are segmented
   into syllables (`fontsloth-shape--indic-syllables`), pre-base matras
   move to the start of their syllable between the conjunct and
-  presentation feature stages, and a reph (Ra plus halant at the start of
-  a syllable, substituted by `rphf`) moves after the base at the end, as
-  HarfBuzz does.  Shaped glyphs carry a `source` slot so reordering and
-  cluster merging can tell which character produced each glyph.
-  Cluster values follow HarfBuzz: a combining mark takes the cluster of
-  the glyph before it, and a reordered glyph merges clusters with the
-  glyphs it crosses.
-- A Devanagari shaping fixture (`test/fonts/NotoSansDevanagari-Regular-subset.otf`)
-  and eight oracle cases, all matching HarfBuzz: conjunct formation
-  (`क्ष`, `क्र`), half forms and clusters (`स्त्री`, `नमस्ते`), pre-base
-  matra reordering (`कि`, `हिन्दी`), and reph placement (`र्क`, `कर्म`).
+  presentation feature stages, and a reph (the glyph `rphf` produces)
+  moves after the base at the end, as HarfBuzz does.  Shaped glyphs carry
+  a `source` slot so reordering and cluster merging can tell which
+  character produced each glyph, and a `form` slot recording the Indic
+  feature that shaped it.  Cluster values follow HarfBuzz: a combining
+  mark takes the cluster of the glyph before it, and a reordered glyph
+  merges clusters with the glyphs it crosses.
+- Indic dotted circles: a syllable that begins with a combining mark has
+  no base, so U+25CC is inserted for it, with the marks' cluster.  A run
+  that starts with a mark now resolves its script from the character
+  rather than needing a preceding base to select, say, Devanagari.
+- Two-part vowel signs: a character whose canonical decomposition has a
+  spacing mark part (Tamil and Malayalam `ொ`, `ோ`, `ௌ`, and Sinhala
+  counterparts) is split into its left and right parts before shaping,
+  and the left part then reorders like any pre-base matra.  Clusters map
+  back to the composed character's index.
+- Pre-base reordering consonants: a glyph the `pref` feature formed
+  moves to the front of its syllable, after any pre-base matras, which
+  is how Malayalam and Sinhala place the pre-base `ra` form.
+- Indic shaping fixtures and oracle cases, all matching HarfBuzz:
+  `NotoSansDevanagari-Regular-subset.otf` (conjunct formation, half
+  forms, clusters, pre-base matra and reph reordering, dotted circles),
+  plus `NotoSansTamil-Regular-subset.otf` and
+  `NotoSansMalayalam-Regular-subset.otf` (two-part vowel signs and the
+  pre-base `ra` form).
 - Cluster merging: combining marks (Mn, Mc, Me) share the cluster of
   the preceding character when shaping, matching HarfBuzz's default
   cluster level.  `fontsloth-shape--clusters` exposes the mapping and the
