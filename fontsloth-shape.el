@@ -43,6 +43,8 @@
   (glyph-id 0 :type 'fixed)
   (cluster 0 :type 'fixed
            :documentation "Logical index of the first source character.")
+  (source 0 :type 'fixed
+          :documentation "Index of the source character this glyph came from.")
   (ligature? nil :type 'boolean)
   (joining nil :type 'symbol
            :documentation "Arabic joining form this glyph came from.")
@@ -278,14 +280,15 @@ collection to those feature tags."
   "Return GSUB lookups for SCRIPT and LANG as application stages.
 Each stage is a list of lookups in lookup-index order, and the stages
 must be applied in sequence.  Indic scripts use
-`fontsloth-shape-indic-feature-stages'.  Every other script returns one
-stage holding all the enabled features."
-  (delq nil
-        (mapcar (lambda (tags)
-                  (fontsloth-shape--lookups data script lang feature-tags tags))
-                (if (member script fontsloth-shape-indic-scripts)
-                    fontsloth-shape-indic-feature-stages
-                  (list nil)))))
+`fontsloth-shape-indic-feature-stages' and always return one stage per
+feature group, including empty ones, so the reordering steps know which
+group they sit between.  Every other script returns one stage holding
+all the enabled features."
+  (mapcar (lambda (tags)
+            (fontsloth-shape--lookups data script lang feature-tags tags))
+          (if (member script fontsloth-shape-indic-scripts)
+              fontsloth-shape-indic-feature-stages
+            (list nil))))
 
 (defun fontsloth-shape-apply-lookup-stages (glyphs stages &optional lookup-list)
   "Apply GSUB lookup STAGES to GLYPHS in order.
@@ -351,6 +354,7 @@ The result is a vector; an empty vector means the glyph is deleted."
   (fontsloth-shape-glyph-create
    :glyph-id glyph-id
    :cluster (fontsloth-shape-glyph-cluster glyph)
+   :source (fontsloth-shape-glyph-source glyph)
    :ligature? (fontsloth-shape-glyph-ligature? glyph)
    :joining (fontsloth-shape-glyph-joining glyph)
    :x-offset (fontsloth-shape-glyph-x-offset glyph)
@@ -363,6 +367,7 @@ The result is a vector; an empty vector means the glyph is deleted."
   (fontsloth-shape-glyph-create
    :glyph-id substitute
    :cluster (fontsloth-shape-glyph-cluster glyph)
+   :source (fontsloth-shape-glyph-source glyph)
    :ligature? (fontsloth-shape-glyph-ligature? glyph)
    :joining (fontsloth-shape-glyph-joining glyph)
    :x-offset (fontsloth-shape-glyph-x-offset glyph)
@@ -720,6 +725,7 @@ the glyphs that follow INDEX."
                   (ligature (fontsloth-shape-glyph-create
                              :glyph-id (car match)
                              :cluster (fontsloth-shape-glyph-cluster glyph)
+                             :source (fontsloth-shape-glyph-source glyph)
                              :ligature? t
                              :components
                              (vconcat
@@ -1034,6 +1040,7 @@ Return (LIGATURE-GLYPH-ID . COMPONENT-COUNT) or nil."
                        (glyph (fontsloth-shape-glyph-create
                                :glyph-id (car match)
                                :cluster (fontsloth-shape-glyph-cluster first)
+                               :source (fontsloth-shape-glyph-source first)
                                :ligature? t
                                :components
                                (vconcat
@@ -1228,6 +1235,7 @@ returned once, at its lookup index."
              else collect (fontsloth-shape-glyph-create
                            :glyph-id (fontsloth-shape-glyph-glyph-id glyph)
                            :cluster (fontsloth-shape-glyph-cluster glyph)
+                           :source (fontsloth-shape-glyph-source glyph)
                            :ligature? (fontsloth-shape-glyph-ligature? glyph)
                            :joining (fontsloth-shape-glyph-joining glyph)
                            :x-offset (fontsloth-shape-glyph-x-offset glyph)
@@ -1262,6 +1270,7 @@ Return non-nil when an offset was applied."
                           (fontsloth-shape-glyph-create
                            :glyph-id mark-id
                            :cluster (fontsloth-shape-glyph-cluster glyph)
+                           :source (fontsloth-shape-glyph-source glyph)
                            :ligature? (fontsloth-shape-glyph-ligature? glyph)
                            :joining (fontsloth-shape-glyph-joining glyph)
                            :x-offset (car offset)
@@ -1294,6 +1303,7 @@ Return non-nil when an offset was applied."
                           (fontsloth-shape-glyph-create
                            :glyph-id mark1-id
                            :cluster (fontsloth-shape-glyph-cluster glyph)
+                           :source (fontsloth-shape-glyph-source glyph)
                            :ligature? (fontsloth-shape-glyph-ligature? glyph)
                            :joining (fontsloth-shape-glyph-joining glyph)
                            :x-offset (car offset)
@@ -1330,6 +1340,7 @@ Return non-nil when an offset was applied."
                             (fontsloth-shape-glyph-create
                              :glyph-id mark-id
                              :cluster cluster
+                             :source (fontsloth-shape-glyph-source glyph)
                              :ligature? (fontsloth-shape-glyph-ligature? glyph)
                              :joining (fontsloth-shape-glyph-joining glyph)
                              :x-offset (car offset)
@@ -1364,6 +1375,206 @@ character, matching HarfBuzz's default cluster level."
                 i))))
     clusters))
 
+(defconst fontsloth-shape--indic-ra-chars
+  '(("deva" . ?\u0930) ("beng" . ?\u09B0) ("guru" . ?\u0A30) ("gujr" . ?\u0AB0)
+    ("orya" . ?\u0B30) ("taml" . ?\u0BB0) ("telu" . ?\u0C30) ("knda" . ?\u0CB0)
+    ("mlym" . ?\u0D30) ("sinh" . ?\u0DBB))
+  "Ra character per Indic script, the first character of a reph.")
+
+(defconst fontsloth-shape--indic-left-matras
+  '(("deva" . (#x093F)) ("beng" . (#x09BF)) ("guru" . (#x0A3F))
+    ("gujr" . (#x0ABF)) ("orya" . (#x0B3F))
+    ("taml" . (#x0BC6 #x0BC7 #x0BC8))
+    ("telu" . (#x0C46)) ("knda" . (#x0CC6))
+    ("mlym" . (#x0D46 #x0D47 #x0D48))
+    ("sinh" . (#x0DD9 #x0DDA #x0DDB)))
+  "Pre-base vowel signs per Indic script.
+Two-part vowel signs that combine a left part with a right part (Tamil,
+Malayalam, Sinhala) are not represented yet.")
+
+(defun fontsloth-shape--indic-classic-tag (script)
+  "Return SCRIPT's classic Indic tag, mapping Indic2 tags back."
+  (or (car (rassoc script fontsloth-shape-indic2-script-tags)) script))
+
+(defun fontsloth-shape--indic-halant-p (character)
+  "Return non-nil when CHARACTER is an Indic halant (virama)."
+  (let ((name (get-char-code-property character 'name)))
+    (and name (string-match-p "VIRAMA\\|HALANT\\|AL-LAKUNA" name))))
+
+(defun fontsloth-shape--indic-mark-character-p (character)
+  "Return non-nil when CHARACTER is a combining mark or a joiner."
+  (or (memq (get-char-code-property character 'general-category)
+            '(Mn Mc Me))
+      (memq character '(#x200C #x200D))))
+
+(defun fontsloth-shape--indic-left-matra-p (script character)
+  "Return non-nil when CHARACTER is a pre-base matra in SCRIPT."
+  (memq character
+        (cdr (assoc (fontsloth-shape--indic-classic-tag script)
+                    fontsloth-shape--indic-left-matras))))
+
+(defun fontsloth-shape--indic-ra-char (script)
+  "Return SCRIPT's Ra character, or nil when it is not known."
+  (cdr (assoc (fontsloth-shape--indic-classic-tag script)
+              fontsloth-shape--indic-ra-chars)))
+
+(defun fontsloth-shape--indic-syllables (text)
+  "Return the syllable ranges of TEXT as a list of (START . END).
+A syllable starts at any character and continues through combining
+marks, joiners, and any character that follows a halant.  This is the
+coarse segmentation HarfBuzz's Indic shaper starts from; it is enough to
+scope reordering, and it does not yet insert dotted circles."
+  (let ((n (length text))
+        (index 0)
+        syllables)
+    (while (< index n)
+      (let ((start index)
+            halant)
+        (setq index (1+ index))
+        (let ((continue t))
+          (while (and continue (< index n))
+            (let ((character (aref text index)))
+              (cond
+               ((memq character '(#x200C #x200D))
+                (setq index (1+ index)))
+               ((fontsloth-shape--indic-mark-character-p character)
+                (setq halant (fontsloth-shape--indic-halant-p character)
+                      index (1+ index)))
+               (halant
+                (setq halant nil
+                      index (1+ index)))
+               (t (setq continue nil))))))
+        (push (cons start index) syllables)))
+    (nreverse syllables)))
+
+(defun fontsloth-shape--syllable-start-vector (text syllables)
+  "Return a vector mapping each TEXT index to its syllable start."
+  (let ((starts (make-vector (length text) nil)))
+    (dolist (syllable syllables)
+      (cl-loop for index from (car syllable) below (cdr syllable)
+               do (aset starts index (car syllable))))
+    starts))
+
+(defun fontsloth-shape--glyph-syllable-blocks (glyphs syllable-of)
+  "Split GLYPHS into per-syllable blocks, in source order.
+SYLLABLE-OF maps a source index to its syllable start.  Shaping never
+moves a glyph across a syllable boundary, so the glyphs of a syllable
+stay adjacent."
+  (let (blocks block current)
+    (dolist (glyph glyphs)
+      (let ((start (aref syllable-of
+                         (fontsloth-shape-glyph-source glyph))))
+        (unless (eql start current)
+          (when block
+            (push (nreverse block) blocks))
+          (setq block nil
+                current start)))
+      (push glyph block))
+    (when block
+      (push (nreverse block) blocks))
+    (nreverse blocks)))
+
+(defun fontsloth-shape--set-cluster (glyph cluster)
+  "Set GLYPH's cluster to CLUSTER and return GLYPH."
+  (setf (fontsloth-shape-glyph-cluster glyph) cluster)
+  glyph)
+
+(defun fontsloth-shape--merge-cluster-range (glyphs)
+  "Give every glyph in GLYPHS the lowest cluster among them."
+  (let ((cluster (cl-loop for glyph in glyphs
+                          minimize (fontsloth-shape-glyph-cluster glyph))))
+    (mapcar (lambda (glyph)
+              (fontsloth-shape--set-cluster glyph cluster))
+            glyphs)))
+
+(defun fontsloth-shape--reorder-left-matras (glyphs text syllable-of script)
+  "Move pre-base matras of SCRIPT to the start of their syllable in GLYPHS.
+TEXT is the shaped text and SYLLABLE-OF maps a source index to its
+syllable start.  HarfBuzz performs this reordering after the conjunct
+and half-form features and before the presentation features."
+  (apply #'append
+         (mapcar
+          (lambda (block)
+            (let (matras others)
+              (dolist (glyph block)
+                (if (fontsloth-shape--indic-left-matra-p
+                     script (aref text (fontsloth-shape-glyph-source glyph)))
+                    (push glyph matras)
+                  (push glyph others)))
+              (append (nreverse matras) (nreverse others))))
+          (fontsloth-shape--glyph-syllable-blocks glyphs syllable-of))))
+
+(defun fontsloth-shape--merge-indic-mark-clusters (glyphs text syllable-of)
+  "Give each combining mark glyph the cluster of the glyph before it.
+Only glyphs from the same syllable merge, so a mark that starts a
+syllable, or a pre-base matra that has been moved to the front of one,
+keeps its own cluster."
+  (let (previous)
+    (dolist (glyph glyphs)
+      (when (and previous
+                 (fontsloth-shape--indic-mark-character-p
+                  (aref text (fontsloth-shape-glyph-source glyph)))
+                 (eql (aref syllable-of
+                            (fontsloth-shape-glyph-source previous))
+                      (aref syllable-of
+                            (fontsloth-shape-glyph-source glyph))))
+        (fontsloth-shape--set-cluster
+         glyph
+         (min (fontsloth-shape-glyph-cluster glyph)
+              (fontsloth-shape-glyph-cluster previous))))
+      (setq previous glyph))
+    glyphs))
+
+(defun fontsloth-shape--reorder-reph-block (block text syllable script ra-id)
+  "Move a reph glyph in BLOCK after its syllable's base.
+TEXT and SYLLABLE locate the source characters, SCRIPT selects the Ra
+character and RA-ID is the glyph the font maps it to.  The reph is moved
+after the last non-mark glyph and every glyph it crosses shares the
+lowest cluster, matching HarfBuzz's final reordering."
+  (let* ((start (car syllable))
+         (end (cdr syllable))
+         (ra (fontsloth-shape--indic-ra-char script)))
+    (if (or (null ra)
+            (null (cdr block))
+            (>= (+ start 1) end)
+            (not (eql ra (aref text start)))
+            (not (fontsloth-shape--indic-halant-p (aref text (1+ start))))
+            (eql ra-id (fontsloth-shape-glyph-glyph-id (car block))))
+        block
+      (let* ((reph (car block))
+             (rest (cdr block))
+             (base-index
+              (cl-loop for glyph in rest
+                       for index from 0
+                       when (/= 3 (fontsloth-shape--glyph-class
+                                   (fontsloth-shape-glyph-glyph-id glyph)))
+                       collect index into indices
+                       finally return (car (last indices)))))
+        (if (null base-index)
+            block
+          (let* ((head (cl-subseq rest 0 (1+ base-index)))
+                 (tail (nthcdr (1+ base-index) rest))
+                 (cluster (cl-loop for glyph in (cons reph head)
+                                   minimize (fontsloth-shape-glyph-cluster
+                                             glyph))))
+            (append (mapcar (lambda (glyph)
+                              (fontsloth-shape--set-cluster glyph cluster))
+                            head)
+                    (list (fontsloth-shape--set-cluster reph cluster))
+                    tail)))))))
+
+(defun fontsloth-shape--reorder-reph (glyphs text syllable-of syllables
+                                            script ra-id)
+  "Move reph glyphs in GLYPHS after their syllable's base.
+TEXT, SYLLABLE-OF and SYLLABLES describe the source text, SCRIPT selects
+the Ra character and RA-ID is its glyph id."
+  (apply #'append
+         (cl-loop for block in (fontsloth-shape--glyph-syllable-blocks
+                                glyphs syllable-of)
+                  for syllable in syllables
+                  collect (fontsloth-shape--reorder-reph-block
+                           block text syllable script ra-id))))
+
 (defun fontsloth-shape-glyphs (font text &optional script lang feature-tags)
   "Return shape glyphs for TEXT using FONT's GSUB and GPOS lookups.
 SCRIPT and LANG select the GSUB language system.  FEATURE-TAGS is an
@@ -1374,8 +1585,11 @@ when listed in `fontsloth-shape-default-feature-tags'.
 
 GSUB lookups are applied in stages: Indic scripts use
 `fontsloth-shape-indic-feature-stages', other scripts apply every
-enabled feature in lookup-index order.  GPOS `kern' lookups apply unless
-FEATURE-TAGS disables \"kern\".  See
+enabled feature in lookup-index order.  Indic runs are also segmented
+into syllables, their pre-base matras move to the start of the syllable
+between the conjunct and presentation stages, and a reph moves after the
+syllable's base at the end, as HarfBuzz does.  GPOS `kern' lookups apply
+unless FEATURE-TAGS disables \"kern\".  See
 `fontsloth-shape-gpos-kern-applied-p' for asking that question
 separately."
   (let* ((data (fontsloth--font-data font))
@@ -1390,6 +1604,7 @@ separately."
                    collect (fontsloth-shape-glyph-create
                             :glyph-id glyph-id
                             :cluster (aref clusters cluster)
+                            :source cluster
                             :joining (and joining (aref joining cluster)))))
          (lookup-list (alist-get
                        'lookups
@@ -1397,16 +1612,41 @@ separately."
                         'lookup-list "GSUB" data)))
          (stages (fontsloth-shape--lookup-stages
                   data script lang feature-tags))
+         (indic? (and (member script fontsloth-shape-indic-scripts) t))
+         (syllables (and indic? (fontsloth-shape--indic-syllables text)))
+         (syllable-of (and indic?
+                           (fontsloth-shape--syllable-start-vector
+                            text syllables)))
+         (ra-char (and indic? (fontsloth-shape--indic-ra-char script)))
+         (ra-id (and ra-char (fontsloth-font-glyph-id font ra-char)))
          (gpos (fontsloth-shape--gpos-lookups data script lang))
          (pair-lookups
           (and (fontsloth-shape-feature-value "kern" feature-tags '("kern"))
                (fontsloth-shape--gpos-feature-lookups
                 data script lang '("kern" "dist")))))
-    (fontsloth-shape-apply-mark-attachment
-     (fontsloth-shape-apply-kern
-      (fontsloth-shape-apply-lookup-stages glyphs stages lookup-list)
-      pair-lookups)
-     gpos)))
+    (let ((shaped glyphs))
+      (if (not indic?)
+          (setq shaped (fontsloth-shape-apply-lookup-stages
+                        shaped stages lookup-list))
+        ;; HarfBuzz's pause points: conjunct and half forms first, then the
+        ;; pre-base matras move, then the presentation features run.
+        (setq shaped (fontsloth-shape-apply-lookups
+                      shaped (nth 0 stages) lookup-list))
+        (setq shaped (fontsloth-shape-apply-lookups
+                      shaped (nth 1 stages) lookup-list))
+        (setq shaped (fontsloth-shape-apply-lookups
+                      shaped (nth 2 stages) lookup-list))
+        (setq shaped (fontsloth-shape--reorder-left-matras
+                      shaped text syllable-of script))
+        (setq shaped (fontsloth-shape-apply-lookups
+                      shaped (nth 3 stages) lookup-list))
+        (setq shaped (fontsloth-shape--merge-indic-mark-clusters
+                      shaped text syllable-of))
+        (setq shaped (fontsloth-shape--reorder-reph
+                      shaped text syllable-of syllables script ra-id)))
+      (fontsloth-shape-apply-mark-attachment
+       (fontsloth-shape-apply-kern shaped pair-lookups)
+       gpos))))
 
 (defun fontsloth-shape-gpos-kern-applied-p (font script lang feature-tags)
   "Return non-nil when shaping FONT applies GPOS `kern' for SCRIPT and LANG.

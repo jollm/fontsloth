@@ -80,11 +80,20 @@
 - GPOS mark attachment also applies the `abvm` and `blwm` above-base and
   below-base mark positioning features, and `dist` lookups are applied
   together with `kern` as pair adjustments.
+- Indic syllable segmentation and reordering: shaped runs are segmented
+  into syllables (`fontsloth-shape--indic-syllables`), pre-base matras
+  move to the start of their syllable between the conjunct and
+  presentation feature stages, and a reph (Ra plus halant at the start of
+  a syllable, substituted by `rphf`) moves after the base at the end, as
+  HarfBuzz does.  Shaped glyphs carry a `source` slot so reordering and
+  cluster merging can tell which character produced each glyph.
+  Cluster values follow HarfBuzz: a combining mark takes the cluster of
+  the glyph before it, and a reordered glyph merges clusters with the
+  glyphs it crosses.
 - A Devanagari shaping fixture (`test/fonts/NotoSansDevanagari-Regular-subset.otf`)
-  and eight oracle cases.  Conjunct formation (`क्ष`, `क्र`), half
-  forms, and `नमस्ते` match HarfBuzz and are `:pass`.  The matra and reph
-  reordering cases (`कि`, `हिन्दी`, `र्क`, `कर्म`) are `:expected-fail`
-  until the Indic syllable machine lands.
+  and eight oracle cases, all matching HarfBuzz: conjunct formation
+  (`क्ष`, `क्र`), half forms and clusters (`स्त्री`, `नमस्ते`), pre-base
+  matra reordering (`कि`, `हिन्दी`), and reph placement (`र्क`, `कर्म`).
 - Cluster merging: combining marks (Mn, Mc, Me) share the cluster of
   the preceding character when shaping, matching HarfBuzz's default
   cluster level.  `fontsloth-shape--clusters` exposes the mapping and the

@@ -1021,5 +1021,32 @@ single-subtable lookup."
          (output (fontsloth-shape-apply-kern glyphs (list lookup))))
     (should (= -30 (fontsloth-shape-glyph-x-advance (nth 0 output))))))
 
+(ert-deftest fontsloth-shape-test-indic-syllables ()
+  "Segment Indic text into syllables at bases and halant clusters."
+  (should (equal '((0 . 2)) (fontsloth-shape--indic-syllables "कि")))
+  (should (equal '((0 . 3)) (fontsloth-shape--indic-syllables "क्ष")))
+  (should (equal '((0 . 2) (2 . 6))
+                 (fontsloth-shape--indic-syllables "हिन्दी")))
+  (should (equal '((0 . 1) (1 . 4))
+                 (fontsloth-shape--indic-syllables "कर्म")))
+  (should (equal '((0 . 6)) (fontsloth-shape--indic-syllables "स्त्री")))
+  ;; Joiners keep the following consonant in the same syllable.
+  (should (equal '((0 . 4))
+                 (fontsloth-shape--indic-syllables "क्\u200dष"))))
+
+(ert-deftest fontsloth-shape-test-indic-syllable-starts ()
+  "Every source index maps to the start of its syllable."
+  (let* ((text "कर्म")
+         (starts (fontsloth-shape--syllable-start-vector
+                  text (fontsloth-shape--indic-syllables text))))
+    (should (equal [0 1 1 1] starts))))
+
+(ert-deftest fontsloth-shape-test-indic-ra-and-left-matra ()
+  "The Indic tables resolve classic and Indic2 tags alike."
+  (dolist (script '("deva" "dev2"))
+    (should (eql ?\u0930 (fontsloth-shape--indic-ra-char script)))
+    (should (fontsloth-shape--indic-left-matra-p script ?\u093F))
+    (should-not (fontsloth-shape--indic-left-matra-p script ?\u0940))))
+
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here
