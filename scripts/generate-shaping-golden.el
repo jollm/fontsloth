@@ -119,7 +119,31 @@
      :text "سلام")
     (:label "combining-mark-cluster"
      :font "IBMPlexSerif-Regular-subset.otf"
-     :text "e\u0301x"))
+     :text "e\u0301x")
+    (:label "devanagari-conjunct-akhn"
+     :font "NotoSansDevanagari-Regular-subset.otf"
+     :text "क्ष")
+    (:label "devanagari-conjunct-ra"
+     :font "NotoSansDevanagari-Regular-subset.otf"
+     :text "क्र")
+    (:label "devanagari-cluster"
+     :font "NotoSansDevanagari-Regular-subset.otf"
+     :text "स्त्री")
+    (:label "devanagari-word"
+     :font "NotoSansDevanagari-Regular-subset.otf"
+     :text "नमस्ते")
+    (:label "devanagari-prebase-matra"
+     :font "NotoSansDevanagari-Regular-subset.otf"
+     :text "कि")
+    (:label "devanagari-matras"
+     :font "NotoSansDevanagari-Regular-subset.otf"
+     :text "हिन्दी")
+    (:label "devanagari-reph"
+     :font "NotoSansDevanagari-Regular-subset.otf"
+     :text "र्क")
+    (:label "devanagari-reph-word"
+     :font "NotoSansDevanagari-Regular-subset.otf"
+     :text "कर्म"))
   "Shaping cases compared against hb-shape.
 Each case is a plist with :label, :font, :text, and optionally
 :feature-tags (fontsloth overrides), :hb-features, and :hb-direction.")

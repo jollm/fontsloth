@@ -62,11 +62,55 @@
   '("ccmp" "locl" "isol" "fina" "medi" "init" "rlig" "calt" "liga")
   "GSUB feature tags enabled by default for Arabic script.")
 
+(defconst fontsloth-shape-indic-scripts
+  '("deva" "dev2" "beng" "bng2" "guru" "gur2" "gujr" "gjr2"
+    "orya" "ory2" "taml" "tml2" "telu" "tel2" "knda" "knd2" "mlym" "mlm2"
+    "sinh")
+  "OpenType script tags shaped with the Indic feature stages.
+Fonts may register either the classic tag (\"deva\") or the Indic2 tag
+(\"dev2\").  HarfBuzz prefers the Indic2 entry when the font has one.")
+
+(defconst fontsloth-shape-indic-feature-stages
+  '(("locl" "ccmp" "calt" "liga" "rlig")
+    ("nukt" "akhn")
+    ("rphf" "rkrf" "pref" "blwf" "abvf" "half" "pstf" "vatu" "cjct")
+    ("init" "pres" "abvs" "blws" "psts" "haln"))
+  "GSUB feature tags for Indic scripts, grouped by application stage.
+HarfBuzz pauses between these groups: first the localisation and
+composition set, then the features that build conjuncts, half forms and
+below-base forms, and last the per-syllable presentation set that runs
+after reordering.  The stage boundaries matter because a later feature
+must not be applied by an earlier lookup's index.  Syllable analysis is
+not implemented yet, so each stage applies to the whole run.")
+
+(defconst fontsloth-shape-indic2-script-tags
+  '(("deva" . "dev2") ("beng" . "bng2") ("guru" . "gur2") ("gujr" . "gjr2")
+    ("orya" . "ory2") ("taml" . "tml2") ("telu" . "tel2")
+    ("knda" . "knd2") ("mlym" . "mlm2"))
+  "Classic Indic script tags mapped to their Indic2 equivalents.")
+
+(defun fontsloth-shape--layout-script-tag (table script data)
+  "Return the tag SCRIPT should be looked up under in DATA's TABLE.
+Indic fonts may register the Indic2 tags instead of, or next to, the
+classic ones, and the two entries can carry different feature sets.
+HarfBuzz prefers the Indic2 entry when the font has one."
+  (if-let* ((v2 (cdr (assoc script fontsloth-shape-indic2-script-tags)))
+            (lang-sys (fontsloth-otf-typo-get-lang-sys-table
+                       table v2 nil data)))
+      v2
+    script))
+
+(defconst fontsloth-shape-indic-feature-tags
+  (delete-dups (apply #'append fontsloth-shape-indic-feature-stages))
+  "GSUB feature tags enabled by default for Indic scripts.
+The application order comes from `fontsloth-shape-indic-feature-stages'.")
+
 (defun fontsloth-shape-default-feature-tags-for-script (script)
   "Return the default GSUB feature tags for SCRIPT."
-  (if (equal script "arab")
-      fontsloth-shape-arabic-feature-tags
-    fontsloth-shape-default-feature-tags))
+  (cond ((equal script "arab") fontsloth-shape-arabic-feature-tags)
+        ((member script fontsloth-shape-indic-scripts)
+         fontsloth-shape-indic-feature-tags)
+        (t fontsloth-shape-default-feature-tags)))
 
 (defvar fontsloth-shape--nested-depth 0
   "Current nesting depth of contextual substitution application.")
@@ -187,42 +231,68 @@ FEATURE-TAGS is an alist of (TAG . VALUE) overrides.  Tags without an
 entry fall back to `fontsloth-shape-default-feature-tags'."
   (and (fontsloth-shape-feature-value tag feature-tags) t))
 
-(defun fontsloth-shape--lookups (data script lang feature-tags)
+(defun fontsloth-shape--lookups (data script lang feature-tags
+                                      &optional feature-subset)
   "Return GSUB lookups enabled by FEATURE-TAGS for SCRIPT and LANG.
 DATA is a font or load result.  Lookups are returned in lookup-index
 order, which is the GSUB application order.  Each lookup carries the
 `feature-value' that enabled it, so alternate substitutions can select
-an alternate by feature value."
-  (when-let* ((lang-sys (fontsloth-otf-typo-gsub-get-lang-sys-table
-                         script lang data))
-              (feature-indices (alist-get 'feature-indices lang-sys))
-              (feature-list (fontsloth-otf--get-table-value
-                             'feature-list "GSUB" data))
-              (features (alist-get 'features feature-list))
-              (lookups (alist-get 'lookups
-                                  (fontsloth-otf--get-table-value
-                                   'lookup-list "GSUB" data))))
-    (let ((defaults (fontsloth-shape-default-feature-tags-for-script script))
-          entries)
-      (cl-loop for feature-index in (append feature-indices nil)
-               for feature = (and (< feature-index (length features))
-                                  (aref features feature-index))
-               for tag = (and feature (alist-get 'tag feature))
-               for value = (and tag
-                                (fontsloth-shape-feature-value
-                                 tag feature-tags defaults))
-               when value
-               do (dolist (lookup-index
-                           (append (alist-get 'lookup-indices feature) nil))
-                    (unless (assq lookup-index entries)
-                      (push (list lookup-index value tag) entries))))
-      (cl-loop for (lookup-index value tag)
-               in (sort entries (lambda (a b) (< (car a) (car b))))
-               for lookup = (and (< lookup-index (length lookups))
-                                 (aref lookups lookup-index))
-               when lookup collect (append (list (cons 'feature-value value)
-                                                 (cons 'feature-tag tag))
-                                           lookup)))))
+an alternate by feature value.  FEATURE-SUBSET, when non-nil, restricts
+collection to those feature tags."
+  (let ((script (fontsloth-shape--layout-script-tag "GSUB" script data)))
+    (when-let* ((lang-sys (fontsloth-otf-typo-gsub-get-lang-sys-table
+                           script lang data))
+                (feature-indices (alist-get 'feature-indices lang-sys))
+                (feature-list (fontsloth-otf--get-table-value
+                               'feature-list "GSUB" data))
+                (features (alist-get 'features feature-list))
+                (lookups (alist-get 'lookups
+                                    (fontsloth-otf--get-table-value
+                                     'lookup-list "GSUB" data))))
+      (let ((defaults
+             (fontsloth-shape-default-feature-tags-for-script script))
+            entries)
+        (cl-loop for feature-index in (append feature-indices nil)
+                 for feature = (and (< feature-index (length features))
+                                    (aref features feature-index))
+                 for tag = (and feature (alist-get 'tag feature))
+                 for value = (and tag
+                                  (or (null feature-subset)
+                                      (member tag feature-subset))
+                                  (fontsloth-shape-feature-value
+                                   tag feature-tags defaults))
+                 when value
+                 do (dolist (lookup-index
+                             (append (alist-get 'lookup-indices feature) nil))
+                      (unless (assq lookup-index entries)
+                        (push (list lookup-index value tag) entries))))
+        (cl-loop for (lookup-index value tag)
+                 in (sort entries (lambda (a b) (< (car a) (car b))))
+                 for lookup = (and (< lookup-index (length lookups))
+                                   (aref lookups lookup-index))
+                 when lookup collect (append (list (cons 'feature-value value)
+                                                   (cons 'feature-tag tag))
+                                             lookup))))))
+
+(defun fontsloth-shape--lookup-stages (data script lang feature-tags)
+  "Return GSUB lookups for SCRIPT and LANG as application stages.
+Each stage is a list of lookups in lookup-index order, and the stages
+must be applied in sequence.  Indic scripts use
+`fontsloth-shape-indic-feature-stages'.  Every other script returns one
+stage holding all the enabled features."
+  (delq nil
+        (mapcar (lambda (tags)
+                  (fontsloth-shape--lookups data script lang feature-tags tags))
+                (if (member script fontsloth-shape-indic-scripts)
+                    fontsloth-shape-indic-feature-stages
+                  (list nil)))))
+
+(defun fontsloth-shape-apply-lookup-stages (glyphs stages &optional lookup-list)
+  "Apply GSUB lookup STAGES to GLYPHS in order.
+LOOKUP-LIST resolves the substitution records of contextual lookups."
+  (let ((result glyphs))
+    (dolist (stage stages result)
+      (setq result (fontsloth-shape-apply-lookups result stage lookup-list)))))
 
 (defun fontsloth-shape--coverage-index (coverage glyph-id)
   "Return COVERAGE's index for GLYPH-ID, or nil."
@@ -1003,30 +1073,12 @@ LOOKUP-LIST resolves the substitution records of contextual lookups."
                     result lookup lookup-list)))))
 
 (defun fontsloth-shape--gpos-lookups (data script lang)
-  "Return GPOS lookups for the mark and mkmk features."
-  (when-let* ((lang-sys (fontsloth-otf-typo-gpos-get-lang-sys-table
-                         script lang data))
-              (feature-indices (alist-get 'feature-indices lang-sys))
-              (feature-list (fontsloth-otf--get-table-value
-                             'feature-list "GPOS" data))
-              (features (alist-get 'features feature-list))
-              (lookups (alist-get 'lookups
-                                  (fontsloth-otf--get-table-value
-                                   'lookup-list "GPOS" data))))
-    (let (indices)
-      (cl-loop for feature-index in (append feature-indices nil)
-               for feature = (and (< feature-index (length features))
-                                  (aref features feature-index))
-               for tag = (and feature (alist-get 'tag feature))
-               when (member tag '("mark" "mkmk"))
-               do (setq indices
-                        (append indices
-                                (append (alist-get 'lookup-indices feature)
-                                        nil))))
-      (cl-loop for lookup-index in (sort (delete-dups indices) #'<)
-               for lookup = (and (< lookup-index (length lookups))
-                                 (aref lookups lookup-index))
-               when lookup collect lookup))))
+  "Return GPOS mark-attachment lookups for SCRIPT and LANG.
+Collects the `mark', `mkmk', `abvm' and `blwm' features: the first two
+are the generic mark features, and the last two are the above-base and
+below-base mark positioning features that Indic fonts use for matras."
+  (fontsloth-shape--gpos-feature-lookups
+   data script lang '("mark" "mkmk" "abvm" "blwm")))
 
 (defun fontsloth-shape--mark-to-mark-offset (subtable mark1-id mark2-id)
   "Return (DX . DY) attaching MARK1-ID to MARK2-ID, or nil."
@@ -1084,8 +1136,10 @@ COMPONENT-INDEX selects the ligature component anchor."
                 (- (alist-get 'y-coord base-anchor)
                    (alist-get 'y-coord mark-anchor))))))))
 
-(defun fontsloth-shape--gpos-kern-lookups (data script lang)
-  "Return GPOS lookups for the kern feature."
+(defun fontsloth-shape--gpos-feature-lookups (data script lang tags)
+  "Return enabled GPOS lookups for the features in TAGS, in lookup order.
+TAGS is a list of feature tags.  A lookup shared by several of them is
+returned once, at its lookup index."
   (when-let* ((lang-sys (fontsloth-otf-typo-gpos-get-lang-sys-table
                          script lang data))
               (feature-indices (alist-get 'feature-indices lang-sys))
@@ -1100,7 +1154,7 @@ COMPONENT-INDEX selects the ligature component anchor."
                for feature = (and (< feature-index (length features))
                                   (aref features feature-index))
                for tag = (and feature (alist-get 'tag feature))
-               when (equal tag "kern")
+               when (member tag tags)
                do (setq indices
                         (append indices
                                 (append (alist-get 'lookup-indices feature)
@@ -1109,6 +1163,10 @@ COMPONENT-INDEX selects the ligature component anchor."
                for lookup = (and (< lookup-index (length lookups))
                                  (aref lookups lookup-index))
                when lookup collect lookup))))
+
+(defun fontsloth-shape--gpos-kern-lookups (data script lang)
+  "Return GPOS lookups for the kern feature."
+  (fontsloth-shape--gpos-feature-lookups data script lang '("kern")))
 
 (defun fontsloth-shape--pair-adjustment (lookup glyph1 glyph2)
   "Return (DX1 . DX2) advance adjustments for GLYPH1/GLYPH2, or nil."
@@ -1314,7 +1372,10 @@ tag, and the integer selects an alternate for alternate substitutions;
 nil or 0 disables it.  Tags without an entry are enabled with value 1
 when listed in `fontsloth-shape-default-feature-tags'.
 
-GPOS `kern' lookups apply unless FEATURE-TAGS disables \"kern\"; see
+GSUB lookups are applied in stages: Indic scripts use
+`fontsloth-shape-indic-feature-stages', other scripts apply every
+enabled feature in lookup-index order.  GPOS `kern' lookups apply unless
+FEATURE-TAGS disables \"kern\".  See
 `fontsloth-shape-gpos-kern-applied-p' for asking that question
 separately."
   (let* ((data (fontsloth--font-data font))
@@ -1334,15 +1395,17 @@ separately."
                        'lookups
                        (fontsloth-otf--get-table-value
                         'lookup-list "GSUB" data)))
-         (lookups (fontsloth-shape--lookups data script lang feature-tags))
+         (stages (fontsloth-shape--lookup-stages
+                  data script lang feature-tags))
          (gpos (fontsloth-shape--gpos-lookups data script lang))
-         (kern-lookups
+         (pair-lookups
           (and (fontsloth-shape-feature-value "kern" feature-tags '("kern"))
-               (fontsloth-shape--gpos-kern-lookups data script lang))))
+               (fontsloth-shape--gpos-feature-lookups
+                data script lang '("kern" "dist")))))
     (fontsloth-shape-apply-mark-attachment
      (fontsloth-shape-apply-kern
-      (fontsloth-shape-apply-lookups glyphs lookups lookup-list)
-      kern-lookups)
+      (fontsloth-shape-apply-lookup-stages glyphs stages lookup-list)
+      pair-lookups)
      gpos)))
 
 (defun fontsloth-shape-gpos-kern-applied-p (font script lang feature-tags)

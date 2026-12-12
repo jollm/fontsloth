@@ -67,6 +67,24 @@
   Layout scales the adjustment and folds it into advances and pen
   positions.  A real-font golden compares mark offsets from the Noto
   Arabic fixture against live hb-shape output.
+- Indic shaping stages: `fontsloth-shape-indic-feature-stages` groups
+  the Indic GSUB features into the four stages HarfBuzz pauses between
+  (`locl`/`ccmp`, then `nukt`/`akhn`, then the conjunct and half-form
+  features, then the presentation features), and Indic scripts enable
+  them by default through `fontsloth-shape-indic-feature-tags`.
+  `fontsloth-shape-apply-lookup-stages` applies the stages in order, so
+  a later feature is no longer applied by an earlier lookup index.
+- Indic2 script tags: fonts that register `dev2`, `bng2`, `gur2`, and
+  friends are shaped with those entries, which can carry a different
+  feature set from the classic tag, matching HarfBuzz's preference.
+- GPOS mark attachment also applies the `abvm` and `blwm` above-base and
+  below-base mark positioning features, and `dist` lookups are applied
+  together with `kern` as pair adjustments.
+- A Devanagari shaping fixture (`test/fonts/NotoSansDevanagari-Regular-subset.otf`)
+  and eight oracle cases.  Conjunct formation (`क्ष`, `क्र`), half
+  forms, and `नमस्ते` match HarfBuzz and are `:pass`.  The matra and reph
+  reordering cases (`कि`, `हिन्दी`, `र्क`, `कर्म`) are `:expected-fail`
+  until the Indic syllable machine lands.
 - Cluster merging: combining marks (Mn, Mc, Me) share the cluster of
   the preceding character when shaping, matching HarfBuzz's default
   cluster level.  `fontsloth-shape--clusters` exposes the mapping and the
@@ -165,6 +183,10 @@
 
 ** Fixed
 
+- GPOS anchor `xCoordinate` and `yCoordinate` are parsed as signed
+  integers, as the spec defines them.  Negative anchors are common in
+  Indic matras, and reading them unsigned produced absurd mark offsets
+  (values near -65000) once `abvm`/`blwm` were applied.
 - Layout now treats the legacy `kern` table as a fallback, applying it only
   when the run's shaping did not apply GPOS `kern`, and it kerns by glyph id
   rather than by source code point.

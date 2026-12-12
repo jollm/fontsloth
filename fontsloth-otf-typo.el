@@ -325,8 +325,8 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-t
 (defvar fontsloth-otf-typo--anchor-spec
   (bindat-type
     (anchor-format uint 16)
-    (x-coord uint 16)
-    (y-coord uint 16)
+    (x-coord sint 16 nil)
+    (y-coord sint 16 nil)
     (anchor-point type (if (< 1 anchor-format)
                            (bindat-type uint 16)
                          (bindat-type unit nil)))
