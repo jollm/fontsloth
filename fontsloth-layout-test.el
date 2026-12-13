@@ -293,7 +293,7 @@ already apply GPOS kerning."
          (seen nil))
     (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
     (cl-letf (((symbol-function 'fontsloth-shape-glyphs)
-               (lambda (run-font text &optional script lang tags)
+               (lambda (run-font text &optional script lang tags _ppem)
                  (ignore script lang)
                  (setq seen tags)
                  (if (equal text "fik")
@@ -335,7 +335,7 @@ already apply GPOS kerning."
          (layout (fontsloth-layout-create)))
     (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
     (cl-letf (((symbol-function 'fontsloth-shape-glyphs)
-               (lambda (run-font text &optional _script _lang _tags)
+               (lambda (run-font text &optional _script _lang _tags _ppem)
                  (unless (equal text "ab")
                    (error "Unexpected shaping run %S" text))
                  (list (fontsloth-shape-glyph-create

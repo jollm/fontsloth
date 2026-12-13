@@ -73,7 +73,9 @@ to happen, please let me know.
   cursive, mark-to-base, mark-to-ligature, mark-to-mark, and contextual
   positioning.  Script itemization, Arabic joining, Indic and USE feature
   stages and reordering, Arabic mark reordering, ligature ids and
-  components, and lookup flags with GDEF mark filtering.  Entry point:
+  components, lookup flags with GDEF mark filtering, and GPOS device
+  tables: hinting deltas when a pixels-per-em is given, and
+  variation-index deltas from GDEF's ItemVariationStore.  Entry point:
   `fontsloth-shape-glyphs'.  Layout applies the resulting offsets and
   advances.
 + kerning (as of 0.15.1)
@@ -103,9 +105,9 @@ to happen, please let me know.
 + Vertical metrics tables (and vertical text layout)
 + All possible cmap tables for char-code to glyph-id mappings
 + Complete coverage of GPOS and GSUB for every script and language.
-  GPOS device tables and variation deltas, GPOS features outside the
-  shaper's fixed tag set, and mark reordering for scripts other than
-  Arabic are not implemented.
+  GPOS FeatureVariations, GPOS features outside the shaper's fixed tag
+  set, and mark reordering for scripts other than Arabic are not
+  implemented.
 + HVAR LSB/RSB deltas, MVAR, VVAR, and other metric variation tables
 + Allow custom per font family sets of additional char-code -> glyph mappings
   that derive new glyph outlines not in a font from those already

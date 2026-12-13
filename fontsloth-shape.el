@@ -266,7 +266,10 @@ reph (\"rphf\") from a pre-base reordering consonant (\"pref\").")
                  'mark-attach-class-def "GDEF" data))
           (cons 'mark-glyph-sets-def
                 (fontsloth-otf--get-table-value
-                 'mark-glyph-sets-def "GDEF" data)))))
+                 'mark-glyph-sets-def "GDEF" data))
+          (cons 'item-var-store
+                (fontsloth-otf--get-table-value
+                 'item-var-store "GDEF" data)))))
 
 (defun fontsloth-shape--glyph-class (glyph-id)
   "Return GLYPH-ID's GDEF glyph class, or 0."
@@ -605,11 +608,60 @@ because shaped runs are horizontal."
     (fontsloth-shape--glyph-with-position
      glyph
      :x-offset (+ (fontsloth-shape-glyph-x-offset glyph)
-                  (or (alist-get 'x-placement value) 0))
+                  (fontsloth-shape--value-field
+                   value 'x-placement 'x-placement-device))
      :y-offset (+ (fontsloth-shape-glyph-y-offset glyph)
-                  (or (alist-get 'y-placement value) 0))
+                  (fontsloth-shape--value-field
+                   value 'y-placement 'y-placement-device))
      :x-advance (+ (fontsloth-shape-glyph-x-advance glyph)
-                   (or (alist-get 'x-advance value) 0)))))
+                   (fontsloth-shape--value-field
+                    value 'x-advance 'x-advance-device)))))
+
+(defvar fontsloth-shape--variation-coords nil
+  "Normalized variation coordinates for the run being shaped.
+A vector in fvar axis order, or nil when the font has no dimensions.")
+
+(defvar fontsloth-shape--device-ppem nil
+  "Pixels per em for hinting device tables, or nil.
+`fontsloth-shape-glyphs' binds this from its optional PPEM argument.  A
+nil value leaves hinting device deltas out of the font-unit result.")
+
+(defvar fontsloth-shape--units-per-em 1000
+  "Units per em for the font being shaped, used to scale device deltas.")
+
+(defun fontsloth-shape--device-delta (device)
+  "Return DEVICE's delta in font units for the run being shaped, or nil.
+A variation-index device reads the GDEF ItemVariationStore at the run's
+coordinates.  A hinting device contributes only when the run has a
+pixels-per-em, scaled from pixels into font units."
+  (when device
+    (if (= #x8000 (alist-get 'delta-format device))
+        (when-let* ((store (alist-get 'item-var-store fontsloth-shape--gdef)))
+          (fontsloth-otf-var-item-delta
+           store
+           (alist-get 'start-size device)
+           (alist-get 'end-size device)
+           fontsloth-shape--variation-coords))
+      (when fontsloth-shape--device-ppem
+        (when-let ((pixels (fontsloth-otf-typo-device-pixel-delta
+                            device fontsloth-shape--device-ppem)))
+          (truncate (/ (* pixels fontsloth-shape--units-per-em)
+                       fontsloth-shape--device-ppem)))))))
+
+(defun fontsloth-shape--value-field (value key device-key)
+  "Return VALUE's KEY coordinate plus its DEVICE-KEY device delta."
+  (+ (or (alist-get key value) 0)
+     (or (fontsloth-shape--device-delta (alist-get device-key value)) 0)))
+
+(defun fontsloth-shape--anchor-x (anchor)
+  "Return ANCHOR's x coordinate plus its x device delta."
+  (+ (alist-get 'x-coord anchor)
+     (or (fontsloth-shape--device-delta (alist-get 'x-device anchor)) 0)))
+
+(defun fontsloth-shape--anchor-y (anchor)
+  "Return ANCHOR's y coordinate plus its y device delta."
+  (+ (alist-get 'y-coord anchor)
+     (or (fontsloth-shape--device-delta (alist-get 'y-device anchor)) 0)))
 
 (defun fontsloth-shape-apply-single-lookup (glyphs lookup)
   "Apply GSUB type-1 LOOKUP to GLYPHS and return the shaped glyph list."
@@ -1501,10 +1553,10 @@ SUBTABLE is a parsed MarkMarkPos subtable."
              (mark2-anchor (and (< mark2-anchor-index (length mark2-anchors))
                                 (aref mark2-anchors mark2-anchor-index))))
         (when (and mark1-anchor mark2-anchor (< class class-count))
-          (cons (- (alist-get 'x-coord mark2-anchor)
-                   (alist-get 'x-coord mark1-anchor))
-                (- (alist-get 'y-coord mark2-anchor)
-                   (alist-get 'y-coord mark1-anchor))))))))
+          (cons (- (fontsloth-shape--anchor-x mark2-anchor)
+                   (fontsloth-shape--anchor-x mark1-anchor))
+                (- (fontsloth-shape--anchor-y mark2-anchor)
+                   (fontsloth-shape--anchor-y mark1-anchor))))))))
 
 (defun fontsloth-shape--mark-to-ligature-offset (subtable mark-id ligature-id
                                                           component-index)
@@ -1534,10 +1586,10 @@ ligature component anchor."
              (base-anchor (and (< anchor-index (length anchors))
                                (aref anchors anchor-index))))
         (when (and mark-anchor base-anchor (< class class-count))
-          (cons (- (alist-get 'x-coord base-anchor)
-                   (alist-get 'x-coord mark-anchor))
-                (- (alist-get 'y-coord base-anchor)
-                   (alist-get 'y-coord mark-anchor))))))))
+          (cons (- (fontsloth-shape--anchor-x base-anchor)
+                   (fontsloth-shape--anchor-x mark-anchor))
+                (- (fontsloth-shape--anchor-y base-anchor)
+                   (fontsloth-shape--anchor-y mark-anchor))))))))
 
 (defun fontsloth-shape--gpos-feature-lookups (data script lang tags)
   "Return enabled GPOS lookups for the features in TAGS, in lookup order.
@@ -1955,24 +2007,7 @@ Return non-nil when a value record applied."
                    when value return value)))
     (when value
       (setcar (nthcdr index glyphs)
-              (fontsloth-shape-glyph-create
-               :glyph-id (fontsloth-shape-glyph-glyph-id glyph)
-               :cluster (fontsloth-shape-glyph-cluster glyph)
-               :source (fontsloth-shape-glyph-source glyph)
-               :form (fontsloth-shape-glyph-form glyph)
-               :inserted? (fontsloth-shape-glyph-inserted? glyph)
-               :ligature? (fontsloth-shape-glyph-ligature? glyph)
-               :ligature-id (fontsloth-shape-glyph-ligature-id glyph)
-               :ligature-components (fontsloth-shape-glyph-ligature-components glyph)
-               :ligature-component (fontsloth-shape-glyph-ligature-component glyph)
-               :joining (fontsloth-shape-glyph-joining glyph)
-               :x-offset (+ (fontsloth-shape-glyph-x-offset glyph)
-                            (or (alist-get 'x-placement value) 0))
-               :y-offset (+ (fontsloth-shape-glyph-y-offset glyph)
-                            (or (alist-get 'y-placement value) 0))
-               :components (fontsloth-shape-glyph-components glyph)
-               :x-advance (+ (fontsloth-shape-glyph-x-advance glyph)
-                             (or (alist-get 'x-advance value) 0))))
+              (fontsloth-shape--apply-value-record glyph value))
       t)))
 
 (defun fontsloth-shape--apply-pair-pos-at (glyphs index lookup)
@@ -2028,10 +2063,10 @@ attached to either glyph inherit the same offsets."
       (when pair
         (let* ((exit (car pair))
                (entry (cdr pair))
-               (exit-x (alist-get 'x-coord exit))
-               (exit-y (alist-get 'y-coord exit))
-               (entry-x (alist-get 'x-coord entry))
-               (entry-y (alist-get 'y-coord entry))
+               (exit-x (fontsloth-shape--anchor-x exit))
+               (exit-y (fontsloth-shape--anchor-y exit))
+               (entry-x (fontsloth-shape--anchor-x entry))
+               (entry-y (fontsloth-shape--anchor-y entry))
                (rtl? (and (alist-get 'right-to-left
                                      (alist-get 'flag lookup))
                           t))
@@ -2944,13 +2979,17 @@ points are expressed."
                                           syllable-of script)))))
     shaped))
 
-(defun fontsloth-shape-glyphs (font text &optional script lang feature-tags)
+(defun fontsloth-shape-glyphs (font text &optional script lang feature-tags
+                                    ppem)
   "Return shape glyphs for TEXT using FONT's GSUB and GPOS lookups.
 SCRIPT and LANG select the GSUB language system.  FEATURE-TAGS is an
 alist of (TAG . VALUE) overrides: t or a positive integer enables the
-tag, and the integer selects an alternate for alternate substitutions;
-nil or 0 disables it.  Tags without an entry are enabled with value 1
-when listed in `fontsloth-shape-default-feature-tags'.
+tag, and the integer selects an alternate for alternate substitutions.
+Nil or 0 disables it.  Tags without an entry are enabled with value 1
+when listed in `fontsloth-shape-default-feature-tags'.  PPEM is the
+pixels-per-em for hinting device tables.  When nil their deltas are
+omitted.  Variation-index device deltas use FONT's variation
+coordinates either way.
 
 Complex scripts are shaped through
 `fontsloth-shape-complex-shapers', which gives each family its feature
@@ -2970,6 +3009,10 @@ that question separately."
                      (fontsloth-shape--script-from-characters text)))
          (fontsloth-shape--gdef (fontsloth-shape--gdef-tables data))
          (fontsloth-shape--ligature-id-counter 0)
+         (fontsloth-shape--variation-coords
+          (fontsloth--font-variation-coords-vector font data))
+         (fontsloth-shape--device-ppem (and ppem (round ppem)))
+         (fontsloth-shape--units-per-em (fontsloth-font-units-per-em font))
          (spec (fontsloth-shape--complex-shaper script))
          (complex? (and spec t))
          (indic? (and complex?
@@ -3374,10 +3417,10 @@ SUBTABLE is a parsed GPOS mark-to-base subtable."
              (base-anchor (and (< base-anchor-index (length base-anchors))
                                (aref base-anchors base-anchor-index))))
         (when (and mark-anchor base-anchor (< class class-count))
-          (cons (- (alist-get 'x-coord base-anchor)
-                   (alist-get 'x-coord mark-anchor))
-                (- (alist-get 'y-coord base-anchor)
-                   (alist-get 'y-coord mark-anchor))))))))
+          (cons (- (fontsloth-shape--anchor-x base-anchor)
+                   (fontsloth-shape--anchor-x mark-anchor))
+                (- (fontsloth-shape--anchor-y base-anchor)
+                   (fontsloth-shape--anchor-y mark-anchor))))))))
 
 (provide 'fontsloth-shape)
 ;;; fontsloth-shape.el ends here

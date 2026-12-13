@@ -424,7 +424,8 @@ previous unit's start, so no shaped glyph is dropped."
                 font (or script (fontsloth-shape-text-script run-text))
                 nil shape-tags)))
          (glyphs (fontsloth-shape-glyphs
-                  font run-text script nil shape-tags)))
+                  font run-text script nil shape-tags
+                  (fontsloth-layout-text-style-px style))))
     (let ((previous-start -1))
         (cl-loop for glyph in glyphs
                  for next in (append (cdr glyphs) (list nil))

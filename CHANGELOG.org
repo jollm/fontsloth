@@ -383,6 +383,12 @@
   Type-5 formats 1, 2, and 3 match input sequences, classes, or
   coverages.  type-8 walks the sequence from the end and matches
   backtrack and lookahead coverages before replacing the covered glyph.
+- GPOS device tables are parsed and applied.  A hinting device (formats
+  1, 2, and 3) contributes its signed pixel delta scaled to font units
+  when `fontsloth-shape-glyphs` is given a pixels-per-em.  Layout passes
+  its pixel size.  A variation-index device reads the GDEF 1.3
+  ItemVariationStore at the font's normalized variation coordinates.
+  Value records and format-3 anchors both resolve their device tables.
 - `scripts/benchmark.el` gains a shaping pass.  It shapes each golden
   text for the font (falling back to a short Latin sample), repeated
   `FONTSLOTH_BENCH_SHAPE_REPEAT` times, and reports wall time,
@@ -410,9 +416,9 @@
   component choice (Khmer), contextual nested adjustments (Grantha),
   right-to-left cursive attachment across ignored marks (Nastaliq),
   pair placement values (Arabic), and the DFLT script fallback (TaiViet).
-  Parse-level tests pin anchor formats 1, 2, and 3, value-record formats,
-  NULL anchor offsets, GPOS context/chain-context subtables, and the
-  script fallback order.
+  Parse-level tests pin anchor formats 1, 2, and 3, value-record formats
+  and device tables, NULL anchor offsets, GPOS context/chain-context
+  subtables, GDEF's ItemVariationStore, and the script fallback order.
 
 ** Changed
 

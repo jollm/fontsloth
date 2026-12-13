@@ -52,6 +52,7 @@
 
 (require 'fontsloth-log)
 (require 'fontsloth-otf-)
+(require 'fontsloth-otf-var)
 
 (defsubst fontsloth-otf-typo--offset-spec (offset spec)
   "Unpack SPEC at OFFSET, then carry on where the caller left off.
@@ -161,6 +162,18 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gdef#mark-gly
   "A spec for OTF GDEF.
 see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gdef'")
 
+(defun fontsloth-otf-typo--parse-gdef-item-var-store (gdef data)
+  "Attach GDEF's ItemVariationStore to GDEF, parsed from DATA.
+The offset is relative to the GDEF table start.  A zero offset means the
+table has none.  GPOS variation-index devices reference this store."
+  (when-let* ((offset (alist-get 'item-var-store-offset gdef))
+              ((integerp offset))
+              ((> offset 0)))
+    (setf (alist-get 'item-var-store gdef)
+          (fontsloth-otf-var--parse-item-variation-store
+           data (+ (alist-get 'table-offset gdef) offset))))
+  gdef)
+
 (defvar fontsloth-otf-typo--lang-sys-spec
   (bindat-type
     (lookup-order uint 16)
@@ -217,41 +230,54 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gdef'")
                        (lookup-indices vec lookup-count uint 16)))))
   "A spec for a GPOS feature list.")
 
-(defvar fontsloth-otf-typo--value-record-specs (make-hash-table :test 'eq)
+(defvar fontsloth-otf-typo--value-record-specs (make-hash-table :test 'equal)
   "Cache of GPOS value record specs by format.")
 
-(defun fontsloth-otf-typo--make-value-record-spec (format)
+(defun fontsloth-otf-typo--make-value-record-spec (format &optional base-offset)
   "Given FORMAT, return a GPOS value record spec.
 FORMAT is the value-format bit mask: 1 x-placement, 2 y-placement,
-4 x-advance, 8 y-advance, then 16-128 device-table offsets, which are
-parsed so the following fields stay aligned and otherwise ignored.
+4 x-advance, 8 y-advance, then 16-128 device-table offsets.  BASE-OFFSET
+is the absolute start of the enclosing subtable, which a device offset is
+relative to.  Without it the offsets are kept but no device is resolved.
+A resolved device table is stored under the same field without `-offset',
+for example `x-placement-device'.
 see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos
 #valueRecord'"
-  (or (gethash format fontsloth-otf-typo--value-record-specs)
-      (let* ((fields
-              (append
-               (when (/= 0 (logand format 1))
-                 (list (list 'x-placement 'sint 16 nil)))
-               (when (/= 0 (logand format 2))
-                 (list (list 'y-placement 'sint 16 nil)))
-               (when (/= 0 (logand format 4))
-                 (list (list 'x-advance 'sint 16 nil)))
-               (when (/= 0 (logand format 8))
-                 (list (list 'y-advance 'sint 16 nil)))
-               (when (/= 0 (logand format 16))
-                 (list (list 'x-placement-device 'uint 16)))
-               (when (/= 0 (logand format 32))
-                 (list (list 'y-placement-device 'uint 16)))
-               (when (/= 0 (logand format 64))
-                 (list (list 'x-advance-device 'uint 16)))
-               (when (/= 0 (logand format 128))
-                 (list (list 'y-advance-device 'uint 16)))))
-             (spec (if fields
-                       (eval (cons 'bindat-type fields) t)
-                     (bindat-type unit nil))))
-        (puthash format spec fontsloth-otf-typo--value-record-specs)
-        spec)))
-
+  (let ((key (cons format base-offset)))
+    (or (gethash key fontsloth-otf-typo--value-record-specs)
+        (let* ((fields
+                (append
+                 (when (/= 0 (logand format 1))
+                   (list (list 'x-placement 'sint 16 nil)))
+                 (when (/= 0 (logand format 2))
+                   (list (list 'y-placement 'sint 16 nil)))
+                 (when (/= 0 (logand format 4))
+                   (list (list 'x-advance 'sint 16 nil)))
+                 (when (/= 0 (logand format 8))
+                   (list (list 'y-advance 'sint 16 nil)))
+                 (cl-loop for (bit field) in
+                          '((16 x-placement-device)
+                            (32 y-placement-device)
+                            (64 x-advance-device)
+                            (128 y-advance-device))
+                          when (/= 0 (logand format bit))
+                          append
+                          (let ((offset-field
+                                 (intern (format "%s-offset" field))))
+                            (list
+                             (list offset-field 'uint 16)
+                             (list field 'type
+                                   `(if (and ,base-offset
+                                             (/= 0 ,offset-field))
+                                        (fontsloth-otf-typo--offset-spec
+                                         (+ ,base-offset ,offset-field)
+                                         fontsloth-otf-typo--device-spec)
+                                      (bindat-type unit nil))))))))
+               (spec (if fields
+                         (eval (cons 'bindat-type fields) t)
+                       (bindat-type unit nil))))
+          (puthash key spec fontsloth-otf-typo--value-record-specs)
+          spec))))
 (defun fontsloth-otf-typo--make-single-pos-spec (offset format)
   "Given single adjustment subtable OFFSET and FORMAT, return a spec.
 See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-type-1-single-adjustment-positioning-subtable'"
@@ -262,7 +288,8 @@ See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-t
          (offset-base unit offset)
          (coverage-offset uint 16)
          (value-format uint 16)
-         (value type (fontsloth-otf-typo--make-value-record-spec value-format))
+         (value type (fontsloth-otf-typo--make-value-record-spec
+                      value-format offset))
          (coverage type (fontsloth-otf-typo--offset-spec
                          (+ offset-base coverage-offset)
                          fontsloth-otf-typo--coverage-spec))))
@@ -272,7 +299,8 @@ See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-t
          (value-format uint 16)
          (value-count uint 16)
          (values vec value-count type
-                 (fontsloth-otf-typo--make-value-record-spec value-format))
+                 (fontsloth-otf-typo--make-value-record-spec
+                  value-format offset))
          (coverage type (fontsloth-otf-typo--offset-spec
                          (+ offset-base coverage-offset)
                          fontsloth-otf-typo--coverage-spec))))
@@ -305,14 +333,16 @@ See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-t
                               (bindat-type unit nil)
                             (fontsloth-otf-typo--offset-spec
                              (+ offset-base entry-anchor-offset)
-                             fontsloth-otf-typo--anchor-spec)))
+                             (fontsloth-otf-typo--make-anchor-spec
+                              (+ offset-base entry-anchor-offset)))))
             (exit-anchor-offset uint 16)
             (exit-anchor type
                          (if (= 0 exit-anchor-offset)
                              (bindat-type unit nil)
                            (fontsloth-otf-typo--offset-spec
                             (+ offset-base exit-anchor-offset)
-                            fontsloth-otf-typo--anchor-spec)))))
+                            (fontsloth-otf-typo--make-anchor-spec
+                             (+ offset-base exit-anchor-offset)))))))
          (coverage type (fontsloth-otf-typo--offset-spec
                          (+ offset-base coverage-offset)
                          fontsloth-otf-typo--coverage-spec))))
@@ -328,10 +358,13 @@ See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-t
 (defvar fontsloth-otf-typo--pair-set-specs (make-hash-table :test 'equal)
   "Cache of GPOS pair set specs by value format pair.")
 
-(defun fontsloth-otf-typo--make-pair-set-spec (value-format-1 value-format-2)
-  "Given VALUE-FORMAT-1 and VALUE-FORMAT-2, return a GPOS pair set spec.
+(defun fontsloth-otf-typo--make-pair-set-spec (value-format-1 value-format-2
+                                                         base-offset)
+  "Given VALUE-FORMAT-1, VALUE-FORMAT-2, and BASE-OFFSET, return a pair set spec.
+BASE-OFFSET is the enclosing PairPos subtable start, which value-record
+device offsets are relative to.
 see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-type-2-pair-adjustment-positioning-subtable'"
-  (let ((key (cons value-format-1 value-format-2)))
+  (let ((key (list value-format-1 value-format-2 base-offset)))
     (or (gethash key fontsloth-otf-typo--pair-set-specs)
         (let ((spec
                (bindat-type
@@ -342,10 +375,10 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-t
                     (second-glyph-id uint 16)
                     (value-1 type
                              (fontsloth-otf-typo--make-value-record-spec
-                              value-format-1))
+                              value-format-1 base-offset))
                     (value-2 type
                              (fontsloth-otf-typo--make-value-record-spec
-                              value-format-2)))))))
+                              value-format-2 base-offset)))))))
           (puthash key spec fontsloth-otf-typo--pair-set-specs)
           spec))))
 
@@ -369,7 +402,7 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-t
                     (fontsloth-otf-typo--offset-spec
                      (+ offset (elt pair-set-offsets bindat--i))
                      (fontsloth-otf-typo--make-pair-set-spec
-                      value-format-1 value-format-2)))))
+                      value-format-1 value-format-2 offset)))))
     (2 (bindat-type
          (coverage-offset uint 16)
          (mark-offset1 unit bindat-idx)
@@ -404,10 +437,10 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-t
             (bindat-type
               (value-1 type
                        (fontsloth-otf-typo--make-value-record-spec
-                        value-format-1))
+                        value-format-1 offset))
               (value-2 type
                        (fontsloth-otf-typo--make-value-record-spec
-                        value-format-2)))))))))
+                        value-format-2 offset)))))))))
 
 (defvar fontsloth-otf-typo--pair-pos-spec
   (bindat-type
@@ -417,15 +450,57 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-t
   "A spec for a GPOS pair positioning lookup subtable.
 see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-type-2-pair-adjustment-positioning-subtable")
 
-(defvar fontsloth-otf-typo--anchor-spec
+(defun fontsloth-otf-typo-device-pixel-delta (device ppem)
+  "Return DEVICE's signed pixel delta at PPEM, or nil.
+DEVICE is a parsed device table.  A hinting device stores packed
+2, 4, or 8-bit deltas for pixel sizes START-SIZE through END-SIZE."
+  (let* ((start-size (alist-get 'start-size device))
+         (end-size (alist-get 'end-size device))
+         (delta-format (alist-get 'delta-format device))
+         (words (alist-get 'words device))
+         (words (if (vectorp words) words (alist-get 'values words))))
+    (when (and words ppem
+               (memq delta-format '(1 2 3))
+               (>= ppem start-size) (<= ppem end-size))
+      (let* ((f delta-format)
+             (bits-per-value (ash 1 f))
+             (values-per-word (ash 1 (- 4 f)))
+             (index (- ppem start-size))
+             (word (aref words (/ index values-per-word)))
+             (slot (mod index values-per-word))
+             (shift (- 16 (* (1+ slot) bits-per-value)))
+             (mask (1- (ash 1 bits-per-value)))
+             (value (logand mask (ash word (- shift)))))
+        (if (>= value (ash 1 (1- bits-per-value)))
+            (- value (ash 1 bits-per-value))
+          value)))))
+
+(defvar fontsloth-otf-typo--device-spec
+  (bindat-type
+    (start-size uint 16)
+    (end-size uint 16)
+    (delta-format uint 16)
+    (words type
+           (if (memq delta-format '(1 2 3))
+               (bindat-type
+                 (values vec
+                         (1+ (ash (- end-size start-size)
+                                  (- delta-format 4)))
+                         uint 16))
+             (bindat-type unit nil))))
+  "A spec for a GPOS device table.
+The packed delta words are kept as-is.  `fontsloth-otf-typo-device-pixel-delta'
+extracts the signed value for a pixel size.  A variation-index device is
+signalled by `delta-format' 0x8000 and has no words.")
+
+(defun fontsloth-otf-typo--make-anchor-spec (base)
+  "Return an anchor spec for an anchor starting at BASE.
+BASE is the absolute anchor offset, used to resolve format-3 device
+tables, whose offsets are relative to the anchor."
   (bindat-type
     (anchor-format uint 16)
     (x-coord sint 16 nil)
     (y-coord sint 16 nil)
-    ;; Format 2 adds an anchor point; format 3 replaces it with device
-    ;; offsets.  Testing the format exactly matters: a `< 1'/`< 2'
-    ;; range reads a phantom point from format 3 and shifts both device
-    ;; offsets by two bytes.
     (anchor-point type (if (= 2 anchor-format)
                            (bindat-type uint 16)
                          (bindat-type unit nil)))
@@ -434,8 +509,25 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-t
                             (bindat-type unit nil)))
     (y-device-offset type (if (= 3 anchor-format)
                               (bindat-type uint 16)
-                            (bindat-type unit nil))))
-  "A spec for a GPOS anchor table.
+                            (bindat-type unit nil)))
+    (x-device type (if (and (integerp x-device-offset)
+                            (/= 0 x-device-offset))
+                       (fontsloth-otf-typo--offset-spec
+                        (+ base x-device-offset)
+                        fontsloth-otf-typo--device-spec)
+                     (bindat-type unit nil)))
+    (y-device type (if (and (integerp y-device-offset)
+                            (/= 0 y-device-offset))
+                       (fontsloth-otf-typo--offset-spec
+                        (+ base y-device-offset)
+                        fontsloth-otf-typo--device-spec)
+                     (bindat-type unit nil)))))
+
+(defvar fontsloth-otf-typo--anchor-spec
+  (fontsloth-otf-typo--make-anchor-spec 0)
+  "A spec for a GPOS anchor table with no base for device offsets.
+Use `fontsloth-otf-typo--make-anchor-spec' when the anchor can carry a
+format-3 device table.
 see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#anchor-tables'")
 
 (defvar fontsloth-otf-typo--mark-array-spec
@@ -453,7 +545,8 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#anchor-t
                    (bindat-type unit nil)
                  (fontsloth-otf-typo--offset-spec
                   (+ mark-base-offset anchor-offset)
-                  fontsloth-otf-typo--anchor-spec)))))
+                  (fontsloth-otf-typo--make-anchor-spec
+                   (+ mark-base-offset anchor-offset)))))))
   "A spec for a GPOS mark array.
 The resolved `anchors' are parallel to `mark-records'.  A NULL anchor
 offset (zero, relative to the array) resolves to nil.
@@ -474,7 +567,8 @@ to nil, which is how a base says it has no anchor for that class."
                    (bindat-type unit nil)
                  (fontsloth-otf-typo--offset-spec
                   (+ base-offset anchor-offset)
-                  fontsloth-otf-typo--anchor-spec))))))
+                  (fontsloth-otf-typo--make-anchor-spec
+                   (+ base-offset anchor-offset))))))))
 
 (defun fontsloth-otf-typo--make-mark2-array-spec (class-count)
   "Return a spec for a GPOS Mark2Array with CLASS-COUNT mark classes.
@@ -489,7 +583,8 @@ A NULL anchor offset (zero) resolves to nil."
                    (bindat-type unit nil)
                  (fontsloth-otf-typo--offset-spec
                   (+ mark2-offset anchor-offset)
-                  fontsloth-otf-typo--anchor-spec))))))
+                  (fontsloth-otf-typo--make-anchor-spec
+                   (+ mark2-offset anchor-offset))))))))
 
 (defun fontsloth-otf-typo--make-ligature-attach-spec (class-count)
   "Return a spec for a GPOS LigatureAttach with CLASS-COUNT mark classes.
@@ -504,7 +599,8 @@ A NULL anchor offset (zero) resolves to nil."
                    (bindat-type unit nil)
                  (fontsloth-otf-typo--offset-spec
                   (+ attach-offset anchor-offset)
-                  fontsloth-otf-typo--anchor-spec))))))
+                  (fontsloth-otf-typo--make-anchor-spec
+                   (+ attach-offset anchor-offset))))))))
 
 (defun fontsloth-otf-typo--make-ligature-array-spec (class-count)
   "Return a spec for a GPOS LigatureArray with CLASS-COUNT mark classes."

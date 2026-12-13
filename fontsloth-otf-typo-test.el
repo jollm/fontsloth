@@ -771,8 +771,14 @@ bytes and the next table field lands in the wrong place."
                                 (unibyte-string 0 1 0 100 0 200) 0))
         (format2 (bindat-unpack fontsloth-otf-typo--anchor-spec
                                 (unibyte-string 0 2 0 100 0 200 0 7) 0))
-        (format3 (bindat-unpack fontsloth-otf-typo--anchor-spec
-                                (unibyte-string 0 3 0 100 0 200 0 8 0 9) 0)))
+        (format3 (bindat-unpack
+                  (fontsloth-otf-typo--make-anchor-spec 0)
+                  (unibyte-string
+                   0 3 0 100 0 200      ; format 3, x, y
+                   0 10 0 18            ; device offsets
+                   0 10 0 10 0 3 5 0   ; x device: ppem 10, 8-bit delta 5
+                   0 10 0 10 0 3 255 0) ; y device: ppem 10, 8-bit delta -1
+                  0)))
     (should (= 100 (alist-get 'x-coord format1)))
     (should (= 200 (alist-get 'y-coord format1)))
     (should-not (alist-get 'anchor-point format1))
@@ -780,8 +786,74 @@ bytes and the next table field lands in the wrong place."
     (should (= 7 (alist-get 'anchor-point format2)))
     (should-not (alist-get 'x-device-offset format2))
     (should-not (alist-get 'anchor-point format3))
-    (should (= 8 (alist-get 'x-device-offset format3)))
-    (should (= 9 (alist-get 'y-device-offset format3)))))
+    (should (= 10 (alist-get 'x-device-offset format3)))
+    (should (= 18 (alist-get 'y-device-offset format3)))
+    (should (= 5 (fontsloth-otf-typo-device-pixel-delta
+                  (alist-get 'x-device format3) 10)))
+    (should (= -1 (fontsloth-otf-typo-device-pixel-delta
+                   (alist-get 'y-device format3) 10)))))
+
+(ert-deftest fontsloth-otf-typo-test-gpos-device-tables ()
+  "Extract signed pixel deltas from hinting device tables.
+Format 1 packs eight 2-bit values per word and format 2 four 4-bit
+values.  Both sign-extend their deltas."
+  (let* ((format1 (bindat-unpack fontsloth-otf-typo--device-spec
+                                 (unibyte-string 0 10 0 17 0 1 30 107)
+                                 0))
+         (format2 (bindat-unpack fontsloth-otf-typo--device-spec
+                                 (unibyte-string 0 10 0 13 0 2 31 120)
+                                 0)))
+    (should (= 0 (fontsloth-otf-typo-device-pixel-delta format1 10)))
+    (should (= 1 (fontsloth-otf-typo-device-pixel-delta format1 11)))
+    (should (= -1 (fontsloth-otf-typo-device-pixel-delta format1 12)))
+    (should (= -2 (fontsloth-otf-typo-device-pixel-delta format1 13)))
+    (should (= 1 (fontsloth-otf-typo-device-pixel-delta format1 14)))
+    (should (= -2 (fontsloth-otf-typo-device-pixel-delta format1 15)))
+    (should (= -2 (fontsloth-otf-typo-device-pixel-delta format1 16)))
+    (should (= -1 (fontsloth-otf-typo-device-pixel-delta format1 17)))
+    (should-not (fontsloth-otf-typo-device-pixel-delta format1 9))
+    (should (= 1 (fontsloth-otf-typo-device-pixel-delta format2 10)))
+    (should (= -1 (fontsloth-otf-typo-device-pixel-delta format2 11)))
+    (should (= 7 (fontsloth-otf-typo-device-pixel-delta format2 12)))
+    (should (= -8 (fontsloth-otf-typo-device-pixel-delta format2 13)))))
+
+(ert-deftest fontsloth-otf-typo-test-gpos-value-record-devices ()
+  "A value record resolves its device offsets against the subtable base."
+  (let* ((bytes (unibyte-string 0 100 0 4 ; x placement, device offset
+                                0 10 0 10 0 3 5 0)) ; device
+         (value (bindat-unpack
+                 (fontsloth-otf-typo--make-value-record-spec (+ 1 16) 0)
+                 bytes 0))
+         (device (alist-get 'x-placement-device value)))
+    (should (= 100 (alist-get 'x-placement value)))
+    (should (= 4 (alist-get 'x-placement-device-offset value)))
+    (should device)
+    (should (= 5 (fontsloth-otf-typo-device-pixel-delta device 10)))))
+
+(ert-deftest fontsloth-otf-typo-test-gdef-item-var-store ()
+  "GDEF 1.3's ItemVariationStore is parsed from its offset.
+The store is what a GPOS variation-index device reads."
+  (let* ((ivs (unibyte-string
+               0 1                     ; format
+               0 0 0 12                ; region list offset
+               0 1                     ; variation data count
+               0 0 0 22                ; variation data offset
+               ;; region list: one axis, one region at the default peak
+               0 1 0 1 0 0 64 0 64 0
+               ;; item variation data: one item, one word delta
+               0 1 0 1 0 1 0 0 0 50))
+         (gdef-bytes (vconcat
+                      (unibyte-string 0 1 0 3 ; version 1.3
+                                      0 0 0 0 0 0 ; class/attach/caret offsets
+                                      0 0 0 0    ; mark attach, sets
+                                      0 0 0 18)  ; item var store offset
+                      ivs))
+         (gdef (fontsloth-otf-typo--parse-gdef-item-var-store
+                (bindat-unpack fontsloth-otf-typo-gdef-spec gdef-bytes 0)
+                gdef-bytes))
+         (store (alist-get 'item-var-store gdef)))
+    (should store)
+    (should (= 50.0 (fontsloth-otf-var-item-delta store 0 0 (vector 1.0))))))
 
 (ert-deftest fontsloth-otf-typo-test-gpos-value-record-formats ()
   "Value records read only the fields their format selects.
@@ -799,10 +871,14 @@ They are otherwise unused."
     (should (= 2 (alist-get 'y-placement all)))
     (should (= 3 (alist-get 'x-advance all)))
     (should (= 4 (alist-get 'y-advance all)))
-    (should (= 5 (alist-get 'x-placement-device all)))
-    (should (= 6 (alist-get 'y-placement-device all)))
-    (should (= 7 (alist-get 'x-advance-device all)))
-    (should (= 8 (alist-get 'y-advance-device all)))
+    (should (= 5 (alist-get 'x-placement-device-offset all)))
+    (should (= 6 (alist-get 'y-placement-device-offset all)))
+    (should (= 7 (alist-get 'x-advance-device-offset all)))
+    (should (= 8 (alist-get 'y-advance-device-offset all)))
+    ;; Without a subtable base the offsets are read but no device is
+    ;; resolved.
+    (should-not (alist-get 'x-placement-device all))
+    (should-not (alist-get 'y-advance-device all))
     (should (= 40 (alist-get 'x-advance advance)))
     (should-not (alist-get 'x-placement advance))
     (should-not none)))

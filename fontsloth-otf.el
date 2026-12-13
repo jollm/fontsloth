@@ -943,7 +943,12 @@ COLL-INDEX selects a face when BYTES is a font collection."
           (fontsloth-otf--table-data
            "kern" props fontsloth-otf--current-font-bytes))))
       (when (gethash "GDEF" props)
-        (put-table "GDEF" (unpack-table "GDEF" fontsloth-otf-typo-gdef-spec)))
+        (put-table "GDEF"
+                   (fontsloth-otf-typo--parse-gdef-item-var-store
+                    (unpack-table "GDEF" fontsloth-otf-typo-gdef-spec)
+                    (fontsloth-woff--maybe-decompress-table
+                     (gethash "GDEF" props)
+                     fontsloth-otf--current-font-bytes))))
       (when (gethash "GPOS" props)
         (put-table "GPOS"
                    (fontsloth-otf-typo--unwrap-gpos-extensions

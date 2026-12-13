@@ -829,6 +829,59 @@ before it dispatches a positioning lookup."
                                     (cons (cons 'mark-filtering-set 1)
                                           mark-lookup))))))))
 
+(ert-deftest fontsloth-shape-test-device-deltas ()
+  "Device tables add hinting or variation deltas in font units.
+A hinting device scales its pixel delta by units-per-em over ppem.  A
+variation-index device reads the GDEF ItemVariationStore at the run's
+normalized coordinates."
+  (let* ((hinting (bindat-unpack fontsloth-otf-typo--device-spec
+                                 (unibyte-string 0 10 0 10 0 3 5 0) 0))
+         (variation (list (cons 'start-size 0)
+                          (cons 'end-size 0)
+                          (cons 'delta-format #x8000)))
+         (store (list
+                 (cons 'variation-data
+                       (vector
+                        (list (cons 'region-indices (vector 0))
+                              (cons 'deltas
+                                    (vector (list (cons 'word-deltas
+                                                        (vector 100))
+                                                  (cons 'byte-deltas
+                                                        (vector)))))
+                              (cons 'word-delta-count 1))))
+                 (cons 'regions
+                       (list (cons 'regions
+                                   (vector
+                                    (list
+                                     (cons 'coords
+                                           (vector
+                                            (list
+                                             (cons 'start-coord 0.0)
+                                             (cons 'peak-coord 1.0)
+                                             (cons 'end-coord 1.0))))))))))))
+    (let ((fontsloth-shape--device-ppem 10)
+          (fontsloth-shape--units-per-em 1000))
+      (should (= 500 (fontsloth-shape--device-delta hinting))))
+    (let ((fontsloth-shape--device-ppem nil)
+          (fontsloth-shape--units-per-em 1000))
+      (should-not (fontsloth-shape--device-delta hinting)))
+    (let ((fontsloth-shape--gdef (list (cons 'item-var-store store)))
+          (fontsloth-shape--variation-coords (vector 1.0)))
+      (should (= 100.0 (fontsloth-shape--device-delta variation)))
+      (let* ((glyph (fontsloth-shape-test--glyph 1 0))
+             (value (list (cons 'x-placement 10)
+                          (cons 'x-placement-device variation))))
+        (should (= 110
+                   (fontsloth-shape-glyph-x-offset
+                    (fontsloth-shape--apply-value-record glyph value))))
+        (should (= 110
+                   (fontsloth-shape--anchor-x
+                    (list (cons 'x-coord 10)
+                          (cons 'x-device variation)))))))
+    (let ((fontsloth-shape--gdef (list (cons 'item-var-store store)))
+          (fontsloth-shape--variation-coords (vector 0.0)))
+      (should (= 0.0 (fontsloth-shape--device-delta variation))))))
+
 (ert-deftest fontsloth-shape-test-script-tag ()
   "Map characters to OpenType script tags."
   (should (equal "latn" (fontsloth-shape-script-tag ?a)))
