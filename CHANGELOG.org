@@ -65,6 +65,18 @@
   are declared in does not survive.  The topographical group has no
   joining-form masks yet, so a script that needs it does not belong in
   `fontsloth-shape-use-scripts`.
+- Sixteen USE scripts now route through the complex shaper with no new
+  rules: `tibt', `java', `bali', `batk', `bugi', `lepc', `saur', `talu',
+  `gran', `newa', `soyo', `zanb', `cakm', `tavt', `sylo', and `tale'
+  join `fontsloth-shape-use-scripts', each mapped from its Emacs script
+  symbol in `fontsloth-shape-script-tags'.  They were selected by shaping
+  consonant, consonant-pair, consonant-vowel, and stacked-consonant cases
+  against `hb-shape' on the source fonts: fifteen need nothing beyond the
+  staged feature list and the category tables.  Newa's subset font trips
+  a CFF parsing bug in `fontsloth-otf` (`args-out-of-range') although its
+  shaping matched, so it is left mapped out until that is fixed.  Tai Tham
+  matches three of four cases and needs real reordering work.  Sundanese
+  does not load at all.
 - Indic syllable and positional categories come from the Unicode
   Character Database: `fontsloth-shape-tables.el` is generated from
   IndicSyllabicCategory.txt and IndicPositionalCategory.txt by
