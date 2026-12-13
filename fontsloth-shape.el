@@ -1352,30 +1352,34 @@ COMPONENT-INDEX selects the ligature component anchor."
 (defun fontsloth-shape--gpos-feature-lookups (data script lang tags)
   "Return enabled GPOS lookups for the features in TAGS, in lookup order.
 TAGS is a list of feature tags.  A lookup shared by several of them is
-returned once, at its lookup index."
-  (when-let* ((lang-sys (fontsloth-otf-typo-gpos-get-lang-sys-table
-                         script lang data))
-              (feature-indices (alist-get 'feature-indices lang-sys))
-              (feature-list (fontsloth-otf--get-table-value
-                             'feature-list "GPOS" data))
-              (features (alist-get 'features feature-list))
-              (lookups (alist-get 'lookups
-                                  (fontsloth-otf--get-table-value
-                                   'lookup-list "GPOS" data))))
-    (let (indices)
-      (cl-loop for feature-index in (append feature-indices nil)
-               for feature = (and (< feature-index (length features))
-                                  (aref features feature-index))
-               for tag = (and feature (alist-get 'tag feature))
-               when (member tag tags)
-               do (setq indices
-                        (append indices
-                                (append (alist-get 'lookup-indices feature)
-                                        nil))))
-      (cl-loop for lookup-index in (sort (delete-dups indices) #'<)
-               for lookup = (and (< lookup-index (length lookups))
-                                 (aref lookups lookup-index))
-               when lookup collect lookup))))
+returned once, at its lookup index.  SCRIPT is mapped to the tag the
+font registers, the way the GSUB collector maps it: an Indic2 font such
+as the Myanmar fixture stores its marks under `mym2', and asking GPOS
+for `mymr' would silently find no lookups at all."
+  (let ((script (fontsloth-shape--layout-script-tag "GPOS" script data)))
+    (when-let* ((lang-sys (fontsloth-otf-typo-gpos-get-lang-sys-table
+                           script lang data))
+                (feature-indices (alist-get 'feature-indices lang-sys))
+                (feature-list (fontsloth-otf--get-table-value
+                               'feature-list "GPOS" data))
+                (features (alist-get 'features feature-list))
+                (lookups (alist-get 'lookups
+                                    (fontsloth-otf--get-table-value
+                                     'lookup-list "GPOS" data))))
+      (let (indices)
+        (cl-loop for feature-index in (append feature-indices nil)
+                 for feature = (and (< feature-index (length features))
+                                    (aref features feature-index))
+                 for tag = (and feature (alist-get 'tag feature))
+                 when (member tag tags)
+                 do (setq indices
+                          (append indices
+                                  (append (alist-get 'lookup-indices feature)
+                                          nil))))
+        (cl-loop for lookup-index in (sort (delete-dups indices) #'<)
+                 for lookup = (and (< lookup-index (length lookups))
+                                   (aref lookups lookup-index))
+                 when lookup collect lookup)))))
 
 (defun fontsloth-shape--gpos-kern-lookups (data script lang)
   "Return GPOS lookups for the kern feature."

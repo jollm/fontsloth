@@ -724,6 +724,85 @@ class array rather than as ranges, and the builder must handle them."
     (should (= 210 (alist-get 'y-coord (aref anchors 1))))
     (should (= 130 (alist-get 'x-coord (aref anchors 3))))))
 
+(ert-deftest fontsloth-otf-typo-test-gpos-anchor-formats ()
+  "Anchor formats 1, 2, and 3 read exactly their own optional fields.
+Format 2 has an anchor point.  Format 3 has device offsets *instead of*
+it.  Reading a point from format 3 shifts both device offsets by two
+bytes and the next table field lands in the wrong place."
+  (let ((format1 (bindat-unpack fontsloth-otf-typo--anchor-spec
+                                (unibyte-string 0 1 0 100 0 200) 0))
+        (format2 (bindat-unpack fontsloth-otf-typo--anchor-spec
+                                (unibyte-string 0 2 0 100 0 200 0 7) 0))
+        (format3 (bindat-unpack fontsloth-otf-typo--anchor-spec
+                                (unibyte-string 0 3 0 100 0 200 0 8 0 9) 0)))
+    (should (= 100 (alist-get 'x-coord format1)))
+    (should (= 200 (alist-get 'y-coord format1)))
+    (should-not (alist-get 'anchor-point format1))
+    (should-not (alist-get 'x-device-offset format1))
+    (should (= 7 (alist-get 'anchor-point format2)))
+    (should-not (alist-get 'x-device-offset format2))
+    (should-not (alist-get 'anchor-point format3))
+    (should (= 8 (alist-get 'x-device-offset format3)))
+    (should (= 9 (alist-get 'y-device-offset format3)))))
+
+(ert-deftest fontsloth-otf-typo-test-gpos-value-record-formats ()
+  "Value records read only the fields their format selects.
+The device-table offsets are kept so the fields after them stay aligned.
+They are otherwise unused."
+  (let ((all (bindat-unpack (fontsloth-otf-typo--make-value-record-spec 255)
+                            (unibyte-string 0 1 0 2 0 3 0 4
+                                            0 5 0 6 0 7 0 8)
+                            0))
+        (advance (bindat-unpack (fontsloth-otf-typo--make-value-record-spec 4)
+                                (unibyte-string 0 40) 0))
+        (none (bindat-unpack (fontsloth-otf-typo--make-value-record-spec 0)
+                             (unibyte-string) 0)))
+    (should (= 1 (alist-get 'x-placement all)))
+    (should (= 2 (alist-get 'y-placement all)))
+    (should (= 3 (alist-get 'x-advance all)))
+    (should (= 4 (alist-get 'y-advance all)))
+    (should (= 5 (alist-get 'x-placement-device all)))
+    (should (= 6 (alist-get 'y-placement-device all)))
+    (should (= 7 (alist-get 'x-advance-device all)))
+    (should (= 8 (alist-get 'y-advance-device all)))
+    (should (= 40 (alist-get 'x-advance advance)))
+    (should-not (alist-get 'x-placement advance))
+    (should-not none)))
+
+(ert-deftest fontsloth-otf-typo-test-gpos-null-anchors ()
+  "A zero anchor offset resolves to nil, not to the array header.
+Khmer uses this: a base can have an anchor for mark class 0 and none
+for class 1.  Reading the header as an anchor fabricated an offset and
+pulled the mark onto it."
+  (let* ((base-bytes (concat (unibyte-string 0 2) ; base count
+                             (unibyte-string 0 10 0 16 0 22 0 0) ; offsets
+                             (unibyte-string 0 1 0 100 0 200)
+                             (unibyte-string 0 1 0 110 0 210)
+                             (unibyte-string 0 1 0 120 0 220)))
+         (base-anchors (alist-get
+                        'anchors
+                        (bindat-unpack
+                         (fontsloth-otf-typo--make-base-array-spec 2)
+                         base-bytes 0))))
+    (should (= 4 (length base-anchors)))
+    (should (= 100 (alist-get 'x-coord (aref base-anchors 0))))
+    (should (= 120 (alist-get 'x-coord (aref base-anchors 2))))
+    (should-not (aref base-anchors 3)))
+  (let* ((mark2-bytes (concat (unibyte-string 0 2) ; mark2 count
+                              (unibyte-string 0 10 0 16 0 22 0 0) ; offsets
+                              (unibyte-string 0 1 0 100 0 200)
+                              (unibyte-string 0 1 0 110 0 210)
+                              (unibyte-string 0 1 0 120 0 220)))
+         (mark2-anchors (alist-get
+                         'anchors
+                         (bindat-unpack
+                          (fontsloth-otf-typo--make-mark2-array-spec 2)
+                          mark2-bytes 0))))
+    (should (= 4 (length mark2-anchors)))
+    (should (= 100 (alist-get 'x-coord (aref mark2-anchors 0))))
+    (should (= 120 (alist-get 'x-coord (aref mark2-anchors 2))))
+    (should-not (aref mark2-anchors 3))))
+
 
 (ert-deftest fontsloth-otf-typo-test-gpos-mark-to-ligature ()
   "Parse a GPOS mark-to-ligature format-1 subtable."

@@ -422,13 +422,17 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-t
     (anchor-format uint 16)
     (x-coord sint 16 nil)
     (y-coord sint 16 nil)
-    (anchor-point type (if (< 1 anchor-format)
+    ;; Format 2 adds an anchor point; format 3 replaces it with device
+    ;; offsets.  Testing the format exactly matters: a `< 1'/`< 2'
+    ;; range reads a phantom point from format 3 and shifts both device
+    ;; offsets by two bytes.
+    (anchor-point type (if (= 2 anchor-format)
                            (bindat-type uint 16)
                          (bindat-type unit nil)))
-    (x-device-offset type (if (< 2 anchor-format)
-                           (bindat-type uint 16)
-                         (bindat-type unit nil)))
-    (y-device-offset type (if (< 2 anchor-format)
+    (x-device-offset type (if (= 3 anchor-format)
+                              (bindat-type uint 16)
+                            (bindat-type unit nil)))
+    (y-device-offset type (if (= 3 anchor-format)
                               (bindat-type uint 16)
                             (bindat-type unit nil))))
   "A spec for a GPOS anchor table.
@@ -443,51 +447,64 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#anchor-t
                     (mark-class uint 16)
                     (anchor-offset uint 16)))
     (anchors vec mark-count type
-             (fontsloth-otf-typo--offset-spec
-              (+ mark-base-offset
-                 (alist-get 'anchor-offset (elt mark-records bindat--i)))
-              fontsloth-otf-typo--anchor-spec)))
+             (let ((anchor-offset
+                    (alist-get 'anchor-offset (elt mark-records bindat--i))))
+               (if (zerop anchor-offset)
+                   (bindat-type unit nil)
+                 (fontsloth-otf-typo--offset-spec
+                  (+ mark-base-offset anchor-offset)
+                  fontsloth-otf-typo--anchor-spec)))))
   "A spec for a GPOS mark array.
-The resolved `anchors' are parallel to `mark-records'.
+The resolved `anchors' are parallel to `mark-records'.  A NULL anchor
+offset (zero, relative to the array) resolves to nil.
 see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#markArrayTable'")
 
 (defun fontsloth-otf-typo--make-base-array-spec (class-count)
   "Return a spec for a GPOS base array with CLASS-COUNT mark classes.
 The `base-anchor-offsets' and resolved `anchors' arrays are flat, ordered
-by base index and then mark class."
+by base index and then mark class.  A NULL anchor offset (zero) resolves
+to nil, which is how a base says it has no anchor for that class."
   (bindat-type
     (base-offset unit bindat-idx)
     (base-count uint 16)
     (base-anchor-offsets vec (* base-count class-count) uint 16)
     (anchors vec (* base-count class-count) type
-             (fontsloth-otf-typo--offset-spec
-              (+ base-offset
-                 (elt base-anchor-offsets bindat--i))
-              fontsloth-otf-typo--anchor-spec))))
+             (let ((anchor-offset (elt base-anchor-offsets bindat--i)))
+               (if (zerop anchor-offset)
+                   (bindat-type unit nil)
+                 (fontsloth-otf-typo--offset-spec
+                  (+ base-offset anchor-offset)
+                  fontsloth-otf-typo--anchor-spec))))))
 
 (defun fontsloth-otf-typo--make-mark2-array-spec (class-count)
-  "Return a spec for a GPOS Mark2Array with CLASS-COUNT mark classes."
+  "Return a spec for a GPOS Mark2Array with CLASS-COUNT mark classes.
+A NULL anchor offset (zero) resolves to nil."
   (bindat-type
     (mark2-offset unit bindat-idx)
     (mark2-count uint 16)
     (mark2-anchor-offsets vec (* mark2-count class-count) uint 16)
     (anchors vec (* mark2-count class-count) type
-             (fontsloth-otf-typo--offset-spec
-              (+ mark2-offset
-                 (elt mark2-anchor-offsets bindat--i))
-              fontsloth-otf-typo--anchor-spec))))
+             (let ((anchor-offset (elt mark2-anchor-offsets bindat--i)))
+               (if (zerop anchor-offset)
+                   (bindat-type unit nil)
+                 (fontsloth-otf-typo--offset-spec
+                  (+ mark2-offset anchor-offset)
+                  fontsloth-otf-typo--anchor-spec))))))
 
 (defun fontsloth-otf-typo--make-ligature-attach-spec (class-count)
-  "Return a spec for a GPOS LigatureAttach with CLASS-COUNT mark classes."
+  "Return a spec for a GPOS LigatureAttach with CLASS-COUNT mark classes.
+A NULL anchor offset (zero) resolves to nil."
   (bindat-type
     (attach-offset unit bindat-idx)
     (component-count uint 16)
     (component-anchor-offsets vec (* component-count class-count) uint 16)
     (anchors vec (* component-count class-count) type
-             (fontsloth-otf-typo--offset-spec
-              (+ attach-offset
-                 (elt component-anchor-offsets bindat--i))
-              fontsloth-otf-typo--anchor-spec))))
+             (let ((anchor-offset (elt component-anchor-offsets bindat--i)))
+               (if (zerop anchor-offset)
+                   (bindat-type unit nil)
+                 (fontsloth-otf-typo--offset-spec
+                  (+ attach-offset anchor-offset)
+                  fontsloth-otf-typo--anchor-spec))))))
 
 (defun fontsloth-otf-typo--make-ligature-array-spec (class-count)
   "Return a spec for a GPOS LigatureArray with CLASS-COUNT mark classes."

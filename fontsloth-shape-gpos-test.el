@@ -149,6 +149,90 @@ offsets are glyph 208 dx 307, dy 40 and glyph 205 dx 315, dy -160."
       (should (equal (cl-stable-sort hb (lambda (a b) (< (car a) (car b))))
                      (cl-stable-sort ours (lambda (a b) (< (car a) (car b)))))))))
 
+(ert-deftest fontsloth-shape-gpos-test-myanmar-mark-offsets ()
+  "GPOS resolves an Indic2 script tag, so Myanmar marks get positioned.
+The fixture registers its mark lookups under `mym2'.  Asking GPOS for
+`mymr' found no lookups at all, and because the shaping goldens compare
+only glyph ids and clusters every offset stayed silently zero."
+  (skip-unless (executable-find "hb-shape"))
+  (let ((path (fontsloth-test--fixture-font
+               "NotoSansMyanmar-Regular-subset.otf")))
+    (skip-unless (file-exists-p path))
+    (let ((font (fontsloth-load-font path :cache 'bypass))
+          (data (fontsloth-otf-load-font-data path)))
+      (should (fontsloth-shape--gpos-lookups data "mymr" nil))
+      (dolist (text '("\u1019\u103C\u1014\u103A\u1019\u102C"
+                      "\u1000\u102D\u102F"
+                      "\u1004\u103A\u1039\u1000"))
+        (let ((hb (fontsloth-shape-gpos-test--hb-offsets path text))
+              (ours (cl-loop for glyph in (fontsloth-shape-glyphs
+                                           font text nil nil nil)
+                             when (or (/= 0 (fontsloth-shape-glyph-x-offset
+                                             glyph))
+                                      (/= 0 (fontsloth-shape-glyph-y-offset
+                                             glyph)))
+                             collect (list (fontsloth-shape-glyph-glyph-id glyph)
+                                           (fontsloth-shape-glyph-x-offset glyph)
+                                           (fontsloth-shape-glyph-y-offset glyph)))))
+          (should hb)
+          (should (equal (cl-stable-sort hb #'fontsloth-shape-gpos-test--row-less-p)
+                         (cl-stable-sort
+                          ours #'fontsloth-shape-gpos-test--row-less-p))))))))
+
+(ert-deftest fontsloth-shape-gpos-test-multi-class-mark-offsets ()
+  "A mark class above zero selects the right base anchor.
+Syloti Nagri has two mark classes and Newa three, and each stack here
+attaches a class-1 mark.  Reading the class-0 anchor, or indexing the
+flat base array by base only, lands on a different anchor."
+  (skip-unless (executable-find "hb-shape"))
+  (dolist (case '(("NotoSansSylotiNagri-Regular-subset.otf"
+                   "\uA807\uA806\uA808")
+                  ("NotoSansNewa-Regular-subset.otf"
+                   "\U0001140E\U00011442\U0001140F")))
+    (let ((path (fontsloth-test--fixture-font (car case)))
+          (text (cadr case)))
+      (skip-unless (file-exists-p path))
+      (let ((font (fontsloth-load-font path :cache 'bypass)))
+        (let ((hb (fontsloth-shape-gpos-test--hb-offsets path text))
+              (ours (cl-loop for glyph in (fontsloth-shape-glyphs
+                                           font text nil nil nil)
+                             when (or (/= 0 (fontsloth-shape-glyph-x-offset
+                                             glyph))
+                                      (/= 0 (fontsloth-shape-glyph-y-offset
+                                             glyph)))
+                             collect (list (fontsloth-shape-glyph-glyph-id glyph)
+                                           (fontsloth-shape-glyph-x-offset glyph)
+                                           (fontsloth-shape-glyph-y-offset glyph)))))
+          (should hb)
+          (should (equal (cl-stable-sort hb #'fontsloth-shape-gpos-test--row-less-p)
+                         (cl-stable-sort
+                          ours #'fontsloth-shape-gpos-test--row-less-p))))))))
+
+(ert-deftest fontsloth-shape-gpos-test-mark-to-ligature-anchor ()
+  "Mark-to-ligature attaches to the component HarfBuzz picks.
+`ស្មៅ' puts a subscript mark on a two-component Khmer ligature.
+HarfBuzz gives glyph 159 dx -251: its ligature id/component says the
+mark belongs to the first component.  Our shaper has no ligature-id
+tracking and falls back to the last component anchor, dx 46.  Keeping
+both numbers pins the known gap."
+  :expected-result :failed
+  (skip-unless (executable-find "hb-shape"))
+  (let ((path (fontsloth-test--fixture-font
+               "NotoSansKhmer-Regular-subset.otf")))
+    (skip-unless (file-exists-p path))
+    (let* ((font (fontsloth-load-font path :cache 'bypass))
+           (text "\u179F\u17D2\u1798\u17C5")
+           (hb (fontsloth-shape-gpos-test--hb-offsets path text))
+           (ours (cl-loop for glyph in (fontsloth-shape-glyphs
+                                        font text nil nil nil)
+                          when (or (/= 0 (fontsloth-shape-glyph-x-offset glyph))
+                                   (/= 0 (fontsloth-shape-glyph-y-offset glyph)))
+                          collect (list (fontsloth-shape-glyph-glyph-id glyph)
+                                        (fontsloth-shape-glyph-x-offset glyph)
+                                        (fontsloth-shape-glyph-y-offset glyph)))))
+      (should (equal '((159 -251 -26)) hb))
+      (should (equal hb ours)))))
+
 (ert-deftest fontsloth-shape-gpos-test-mark-positioning ()
   "Compare real-font mark attachment offsets with hb-shape."
   (skip-unless (executable-find "hb-shape"))
@@ -229,6 +313,32 @@ reph cases here cover each path."
             (json-parse-string (buffer-string)
                                :object-type 'alist
                                :array-type 'list))))
+
+(ert-deftest fontsloth-shape-gpos-test-pair-format2-advances ()
+  "Class-based (format 2) pair positioning adjusts the advance.
+IBMPlexSerif reaches kerning through format-2 subtables.  `va' shortens
+the v by 13 units.  Only format 1 had an advance assertion until now,
+so a broken class-index read would leave no trace in the goldens."
+  (skip-unless (executable-find "hb-shape"))
+  (let ((path (fontsloth-test--fixture-font
+               "IBMPlexSerif-Regular-subset.otf")))
+    (skip-unless (file-exists-p path))
+    (let* ((font (fontsloth-load-font path :cache 'bypass))
+           (data (fontsloth--font-data font)))
+      (dolist (text '("va" "vd" "Vc"))
+        (should (equal
+                 (fontsloth-shape-gpos-test--hb-advances path text)
+                 (cl-loop for glyph in (fontsloth-shape-glyphs
+                                        font text nil nil nil)
+                          collect (cons (fontsloth-shape-glyph-glyph-id glyph)
+                                        (+ (or (fontsloth-otf-glyph-hor-advance
+                                                (fontsloth-shape-glyph-glyph-id
+                                                 glyph) data)
+                                               0)
+                                           (fontsloth-shape-glyph-x-advance
+                                            glyph)))))))
+      (should (/= 0 (fontsloth-shape-glyph-x-advance
+                     (car (fontsloth-shape-glyphs font "va" nil nil nil))))))))
 
 (ert-deftest fontsloth-shape-gpos-test-extension-kern ()
   "Kerning reached through a type-9 extension lookup is applied.

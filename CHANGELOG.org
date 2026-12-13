@@ -403,6 +403,12 @@
   supplied each positioned glyph.
 - Tests for fallback ordering, fallback misses, primary preference,
   fallback placeholders, and invalid fallback indices.
+- GPOS offset and advance assertions now cover Myanmar (which also pins
+  the Indic2 `mym2' script tag), mark classes above zero (Syloti Nagri
+  and Newa), class-based pair positioning (format 2), and a known
+  mark-to-ligature component-choice gap (Khmer).  Parse-level tests pin
+  anchor formats 1, 2, and 3, value-record formats, and NULL anchor
+  offsets.
 
 ** Changed
 
@@ -430,6 +436,19 @@
 
 ** Fixed
 
+- GPOS lookup collection maps the caller's script to the tag the font
+  registers, as the GSUB collector already did.  An Indic2 font such as
+  the Myanmar fixture keeps its mark lookups under `mym2'.  Asking GPOS
+  for `mymr' silently returned no lookups, so every Myanmar mark stayed
+  at offset zero while the shaping goldens (ids and clusters only)
+  stayed green.
+- A zero anchor offset in a mark, base, Mark2, or ligature attach array
+  now resolves to nil instead of unpacking the array header.  Khmer uses
+  such NULL anchors for mark classes a base does not support.  Reading
+  the header fabricated an anchor and pulled the mark onto it.
+- GPOS anchor format 3 no longer reads an anchor point before its device
+  offsets.  Only format 2 has a point, so a format-3 anchor shifted both
+  device offsets by two bytes.
 - Mark attachment offsets are finished the way HarfBuzz finishes them:
   a mark's offset accumulates its base's offset and skips the advances
   between the base and the mark, subtracting them for left-to-right text
