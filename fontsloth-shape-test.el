@@ -1288,9 +1288,10 @@ which is how HarfBuzz applies a type-1 lookup."
 
 (ert-deftest fontsloth-shape-test-cursive-attachment ()
   "A cursive exit anchor joins the next glyph's entry anchor.
-The advance is shortened by the anchor gap and the next glyph shifts
-vertically so the anchors meet, the horizontal case HarfBuzz applies for
-the curs feature."
+The advance and offset split is HarfBuzz's: the first glyph's advance
+becomes the exit anchor x, and the second glyph moves left by its entry
+anchor x and shortens its advance to match.  The second glyph carries
+the vertical offset because the lookup is not flagged right-to-left."
   (let* ((records
           (vector
            (list (cons 'entry-anchor nil)
@@ -1306,17 +1307,65 @@ the curs feature."
                                      (cons 'glyphs (vector 1 2))))
                          (cons 'entry-exit-records records)))
          (lookup (list (cons 'lookup-type 3)
+                       (cons 'flag (list (cons 'right-to-left nil)))
                        (cons 'subtables (vector subtable))))
          (glyphs (list (fontsloth-shape-glyph-create :glyph-id 1 :cluster 0)
                        (fontsloth-shape-glyph-create :glyph-id 2 :cluster 1))))
     (cl-letf (((symbol-function 'fontsloth-shape--glyph-advance)
                (lambda (_glyph _data) 50)))
       (let ((output (fontsloth-shape-apply-cursive glyphs (list lookup) nil)))
-        ;; 20 (entry x) - 100 (exit x) - 50 (advance) = -130.
-        (should (= -130 (fontsloth-shape-glyph-x-advance (nth 0 output))))
-        ;; 10 (exit y) - 0 (entry y) shifts the next glyph up.
-        (should (= 10 (fontsloth-shape-glyph-y-offset (nth 1 output))))
-        (should (= 0 (fontsloth-shape-glyph-x-advance (nth 1 output))))))))
+        ;; The first glyph's advance becomes the exit anchor x: 100 - 50.
+        (should (= 50 (fontsloth-shape-glyph-x-advance (nth 0 output))))
+        ;; The second glyph moves left by its entry anchor x (20).
+        (should (= -20 (fontsloth-shape-glyph-x-offset (nth 1 output))))
+        (should (= -20 (fontsloth-shape-glyph-x-advance (nth 1 output))))
+        ;; 10 (exit y) - 0 (entry y) shifts the child glyph.
+        (should (= 10 (fontsloth-shape-glyph-y-offset (nth 1 output))))))))
+
+(ert-deftest fontsloth-shape-test-cursive-rtl-and-skip ()
+  "A right-to-left cursive lookup steps over ignored marks.
+The flag makes the left glyph the child, so it carries the vertical
+offset and loses the exit anchor's advance.  The right glyph's advance
+becomes its entry anchor.  The ignored mark in between is untouched."
+  (let* ((records
+          (vector
+           (list (cons 'entry-anchor nil)
+                 (cons 'exit-anchor (list (cons 'x-coord 100)
+                                          (cons 'y-coord 10))))
+           (list (cons 'entry-anchor (list (cons 'x-coord 20)
+                                           (cons 'y-coord 0)))
+                 (cons 'exit-anchor nil))))
+         (subtable (list (cons 'cursive-pos-format 1)
+                         (cons 'coverage
+                               (list (cons 'format 1)
+                                     (cons 'glyph-count 2)
+                                     (cons 'glyphs (vector 1 2))))
+                         (cons 'entry-exit-records records)))
+         (lookup (list (cons 'lookup-type 3)
+                       (cons 'flag (list (cons 'right-to-left t)
+                                         (cons 'ignore-marks t)))
+                       (cons 'subtables (vector subtable))))
+         (class-def (list (cons 'format 1)
+                          (cons 'start-glyph-id 3)
+                          (cons 'glyph-count 1)
+                          (cons 'class-value-array (vector 3))))
+         (fontsloth-shape--gdef (list (cons 'glyph-class-def class-def)))
+         (glyphs (list (fontsloth-shape-glyph-create :glyph-id 1 :cluster 0)
+                       (fontsloth-shape-glyph-create :glyph-id 3 :cluster 1)
+                       (fontsloth-shape-glyph-create :glyph-id 2 :cluster 2))))
+    (cl-letf (((symbol-function 'fontsloth-shape--glyph-advance)
+               (lambda (_glyph _data) 50)))
+      (let ((output (fontsloth-shape-apply-cursive glyphs (list lookup) nil)))
+        ;; i: advance -= exit_x (100); offset -= 100; child carries -10.
+        (should (= -100 (fontsloth-shape-glyph-x-advance (nth 0 output))))
+        (should (= -100 (fontsloth-shape-glyph-x-offset (nth 0 output))))
+        (should (= -10 (fontsloth-shape-glyph-y-offset (nth 0 output))))
+        ;; The ignored mark stays put.
+        (should (= 0 (fontsloth-shape-glyph-x-offset (nth 1 output))))
+        (should (= 0 (fontsloth-shape-glyph-y-offset (nth 1 output))))
+        ;; j: advance becomes entry_x (20) minus its base advance (50).
+        (should (= -30 (fontsloth-shape-glyph-x-advance (nth 2 output))))
+        (should (= 0 (fontsloth-shape-glyph-y-offset (nth 2 output))))))))
 
 (provide 'fontsloth-shape-test)
 ;;; fontsloth-shape-test.el ends here

@@ -620,6 +620,9 @@ loaded.  GSUB lookups are parsed separately."
                      (format uint 16)
                      (extension-lookup-type uint 16)
                      (extension-offset uint 32)
+                     (extension-subtable-offset unit
+                                                (+ offset-base
+                                                   extension-offset))
                      (extension-subtable
                       type
                       (fontsloth-otf-typo--offset-spec
@@ -651,6 +654,49 @@ consumer wants the subtable type it wraps."
               copy)
           lookup))
     lookup))
+
+(defun fontsloth-otf-typo--parse-gpos-context-subtable (data offset type)
+  "Parse a GPOS context subtable of TYPE from DATA at OFFSET.
+Types 7 and 8 have the same layout as GSUB types 5 and 6, so the GSUB
+readers parse them.  Only the lookup records point at positioning
+lookups."
+  (pcase type
+    (7 (fontsloth-otf-typo--parse-gsub-context-subtable data offset))
+    (8 (fontsloth-otf-typo--parse-gsub-chain-context-subtable data offset))
+    (_ nil)))
+
+(defun fontsloth-otf-typo--parse-gpos-context-subtables (gpos data)
+  "Fill in GPOS type-7 and type-8 subtables in GPOS from DATA.
+The bindat lookup spec leaves context subtables empty, because their
+nested rule sets are easier to read imperatively.  GPOS is mutated in
+place.  Extension wrappers of type 7 or 8 are filled in too, so the
+extension unwrapping that follows sees them."
+  (when-let* ((lookup-list (alist-get 'lookup-list gpos))
+              (lookups (alist-get 'lookups lookup-list)))
+    (cl-loop for lookup across lookups
+             for type = (alist-get 'lookup-type lookup)
+             do (pcase type
+                  ((or 7 8)
+                   (let ((subtables (alist-get 'subtables lookup))
+                         (base (alist-get 'lookup-offset lookup))
+                         (offsets (alist-get 'range-offsets lookup)))
+                     (dotimes (i (length subtables))
+                       (aset subtables i
+                             (fontsloth-otf-typo--parse-gpos-context-subtable
+                              data (+ base (aref offsets i)) type)))))
+                  (9
+                   (dolist (extension (append (alist-get 'subtables lookup)
+                                              nil))
+                     (let ((wrapped (alist-get 'extension-lookup-type
+                                               extension)))
+                       (when (memq wrapped '(7 8))
+                         (setf (alist-get 'extension-subtable extension)
+                               (fontsloth-otf-typo--parse-gpos-context-subtable
+                                data
+                                (alist-get 'extension-subtable-offset
+                                           extension)
+                                wrapped)))))))))
+  gpos)
 
 (defun fontsloth-otf-typo--unwrap-gpos-extensions (gpos)
   "Return GPOS with every type-9 extension lookup unwrapped in place.

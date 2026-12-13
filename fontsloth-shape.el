@@ -1841,35 +1841,33 @@ Either side is nil when the glyph has no anchor there."
    :components (fontsloth-shape-glyph-components glyph)
    :x-advance (+ (fontsloth-shape-glyph-x-advance glyph) x-advance)))
 
+(defvar fontsloth-shape--gpos-nested-depth 0
+  "Current nesting depth of contextual positioning application.")
+
+(defvar fontsloth-shape--gpos-chains nil
+  "Attachment chains being filled by `fontsloth-shape-apply-gpos'.
+Dynamic so a nested mark lookup invoked by a contextual lookup records
+its attachment just like a top-level one.")
+
+(defvar fontsloth-shape--gpos-cursive-chains nil
+  "Cursive attachment chains being filled by `fontsloth-shape-apply-gpos'.
+Each entry maps a child glyph to the glyph it attaches to, the way
+HarfBuzz's cursive `attach_chain' does.  Cursive offsets propagate along
+these before mark offsets are finished.")
+
 (defun fontsloth-shape-apply-cursive (glyphs lookups data)
-  "Apply GPOS cursive attachment LOOKUPS to adjacent glyphs in GLYPHS.
-A glyph's exit anchor joins the next glyph's entry anchor: the advance
-changes so the anchors meet and the next glyph shifts vertically to
-match, which is how HarfBuzz applies the `curs' feature.  DATA supplies
-the horizontal advances that the adjustment replaces."
-  (let ((result (copy-sequence glyphs)))
-    (dotimes (index (1- (length result)))
-      (let* ((glyph (nth index result))
-             (next (nth (1+ index) result))
-             (pair (fontsloth-shape--cursive-pair lookups glyph next)))
-        (when pair
-          (let* ((exit (car pair))
-                 (entry (cdr pair))
-                 (exit-x (alist-get 'x-coord exit))
-                 (exit-y (alist-get 'y-coord exit))
-                 (entry-x (alist-get 'x-coord entry))
-                 (entry-y (alist-get 'y-coord entry))
-                 (advance (fontsloth-shape--glyph-advance glyph data))
-                 (adjustment (- (+ entry-x
-                                   (fontsloth-shape-glyph-x-offset next))
-                                exit-x
-                                (fontsloth-shape-glyph-x-offset glyph)
-                                advance)))
-            (setcar (nthcdr index result)
-                    (fontsloth-shape--with-adjustments glyph adjustment 0))
-            (setcar (nthcdr (1+ index) result)
-                    (fontsloth-shape--with-adjustments
-                     next 0 (- exit-y entry-y)))))))
+  "Apply GPOS cursive attachment LOOKUPS to GLYPHS.
+Each glyph with an exit anchor joins the next glyph with an entry anchor
+that the lookup's flags do not ignore, and the child's vertical offset
+follows, which is how HarfBuzz applies the `curs' feature.  DATA
+supplies the horizontal advances the adjustment replaces."
+  (let* ((result (copy-sequence glyphs))
+         (cursive-chains (make-vector (length glyphs) nil))
+         (fontsloth-shape--gpos-cursive-chains cursive-chains))
+    (dolist (lookup lookups)
+      (dotimes (index (length result))
+        (fontsloth-shape--apply-cursive-at result index lookup data)))
+    (fontsloth-shape--propagate-cursive-offsets result cursive-chains)
     result))
 
 (defun fontsloth-shape-apply-mark-attachment (glyphs lookups &optional data rtl?)
@@ -1890,6 +1888,309 @@ HarfBuzz's offset accumulation direction for right-to-left text."
                           result index lookup)))))
           (when base
             (aset chains index base)))))
+    (when data
+      (fontsloth-shape--propagate-mark-offsets result chains data rtl?))
+    result))
+
+(defun fontsloth-shape--gpos-record-attachment (index base)
+  "Record that glyph INDEX attached to BASE in the current GPOS pass."
+  (when (and base fontsloth-shape--gpos-chains)
+    (aset fontsloth-shape--gpos-chains index base)))
+
+(defun fontsloth-shape--apply-single-pos-at (glyphs index lookup)
+  "Apply single adjustment LOOKUP to GLYPHS at INDEX.
+Return non-nil when a value record applied."
+  (let* ((glyph (nth index glyphs))
+         (value
+          (cl-loop for subtable across (alist-get 'subtables lookup)
+                   for value =
+                   (and subtable
+                        (fontsloth-shape--single-pos-value
+                         subtable
+                         (fontsloth-shape-glyph-glyph-id glyph)))
+                   when value return value)))
+    (when value
+      (setcar (nthcdr index glyphs)
+              (fontsloth-shape-glyph-create
+               :glyph-id (fontsloth-shape-glyph-glyph-id glyph)
+               :cluster (fontsloth-shape-glyph-cluster glyph)
+               :source (fontsloth-shape-glyph-source glyph)
+               :form (fontsloth-shape-glyph-form glyph)
+               :inserted? (fontsloth-shape-glyph-inserted? glyph)
+               :ligature? (fontsloth-shape-glyph-ligature? glyph)
+               :ligature-id (fontsloth-shape-glyph-ligature-id glyph)
+               :ligature-components (fontsloth-shape-glyph-ligature-components glyph)
+               :ligature-component (fontsloth-shape-glyph-ligature-component glyph)
+               :joining (fontsloth-shape-glyph-joining glyph)
+               :x-offset (+ (fontsloth-shape-glyph-x-offset glyph)
+                            (or (alist-get 'x-placement value) 0))
+               :y-offset (+ (fontsloth-shape-glyph-y-offset glyph)
+                            (or (alist-get 'y-placement value) 0))
+               :components (fontsloth-shape-glyph-components glyph)
+               :x-advance (+ (fontsloth-shape-glyph-x-advance glyph)
+                             (or (alist-get 'x-advance value) 0))))
+      t)))
+
+(defun fontsloth-shape--apply-pair-pos-at (glyphs index lookup)
+  "Apply pair adjustment LOOKUP to GLYPHS at INDEX.
+The second glyph is the next one LOOKUP's flags do not ignore.  Return
+non-nil when the pair matched."
+  (let* ((glyph (nth index glyphs))
+         (second-index (fontsloth-shape--next-position
+                        glyphs (1+ index) (fontsloth-shape--lookup-skip lookup)))
+         (next (and (< second-index (length glyphs))
+                    (nth second-index glyphs)))
+         (adjustment
+          (and next
+               (fontsloth-shape--pair-adjustment
+                lookup
+                (fontsloth-shape-glyph-glyph-id glyph)
+                (fontsloth-shape-glyph-glyph-id next)))))
+    (when adjustment
+      (let ((advance-1 (or (car adjustment) 0))
+            (advance-2 (or (cdr adjustment) 0)))
+        (when (/= 0 advance-1)
+          (setcar (nthcdr index glyphs)
+                  (fontsloth-shape--with-adjustments glyph advance-1 0)))
+        (when (/= 0 advance-2)
+          (setcar (nthcdr second-index glyphs)
+                  (fontsloth-shape--with-adjustments next advance-2 0)))
+        t))))
+
+(defun fontsloth-shape--glyph-with-position (glyph &rest overrides)
+  "Return GLYPH with positional fields in OVERRIDES replaced.
+OVERRIDES is a plist of :x-offset, :y-offset, and :x-advance.  A value
+of zero replaces the field.  A missing key keeps GLYPH's own value."
+  (fontsloth-shape-glyph-create
+   :glyph-id (fontsloth-shape-glyph-glyph-id glyph)
+   :cluster (fontsloth-shape-glyph-cluster glyph)
+   :source (fontsloth-shape-glyph-source glyph)
+   :form (fontsloth-shape-glyph-form glyph)
+   :inserted? (fontsloth-shape-glyph-inserted? glyph)
+   :ligature? (fontsloth-shape-glyph-ligature? glyph)
+   :ligature-id (fontsloth-shape-glyph-ligature-id glyph)
+   :ligature-components (fontsloth-shape-glyph-ligature-components glyph)
+   :ligature-component (fontsloth-shape-glyph-ligature-component glyph)
+   :joining (fontsloth-shape-glyph-joining glyph)
+   :components (fontsloth-shape-glyph-components glyph)
+   :x-offset (if (plist-member overrides :x-offset)
+                 (plist-get overrides :x-offset)
+               (fontsloth-shape-glyph-x-offset glyph))
+   :y-offset (if (plist-member overrides :y-offset)
+                 (plist-get overrides :y-offset)
+               (fontsloth-shape-glyph-y-offset glyph))
+   :x-advance (if (plist-member overrides :x-advance)
+                  (plist-get overrides :x-advance)
+                (fontsloth-shape-glyph-x-advance glyph))))
+
+(defun fontsloth-shape--base-advance (glyph data)
+  "Return GLYPH's advance in the font, before positioning adjustments.
+The x-advance slot always holds the adjustment added to the font
+advance, so subtracting it recovers the base advance."
+  (- (fontsloth-shape--glyph-advance glyph data)
+     (fontsloth-shape-glyph-x-advance glyph)))
+
+(defun fontsloth-shape--apply-cursive-at (glyphs index lookup data)
+  "Apply cursive attachment LOOKUP to GLYPHS at INDEX using DATA.
+INDEX is the glyph being visited.  The previous glyph the lookup's flags
+do not ignore supplies the exit anchor.  This follows HarfBuzz's
+`CursivePosFormat1': the lookup's right-to-left flag chooses the child,
+and the advance/offset split is the one HarfBuzz produces, so marks
+attached to either glyph inherit the same offsets."
+  (when (> index 0)
+    (let* ((skip (fontsloth-shape--lookup-skip lookup))
+           (previous-index (fontsloth-shape--previous-position
+                            glyphs (1- index) skip))
+           (previous (and (>= previous-index 0)
+                          (nth previous-index glyphs)))
+           (glyph (nth index glyphs))
+           (pair (and previous
+                      (fontsloth-shape--cursive-pair
+                       (list lookup) previous glyph))))
+      (when pair
+        (let* ((exit (car pair))
+               (entry (cdr pair))
+               (exit-x (alist-get 'x-coord exit))
+               (exit-y (alist-get 'y-coord exit))
+               (entry-x (alist-get 'x-coord entry))
+               (entry-y (alist-get 'y-coord entry))
+               (rtl? (and (alist-get 'right-to-left
+                                     (alist-get 'flag lookup))
+                          t))
+               (previous-offset (fontsloth-shape-glyph-x-offset previous))
+               (current-offset (fontsloth-shape-glyph-x-offset glyph))
+               child parent)
+          (if rtl?
+              (progn
+                (let ((d (+ exit-x previous-offset)))
+                  (setcar (nthcdr previous-index glyphs)
+                          (fontsloth-shape--glyph-with-position
+                           previous
+                           :x-advance (- (fontsloth-shape-glyph-x-advance
+                                          previous)
+                                         d)
+                           :x-offset (- previous-offset d))))
+                (setcar (nthcdr index glyphs)
+                        (fontsloth-shape--glyph-with-position
+                         glyph
+                         :x-advance (- (+ entry-x current-offset)
+                                       (fontsloth-shape--base-advance
+                                        glyph data))))
+                (setq child previous-index
+                      parent index))
+            (setcar (nthcdr previous-index glyphs)
+                    (fontsloth-shape--glyph-with-position
+                     previous
+                     :x-advance (- (+ exit-x previous-offset)
+                                   (fontsloth-shape--base-advance
+                                    previous data))))
+            (let ((d (+ entry-x current-offset)))
+              (setcar (nthcdr index glyphs)
+                      (fontsloth-shape--glyph-with-position
+                       glyph
+                       :x-advance (- (fontsloth-shape-glyph-x-advance glyph) d)
+                       :x-offset (- current-offset d))))
+            (setq child index
+                  parent previous-index))
+          ;; Cross-direction: the child carries the vertical offset.
+          (setcar (nthcdr child glyphs)
+                  (fontsloth-shape--glyph-with-position
+                   (nth child glyphs)
+                   :y-offset (if rtl?
+                                 (- entry-y exit-y)
+                               (- exit-y entry-y))))
+          (when fontsloth-shape--gpos-cursive-chains
+            (aset fontsloth-shape--gpos-cursive-chains child parent)
+            ;; If the parent was attached to the child, separate them.
+            (when (eql (aref fontsloth-shape--gpos-cursive-chains parent)
+                       child)
+              (aset fontsloth-shape--gpos-cursive-chains parent nil)
+              (setcar (nthcdr parent glyphs)
+                      (fontsloth-shape--glyph-with-position
+                       (nth parent glyphs) :y-offset 0))))
+          t)))))
+
+(defun fontsloth-shape--propagate-cursive-offsets (glyphs chains)
+  "Add each cursive child's parent offset in GLYPHS.
+CHAINS maps a child index to the glyph it attaches to.  Offsets travel
+from parent to child, as HarfBuzz's attachment propagation does."
+  (let ((done (make-vector (length glyphs) nil)))
+    (cl-labels ((resolve (index)
+                  (unless (aref done index)
+                    (aset done index t)
+                    (when-let* ((in-range? (< index (length chains)))
+                                (parent (aref chains index)))
+                      (resolve parent)
+                      (let ((child (nth index glyphs))
+                            (parent-glyph (nth parent glyphs)))
+                        (setcar (nthcdr index glyphs)
+                                (fontsloth-shape--glyph-with-position
+                                 child
+                                 :y-offset (+ (fontsloth-shape-glyph-y-offset
+                                               child)
+                                              (fontsloth-shape-glyph-y-offset
+                                               parent-glyph)))))))))
+      (dotimes (index (length glyphs))
+        (resolve index)))))
+
+
+(defun fontsloth-shape--match-gpos-context-at (glyphs index lookup)
+  "Return LOOKUP's matching context subtable at INDEX in GLYPHS, or nil."
+  (let ((skip (fontsloth-shape--lookup-skip lookup))
+        (type (alist-get 'lookup-type lookup)))
+    (cl-loop for subtable across (alist-get 'subtables lookup)
+             for match =
+             (if (= 8 type)
+                 (fontsloth-shape--match-chain-subtable
+                  glyphs index subtable skip)
+               (fontsloth-shape--match-context-subtable
+                glyphs index subtable skip))
+             when match return match)))
+
+(defun fontsloth-shape--apply-gpos-records (glyphs index records lookup-list
+                                                   data skip)
+  "Apply positioning RECORDS to GLYPHS at INDEX in LOOKUP-LIST.
+SKIP maps record sequence positions over glyphs the lookup ignores.
+Positioning never changes the glyph count, so record positions stay put."
+  (let* ((records (append records nil))
+         (count (max 1 (1+ (or (cl-loop for record in records
+                                        maximize
+                                        (alist-get 'sequence-index record))
+                                0))))
+         (positions (make-vector count nil))
+         (position index))
+    (dotimes (i count)
+      (aset positions i position)
+      (setq position (if skip
+                         (fontsloth-shape--next-position
+                          glyphs (1+ position) skip)
+                       (1+ position))))
+    (dolist (record records)
+      (let ((sequence-index (alist-get 'sequence-index record))
+            (lookup-index (alist-get 'lookup-list-index record)))
+        (when (and lookup-list
+                   (< lookup-index (length lookup-list))
+                   (< sequence-index (length positions)))
+          (let ((position (aref positions sequence-index)))
+            (when position
+              (fontsloth-shape--apply-gpos-lookup-at
+               glyphs position (aref lookup-list lookup-index)
+               lookup-list data))))))
+    t))
+
+(defun fontsloth-shape--apply-gpos-lookup-at (glyphs index lookup lookup-list
+                                                     data)
+  "Apply positioning LOOKUP at INDEX in GLYPHS.
+LOOKUP-LIST resolves the records of a contextual lookup.  DATA supplies
+the glyph advances cursive attachment needs.  Return non-nil when the
+lookup applied."
+  (when (and lookup (>= index 0) (< index (length glyphs)))
+    (pcase (alist-get 'lookup-type lookup)
+      (1 (fontsloth-shape--apply-single-pos-at glyphs index lookup))
+      (2 (fontsloth-shape--apply-pair-pos-at glyphs index lookup))
+      (3 (fontsloth-shape--apply-cursive-at glyphs index lookup data))
+      (4 (when-let* ((base (fontsloth-shape--apply-mark-to-base-at
+                            glyphs index lookup)))
+           (fontsloth-shape--gpos-record-attachment index base)
+           t))
+      (5 (when-let* ((base (fontsloth-shape--apply-mark-to-ligature-at
+                            glyphs index lookup)))
+           (fontsloth-shape--gpos-record-attachment index base)
+           t))
+      (6 (when-let* ((base (fontsloth-shape--apply-mark-to-mark-at
+                            glyphs index lookup)))
+           (fontsloth-shape--gpos-record-attachment index base)
+           t))
+      ((or 7 8)
+       (let ((glyph (nth index glyphs)))
+         (unless (funcall (fontsloth-shape--lookup-skip lookup) glyph)
+           (when-let* ((match (fontsloth-shape--match-gpos-context-at
+                               glyphs index lookup))
+                       ((< fontsloth-shape--gpos-nested-depth 8)))
+             (let ((fontsloth-shape--gpos-nested-depth
+                    (1+ fontsloth-shape--gpos-nested-depth)))
+               (fontsloth-shape--apply-gpos-records
+                glyphs index (alist-get 'subst-lookup-records match)
+                lookup-list data (fontsloth-shape--lookup-skip lookup)))))))
+      (_ nil))))
+
+(defun fontsloth-shape-apply-gpos (glyphs lookups lookup-list data rtl?)
+  "Apply GPOS LOOKUPS to GLYPHS in lookup order.
+LOOKUP-LIST is the font's full GPOS lookup vector, which contextual
+lookup records index into.  DATA supplies advances for cursive
+attachment and mark propagation.  RTL? selects the propagation
+direction.  Mark offsets are finished after every lookup has run, as
+HarfBuzz does."
+  (let* ((result (copy-sequence glyphs))
+         (chains (make-vector (length glyphs) nil))
+         (cursive-chains (make-vector (length glyphs) nil))
+         (fontsloth-shape--gpos-chains chains)
+         (fontsloth-shape--gpos-cursive-chains cursive-chains))
+    (dolist (lookup lookups)
+      (dotimes (index (length result))
+        (fontsloth-shape--apply-gpos-lookup-at
+         result index lookup lookup-list data)))
+    (fontsloth-shape--propagate-cursive-offsets result cursive-chains)
     (when data
       (fontsloth-shape--propagate-mark-offsets result chains data rtl?))
     result))
@@ -2678,14 +2979,16 @@ that question separately."
                             shaped-text syllables)))
          (bases (and indic?
                      (fontsloth-shape--syllable-bases shaped-text syllables)))
-         (gpos (fontsloth-shape--gpos-lookups data script lang))
-         (pair-lookups
-          (and (fontsloth-shape-feature-value "kern" feature-tags '("kern"))
-               (fontsloth-shape--gpos-feature-lookups
-                data script lang '("kern" "dist"))))
-         (curs-lookups
-          (fontsloth-shape--gpos-feature-lookups
-           data script lang '("curs"))))
+         (gpos-tags
+          (append '("mark" "mkmk" "abvm" "blwm" "curs")
+                  (when (fontsloth-shape-feature-value
+                         "kern" feature-tags '("kern"))
+                    '("kern" "dist"))))
+         (gpos (fontsloth-shape--gpos-feature-lookups
+                data script lang gpos-tags))
+         (gpos-lookup-list
+          (alist-get 'lookups
+                     (fontsloth-otf--get-table-value 'lookup-list "GPOS" data))))
     (let ((shaped glyphs))
       (if complex?
           (setq shaped (fontsloth-shape--apply-complex-stages
@@ -2693,14 +2996,8 @@ that question separately."
                         script font lookup-list))
         (setq shaped (fontsloth-shape-apply-lookup-stages
                       shaped stages lookup-list)))
-      (fontsloth-shape-apply-mark-attachment
-       (fontsloth-shape-apply-cursive
-        (fontsloth-shape-apply-single-pos
-         (fontsloth-shape-apply-kern shaped pair-lookups)
-         pair-lookups)
-        curs-lookups data)
-       gpos
-       data
+      (fontsloth-shape-apply-gpos
+       shaped gpos gpos-lookup-list data
        (and (member script fontsloth-shape-rtl-scripts) t)))))
 
 (defun fontsloth-shape-gpos-kern-applied-p (font script lang feature-tags)

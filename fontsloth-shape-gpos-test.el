@@ -312,6 +312,88 @@ reph cases here cover each path."
                                :object-type 'alist
                                :array-type 'list))))
 
+(ert-deftest fontsloth-shape-gpos-test-contextual-nested-adjustments ()
+  "GPOS contextual lookups reach the lookups they nest.
+Grantha's `dist' feature is a type-9 extension wrapping a type-8 chain
+context, whose record calls single-pos lookups 0 and 1.  Neither lookup
+is referenced by a feature, so only the contextual path applies them:
+the base gains 685 units of advance and the matra moves dx -685."
+  (skip-unless (executable-find "hb-shape"))
+  (let ((path (fontsloth-test--fixture-font
+               "NotoSansGrantha-Regular-subset.otf")))
+    (skip-unless (file-exists-p path))
+    (let* ((font (fontsloth-load-font path :cache 'bypass))
+           (data (fontsloth--font-data font))
+           (text "\U00011315\U0001133E")
+           (glyphs (fontsloth-shape-glyphs font text nil nil nil)))
+      (should (equal
+               (fontsloth-shape-gpos-test--hb-offsets path text)
+               (cl-loop for glyph in glyphs
+                        when (or (/= 0 (fontsloth-shape-glyph-x-offset glyph))
+                                 (/= 0 (fontsloth-shape-glyph-y-offset glyph)))
+                        collect (list (fontsloth-shape-glyph-glyph-id glyph)
+                                      (fontsloth-shape-glyph-x-offset glyph)
+                                      (fontsloth-shape-glyph-y-offset glyph)))))
+      (should (equal
+               (fontsloth-shape-gpos-test--hb-advances path text)
+               (cl-loop for glyph in glyphs
+                        collect (cons (fontsloth-shape-glyph-glyph-id glyph)
+                                      (+ (fontsloth-otf-glyph-hor-advance
+                                          (fontsloth-shape-glyph-glyph-id glyph)
+                                          data)
+                                         (fontsloth-shape-glyph-x-advance
+                                          glyph)))))))))
+
+(ert-deftest fontsloth-shape-gpos-test-cursive-skips-marks ()
+  "Cursive attachment reaches the previous glyph across ignored marks.
+Nastaliq's `curs' lookup is flagged RightToLeft and IgnoreMarks, so a
+mark between the two joined glyphs is stepped over.  The child's offset
+then propagates into a mark attached to it, so both the offsets and the
+advances have to agree with hb."
+  (skip-unless (executable-find "hb-shape"))
+  (let ((path (fontsloth-test--fixture-font
+               "NotoNastaliqUrdu-Regular-subset.otf")))
+    (skip-unless (file-exists-p path))
+    (let* ((font (fontsloth-load-font path :cache 'bypass))
+           (data (fontsloth--font-data font)))
+      (dolist (text '("\u0645\u06CC\u06BA" "\u0628\u06C1\u062A"))
+        (let ((glyphs (fontsloth-shape-glyphs font text nil nil nil)))
+          (should (equal
+                   (cl-stable-sort
+                    (fontsloth-shape-gpos-test--hb-offsets path text)
+                    #'fontsloth-shape-gpos-test--row-less-p)
+                   (cl-stable-sort
+                    (cl-loop for glyph in glyphs
+                             when (or (/= 0 (fontsloth-shape-glyph-x-offset
+                                              glyph))
+                                      (/= 0 (fontsloth-shape-glyph-y-offset
+                                             glyph)))
+                             collect (list (fontsloth-shape-glyph-glyph-id
+                                            glyph)
+                                           (fontsloth-shape-glyph-x-offset
+                                            glyph)
+                                           (fontsloth-shape-glyph-y-offset
+                                            glyph)))
+                    #'fontsloth-shape-gpos-test--row-less-p)))
+          (should (equal
+                   (cl-stable-sort
+                    (fontsloth-shape-gpos-test--hb-advances path text)
+                    (lambda (a b)
+                      (or (< (car a) (car b))
+                          (and (= (car a) (car b)) (< (cdr a) (cdr b))))))
+                   (cl-stable-sort
+                    (cl-loop for glyph in glyphs
+                             collect (cons (fontsloth-shape-glyph-glyph-id
+                                            glyph)
+                                           (+ (fontsloth-otf-glyph-hor-advance
+                                               (fontsloth-shape-glyph-glyph-id
+                                                glyph) data)
+                                              (fontsloth-shape-glyph-x-advance
+                                               glyph))))
+                    (lambda (a b)
+                      (or (< (car a) (car b))
+                          (and (= (car a) (car b)) (< (cdr a) (cdr b)))))))))))))
+
 (ert-deftest fontsloth-shape-gpos-test-pair-format2-advances ()
   "Class-based (format 2) pair positioning adjusts the advance.
 IBMPlexSerif reaches kerning through format-2 subtables.  `va' shortens

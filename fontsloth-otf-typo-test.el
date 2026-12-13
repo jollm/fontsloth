@@ -891,5 +891,49 @@ extension subtable, the way fonts reach past 16-bit offsets."
         (should (alist-get 'pair-pos-format
                            (aref (alist-get 'subtables kern) 0)))))))
 
+(ert-deftest fontsloth-otf-typo-test-gpos-context-subtables ()
+  "GPOS type-7 and type-8 subtables are parsed.
+Grantha wraps a class-based chain context in a type-9 extension, and the
+Nastaliq fixture stores coverage-based ones.  Their lookup records point
+at positioning lookups, so losing them silently disables the contextual
+adjustments."
+  (let ((path (fontsloth-test--fixture-font
+               "NotoSansGrantha-Regular-subset.otf")))
+    (skip-unless (file-exists-p path))
+    (let* ((data (fontsloth-otf-load-font-data path))
+           (lookups (alist-get 'lookups
+                               (fontsloth-otf--get-table-value
+                                'lookup-list "GPOS" data)))
+           (context
+            (cl-loop for lookup across lookups
+                     when (= 8 (alist-get 'lookup-type lookup))
+                     return lookup))
+           (subtable (and context (aref (alist-get 'subtables context) 0)))
+           (rule (and subtable
+                      (cl-loop for set across (alist-get 'chain-sub-class-sets
+                                                         subtable)
+                               thereis (cl-loop for rule across
+                                                (alist-get 'rules set)
+                                                return rule)))))
+      (should context)
+      (should (= 2 (alist-get 'format subtable)))
+      (should (alist-get 'chain-sub-class-sets subtable))
+      (should (alist-get 'subst-lookup-records rule))
+      (should (= 2 (length (alist-get 'subst-lookup-records rule))))))
+  (let ((path (fontsloth-test--fixture-font
+               "NotoNastaliqUrdu-Regular-subset.otf")))
+    (skip-unless (file-exists-p path))
+    (let* ((data (fontsloth-otf-load-font-data path))
+           (lookups (alist-get 'lookups
+                               (fontsloth-otf--get-table-value
+                                'lookup-list "GPOS" data)))
+           (subtable
+            (cl-loop for lookup across lookups
+                     when (= 8 (alist-get 'lookup-type lookup))
+                     return (aref (alist-get 'subtables lookup) 0))))
+      (should (= 3 (alist-get 'format subtable)))
+      (should (vectorp (alist-get 'input-coverages subtable)))
+      (should (alist-get 'subst-lookup-records subtable)))))
+
 (provide 'fontsloth-otf-typo-test)
 ;;; fontsloth-otf-typo-test.el ends here

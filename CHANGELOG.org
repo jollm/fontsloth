@@ -403,11 +403,21 @@
   supplied each positioned glyph.
 - Tests for fallback ordering, fallback misses, primary preference,
   fallback placeholders, and invalid fallback indices.
+- GPOS contextual positioning.  Type-7 and type-8 subtables are parsed,
+  including through type-9 extension wrappers, and GPOS now runs its
+  lookups in lookup-index order: single adjustment, pair adjustment,
+  cursive attachment, mark attachment, and context/chain-context, with
+  context records dispatching to the full GPOS lookup list.  Nested
+  lookups that no feature lists (such as Grantha's single-adjustment
+  pair and Nastaliq's distance lookups) now apply, and mark offsets are
+  finished once after every lookup has run, as HarfBuzz does.
 - GPOS offset and advance assertions now cover Myanmar (which also pins
   the Indic2 `mym2' script tag), mark classes above zero (Syloti Nagri
-  and Newa), class-based pair positioning (format 2), and mark-to-ligature
-  component choice (Khmer).  Parse-level tests pin anchor formats 1, 2,
-  and 3, value-record formats, and NULL anchor offsets.
+  and Newa), class-based pair positioning (format 2), mark-to-ligature
+  component choice (Khmer), contextual nested adjustments (Grantha), and
+  right-to-left cursive attachment across ignored marks (Nastaliq).
+  Parse-level tests pin anchor formats 1, 2, and 3, value-record formats,
+  NULL anchor offsets, and GPOS context/chain-context subtables.
 
 ** Changed
 
@@ -457,6 +467,13 @@
   marks following a ligature component are renumbered onto the new
   ligature.  A base-plus-marks or all-marks ligature allocates no fresh
   id, as HarfBuzz treats those as a base and a mark ligature.
+- GPOS cursive attachment now steps over the glyphs a lookup's flags
+  ignore, so a marked glyph no longer breaks the join between the bases
+  around it.  It follows HarfBuzz's `CursivePosFormat1' split: the
+  lookup's RightToLeft flag picks the child, the child's advance and
+  offset become the exit/entry anchors HarfBuzz assigns, and the child's
+  vertical offset propagates into marks attached to it.  Nastaliq's
+  offsets and advances now match hb-shape exactly.
 - Mark attachment offsets are finished the way HarfBuzz finishes them:
   a mark's offset accumulates its base's offset and skips the advances
   between the base and the mark, subtracting them for left-to-right text
