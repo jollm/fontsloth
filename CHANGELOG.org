@@ -65,6 +65,14 @@
   are declared in does not survive.  The topographical group has no
   joining-form masks yet, so a script that needs it does not belong in
   `fontsloth-shape-use-scripts`.
+- Position offsets are asserted, not just glyph ids.  A mark-to-base
+  test pins `مَ' to hb-shape's dx 101, dy -76 for the fatha, which is the
+  anchor delta rather than a mere presence check, so a subtable read at
+  the wrong offset fails instead of shifting quietly.  A cursive test
+  records the pair `بب' and is marked as an expected failure: HarfBuzz
+  reports dx 387, dy -23 for one beh while we report 1124, -189, because
+  our cursive offset accumulates the run's advances instead of taking the
+  anchor delta.  Both numbers are in the test so the fix has a target.
 - Seeked structures are parsed without moving the outer cursor.
   `fontsloth-otf-typo--offset-spec' now wraps `fontsloth-otf--with-offset'
   with a rewind, so a value field that seeks (coverage, anchor, mark and

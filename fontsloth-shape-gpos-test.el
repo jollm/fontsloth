@@ -37,6 +37,51 @@
                            (alist-get 'dx glyph)
                            (alist-get 'dy glyph)))))
 
+(ert-deftest fontsloth-shape-gpos-test-mark-to-base-anchor ()
+  "Mark-to-base attachment matches hb-shape's anchor delta.
+`مَ' (meem plus fatha) reports dx 101, dy -76 for the fatha, which is the
+base anchor minus the mark anchor.  Asserting the value rather than its
+presence is what catches a subtable whose coverage or anchor is read at
+the wrong offset: those come back shifted, not absent."
+  (skip-unless (executable-find "hb-shape"))
+  (let ((path (fontsloth-test--fixture-font
+               "NotoSansArabic-Regular-subset.otf")))
+    (skip-unless (file-exists-p path))
+    (let* ((font (fontsloth-load-font path :cache 'bypass))
+           (text "مَ")
+           (ours (cl-loop for glyph in (fontsloth-shape-glyphs font text nil nil nil)
+                          when (or (/= 0 (fontsloth-shape-glyph-x-offset glyph))
+                                   (/= 0 (fontsloth-shape-glyph-y-offset glyph)))
+                          collect (list (fontsloth-shape-glyph-glyph-id glyph)
+                                        (fontsloth-shape-glyph-x-offset glyph)
+                                        (fontsloth-shape-glyph-y-offset glyph)))))
+      (should (equal '((208 101 -76)) ours))
+      (should (equal (fontsloth-shape-gpos-test--hb-offsets path text) ours)))))
+
+(ert-deftest fontsloth-shape-gpos-test-cursive-anchors ()
+  "Cursive attachment offsets agree with hb-shape.
+`بب' is a cursive pair: hb-shape reports dx 387, dy -23 for one beh and
+dx 31, dy -3 for the other.  Expect this to fail: we apply the same
+anchors but accumulate the run's advances into the offset, so the pair
+comes back as 1124, -189.  Keeping both numbers gives the fix a target
+and tells us when it lands."
+  :expected-result :failed
+  (skip-unless (executable-find "hb-shape"))
+  (let ((path (fontsloth-test--fixture-font
+               "NotoSansArabic-Regular-subset.otf")))
+    (skip-unless (file-exists-p path))
+    (let* ((font (fontsloth-load-font path :cache 'bypass))
+           (text "بب")
+           (hb (fontsloth-shape-gpos-test--hb-offsets path text))
+           (ours (cl-loop for glyph in (fontsloth-shape-glyphs font text nil nil nil)
+                          when (or (/= 0 (fontsloth-shape-glyph-x-offset glyph))
+                                   (/= 0 (fontsloth-shape-glyph-y-offset glyph)))
+                          collect (list (fontsloth-shape-glyph-glyph-id glyph)
+                                        (fontsloth-shape-glyph-x-offset glyph)
+                                        (fontsloth-shape-glyph-y-offset glyph)))))
+      (should (equal (cl-stable-sort hb (lambda (a b) (< (car a) (car b))))
+                     (cl-stable-sort ours (lambda (a b) (< (car a) (car b)))))))))
+
 (ert-deftest fontsloth-shape-gpos-test-mark-positioning ()
   "Compare real-font mark attachment offsets with hb-shape."
   (skip-unless (executable-find "hb-shape"))
