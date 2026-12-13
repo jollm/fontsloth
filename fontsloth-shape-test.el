@@ -1004,6 +1004,7 @@ the vowel marks, so the shadda ends up closest to the base."
                        (cons 'subtables (vector subtable))))
          (ligature (fontsloth-shape-glyph-create
                     :glyph-id 60 :cluster 0 :ligature? t
+                    :ligature-components 2
                     :components (vector 0 1)))
          (glyphs (list ligature (fontsloth-shape-test--glyph 50 1)))
          (class-def (list (cons 'format 1)
@@ -1016,6 +1017,43 @@ the vowel marks, so the shadda ends up closest to the base."
                   glyphs (list lookup))))
     (should (= 120 (fontsloth-shape-glyph-x-offset (nth 1 output))))
     (should (= 210 (fontsloth-shape-glyph-y-offset (nth 1 output))))))
+
+(ert-deftest fontsloth-shape-test-ligature-glyph-props ()
+  "A ligature and the glyphs it skipped share a ligature id.
+Each skipped glyph records the component it fell in, and GPOS picks the
+matching component anchor from that instead of always taking the last
+one."
+  (let* ((fontsloth-shape--ligature-id-counter 0)
+         (class-def (list (cons 'format 1)
+                          (cons 'start-glyph-id 1)
+                          (cons 'glyph-count 2)
+                          (cons 'class-value-array (vector 1 3))))
+         (fontsloth-shape--gdef (list (cons 'glyph-class-def class-def)))
+         (glyphs (list (fontsloth-shape-test--glyph 1 0)
+                       (fontsloth-shape-test--glyph 2 0)
+                       (fontsloth-shape-test--glyph 3 0)
+                       (fontsloth-shape-test--glyph 4 0)
+                       (fontsloth-shape-test--glyph 5 0)))
+         (chunk (car (fontsloth-shape--ligature-glyphs glyphs 0 9 '(2 4))))
+         (ligature (car chunk))
+         (skipped (cdr chunk))
+         (plain (fontsloth-shape-test--glyph 6 0)))
+    (should (= 3 (fontsloth-shape-glyph-ligature-components ligature)))
+    (should (= 1 (fontsloth-shape-glyph-ligature-id ligature)))
+    (should (= 2 (length skipped)))
+    (should (equal '(2 4) (mapcar #'fontsloth-shape-glyph-glyph-id skipped)))
+    (should (equal (make-list 2 (fontsloth-shape-glyph-ligature-id ligature))
+                   (mapcar #'fontsloth-shape-glyph-ligature-id skipped)))
+    (should (equal '(1 2)
+                   (mapcar #'fontsloth-shape--glyph-lig-comp skipped)))
+    (should (= 0 (fontsloth-shape--glyph-ligature-component-index
+                  ligature (nth 0 skipped))))
+    (should (= 1 (fontsloth-shape--glyph-ligature-component-index
+                  ligature (nth 1 skipped))))
+    (should (= 2 (fontsloth-shape--glyph-ligature-component-index
+                  ligature plain)))
+    (should (= 0 (fontsloth-shape--glyph-ligature-component-index
+                  plain (nth 1 skipped))))))
 
 
 (ert-deftest fontsloth-shape-test-kern-pair-format1 ()

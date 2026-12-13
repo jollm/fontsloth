@@ -405,10 +405,9 @@
   fallback placeholders, and invalid fallback indices.
 - GPOS offset and advance assertions now cover Myanmar (which also pins
   the Indic2 `mym2' script tag), mark classes above zero (Syloti Nagri
-  and Newa), class-based pair positioning (format 2), and a known
-  mark-to-ligature component-choice gap (Khmer).  Parse-level tests pin
-  anchor formats 1, 2, and 3, value-record formats, and NULL anchor
-  offsets.
+  and Newa), class-based pair positioning (format 2), and mark-to-ligature
+  component choice (Khmer).  Parse-level tests pin anchor formats 1, 2,
+  and 3, value-record formats, and NULL anchor offsets.
 
 ** Changed
 
@@ -449,6 +448,15 @@
 - GPOS anchor format 3 no longer reads an anchor point before its device
   offsets.  Only format 2 has a point, so a format-3 anchor shifted both
   device offsets by two bytes.
+- GSUB ligature substitutions track HarfBuzz's ligature id and
+  component: the ligature and the glyphs it stepped over share an id,
+  and each skipped glyph records the component it fell in.  A mark
+  attaching to a ligature now picks that component's anchor, so Khmer
+  `ស្មៅ' lands on the first component instead of the last.  Components
+  that are themselves ligatures contribute their component count, and
+  marks following a ligature component are renumbered onto the new
+  ligature.  A base-plus-marks or all-marks ligature allocates no fresh
+  id, as HarfBuzz treats those as a base and a mark ligature.
 - Mark attachment offsets are finished the way HarfBuzz finishes them:
   a mark's offset accumulates its base's offset and skips the advances
   between the base and the mark, subtracting them for left-to-right text

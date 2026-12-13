@@ -210,12 +210,10 @@ flat base array by base only, lands on a different anchor."
 
 (ert-deftest fontsloth-shape-gpos-test-mark-to-ligature-anchor ()
   "Mark-to-ligature attaches to the component HarfBuzz picks.
-`ស្មៅ' puts a subscript mark on a two-component Khmer ligature.
-HarfBuzz gives glyph 159 dx -251: its ligature id/component says the
-mark belongs to the first component.  Our shaper has no ligature-id
-tracking and falls back to the last component anchor, dx 46.  Keeping
-both numbers pins the known gap."
-  :expected-result :failed
+`ស្មៅ' puts a subscript mark on a two-component Khmer ligature.  The
+ligature and the skipped subscript share a ligature id, and the
+subscript records the component it fell in, so the mark lands on the
+first component (dx -251) instead of the last one (dx 46)."
   (skip-unless (executable-find "hb-shape"))
   (let ((path (fontsloth-test--fixture-font
                "NotoSansKhmer-Regular-subset.otf")))
