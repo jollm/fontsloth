@@ -65,6 +65,13 @@
   are declared in does not survive.  The topographical group has no
   joining-form masks yet, so a script that needs it does not belong in
   `fontsloth-shape-use-scripts`.
+- Seeked structures are parsed without moving the outer cursor.
+  `fontsloth-otf-typo--offset-spec' now wraps `fontsloth-otf--with-offset'
+  with a rewind, so a value field that seeks (coverage, anchor, mark and
+  base arrays) leaves `bindat-idx' where the enclosing subtable continues.
+  Without it, any seek inside a loop resumed from the nested structure:
+  a cursive subtable with two entry-exit records read record 1 out of
+  record 0's anchor, giving an offset past the end of the font.
 - GPOS single adjustment and cursive attachment subtables take their
   offset base from the subtable start the caller passes, not from
   `bindat-idx'.  The caller has already consumed the format field, so

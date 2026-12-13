@@ -51,17 +51,21 @@
 (require 'seq)
 
 (require 'fontsloth-log)
+(require 'fontsloth-otf-)
 
 (defsubst fontsloth-otf-typo--offset-spec (offset spec)
-  "Offset a bindat SPEC to OFFSET index.
-OFFSET is the true offset, not relative.
+  "Unpack SPEC at OFFSET, then carry on where the caller left off.
+OFFSET is an absolute index, not relative.
 
-This is helpful because everything in GGG-land is done with offsets.
-XXX: sometimes you will have to set the offset back :()
-\(.e.g.  if you want keep reading from the previous place)
-this needs to understand how better to work with bindat-idx,
-maybe a with-offset would be a nice addition"
-  (bindat-type type (progn (setq bindat-idx offset) spec)))
+Every use of this is a value field whose enclosing subtable keeps reading
+after it, so the seek has to be bracketed: a seek that leaves
+`bindat-idx' at the nested structure corrupts anything parsed in a loop,
+because the next iteration resumes inside the structure just read.  That
+is what broke a cursive subtable with more than one entry-exit record:
+record 0's anchor moved the cursor onto itself, so record 1 was read out
+of the anchor's bytes.  `fontsloth-otf--with-offset' saves and restores
+the index for exactly this case."
+  (fontsloth-otf--with-offset offset t spec))
 
 (defvar fontsloth-otf-typo--glyph-range-spec
   (bindat-type
