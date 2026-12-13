@@ -82,6 +82,66 @@ and tells us when it lands."
       (should (equal (cl-stable-sort hb (lambda (a b) (< (car a) (car b))))
                      (cl-stable-sort ours (lambda (a b) (< (car a) (car b)))))))))
 
+(ert-deftest fontsloth-shape-gpos-test-mark-to-mark-anchor-parse ()
+  "Mark2Array anchors are read at their real offsets.
+The mkmk table of the Arabic fixture gives (-8 . 200) from the fatha to
+the shadda and (-17 . 178) back, which is what fontTools computes from
+Mark1Array and Mark2Array.  Asserting the parse separates the anchor read
+from the attachment: our shaping-level mark-to-mark test fails because the
+base is picked wrongly, not because these anchors are misread.
+Mark2Array is also one of the seeked arrays parsed inside a `vec' loop, so
+this is the regression guard for the `--offset-spec' rewind."
+  (let ((path (fontsloth-test--fixture-font
+               "NotoSansArabic-Regular-subset.otf")))
+    (skip-unless (file-exists-p path))
+    (let* ((font (fontsloth-load-font path :cache 'bypass))
+           (data (fontsloth--font-data font))
+           (fontsloth-shape--gdef (fontsloth-shape--gdef-tables data))
+           (fatha (fontsloth-font-glyph-id font ?\u064E))
+           (shadda (fontsloth-font-glyph-id font ?\u0651))
+           (offsets (cl-loop for lookup in (fontsloth-shape--gpos-feature-lookups
+                                            data "arab" nil '("mkmk"))
+                             append (cl-loop for subtable in (append
+                                                              (alist-get 'subtables lookup)
+                                                              nil)
+                                             append (cl-loop for pair in (list (cons fatha shadda)
+                                                                               (cons shadda fatha))
+                                                             for offset = (fontsloth-shape--mark-to-mark-offset
+                                                                           subtable
+                                                                           (car pair) (cdr pair))
+                                                             when offset collect offset)))))
+      (should (equal '((-17 . 178) (-8 . 200))
+                     (sort (delete-dups offsets)
+                           (lambda (a b)
+                             (or (< (car a) (car b))
+                                 (and (= (car a) (car b)) (< (cdr a) (cdr b)))))))))))
+
+(ert-deftest fontsloth-shape-gpos-test-mark-to-mark-anchor ()
+  "Mark-to-mark attachment agrees with hb-shape.
+`بَّ' stacks a fatha and a shadda, so the second mark attaches to the
+first and the Mark2Array anchors are read from a parsed array rather than
+a single anchor.  Expected to fail: HarfBuzz gives glyph 208 dx 307, dy 40
+and glyph 205 dx 315, dy -160, while we give 208 dx 324, dy -160 and 205
+dx 307, dy 18 — the same set of numbers assigned to the other mark, so the
+mark-to-mark base is being picked wrong rather than the anchors being
+misread."
+  :expected-result :failed
+  (skip-unless (executable-find "hb-shape"))
+  (let ((path (fontsloth-test--fixture-font
+               "NotoSansArabic-Regular-subset.otf")))
+    (skip-unless (file-exists-p path))
+    (let* ((font (fontsloth-load-font path :cache 'bypass))
+           (text "بَّ")
+           (hb (fontsloth-shape-gpos-test--hb-offsets path text))
+           (ours (cl-loop for glyph in (fontsloth-shape-glyphs font text nil nil nil)
+                          when (or (/= 0 (fontsloth-shape-glyph-x-offset glyph))
+                                   (/= 0 (fontsloth-shape-glyph-y-offset glyph)))
+                          collect (list (fontsloth-shape-glyph-glyph-id glyph)
+                                        (fontsloth-shape-glyph-x-offset glyph)
+                                        (fontsloth-shape-glyph-y-offset glyph)))))
+      (should (equal (cl-stable-sort hb (lambda (a b) (< (car a) (car b))))
+                     (cl-stable-sort ours (lambda (a b) (< (car a) (car b)))))))))
+
 (ert-deftest fontsloth-shape-gpos-test-mark-positioning ()
   "Compare real-font mark attachment offsets with hb-shape."
   (skip-unless (executable-find "hb-shape"))

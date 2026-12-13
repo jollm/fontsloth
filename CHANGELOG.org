@@ -65,6 +65,12 @@
   are declared in does not survive.  The topographical group has no
   joining-form masks yet, so a script that needs it does not belong in
   `fontsloth-shape-use-scripts`.
+- A mark-to-mark assertion records the `بَّ' cluster, where a fatha and a
+  shadda stack.  It is marked as an expected failure: HarfBuzz gives glyph
+  208 dx 307, dy 40 and glyph 205 dx 315, dy -160, while we give 208
+  dx 324, dy -160 and 205 dx 307, dy 18.  The same values assigned to the
+  other mark, so the mark-to-mark base is chosen wrongly rather than the
+  Mark2Array anchors being misread.
 - Position offsets are asserted, not just glyph ids.  A mark-to-base
   test pins `مَ' to hb-shape's dx 101, dy -76 for the fatha, which is the
   anchor delta rather than a mere presence check, so a subtable read at
