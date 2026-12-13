@@ -3,7 +3,7 @@
 ;; Copyright (C) 2025 Jo Gay <jo.gay@mailfence.com>
 
 ;;; Commentary:
-;; Tests for the first-pass GSUB type-4 ligature shaper.
+;; Tests for shaping: GSUB, GPOS, script analysis, and reordering.
 
 ;;; Code:
 

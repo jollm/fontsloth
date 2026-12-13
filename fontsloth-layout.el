@@ -352,8 +352,11 @@ FONT-INDICES is an ordered list of indices into FONTS."
 (defun fontsloth-layout--character-info
     (character level fonts font-indices primary-font placeholder-character)
   "Return an alist describing CHARACTER's glyph resolution.
-The alist has glyph-id, font-index, font, real, display-character, and
-raw-glyph-id.  MIRRORed characters are resolved first at odd LVL."
+LEVEL is the character's bidi level, FONTS and FONT-INDICES describe the
+candidate fonts, PRIMARY-FONT supplies the fallback, and
+PLACEHOLDER-CHARACTER stands in for a missing glyph.  The alist has
+glyph-id, font-index, font, real, display-character, and raw-glyph-id.
+Mirrored characters are resolved first at odd LEVEL."
   (let* ((mirrored (and (cl-oddp level)
                         (get-char-code-property character 'mirroring)))
          (render (or mirrored character))
@@ -459,11 +462,12 @@ previous unit's start, so no shaped glyph is dropped."
 
 (defun fontsloth-layout--shape-units (text levels fonts font-indices
                                            primary-font style)
-  "Return (INFOS . UNIT-AT) for TEXT.
+  "Return (INFOS . UNIT-AT) for TEXT at bidi LEVELS.
 INFOS is a vector of per-character resolution alists.  UNIT-AT maps the
-source character where a glyph is emitted to its unit; characters
-consumed by a multi-character glyph are nil.  Shaping runs are split at
-font, bidi level, and non-real-glyph boundaries."
+source character where a glyph is emitted to its unit.  Characters
+consumed by a multi-character glyph are nil.  FONTS, FONT-INDICES, and
+PRIMARY-FONT select glyphs, and STYLE supplies the feature tags.  Shaping
+runs are split at font, bidi level, and non-real-glyph boundaries."
   (let* ((n (length text))
          (infos (make-vector n nil))
          (unit-at (make-vector n nil))

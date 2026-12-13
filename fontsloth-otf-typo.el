@@ -583,7 +583,7 @@ A NULL anchor offset (zero) resolves to nil."
 See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/chapter2
 #lulTbl'
 GPOS types 1 (single adjustment), 2 (pair), 4 (mark-to-base), 5
-(mark-to-ligature), 6 (mark-to-mark) and 9 (extension) are supported.  An
+\\(mark-to-ligature), 6 (mark-to-mark) and 9 (extension) are supported.  An
 extension subtable is unwrapped to the type it wraps when GPOS is
 loaded.  GSUB lookups are parsed separately."
   (or (gethash lookup-type fontsloth-otf-typo--lookup-subtable-specs)

@@ -67,6 +67,14 @@ to happen, please let me know.
   format4, format0, format6, and/or format12 for mappings.
 + Outline and rasterize glyphs that use quadratic or cubic bezier curves
 + Layouts for lines of horizontal text
++ OpenType shaping (as of 0.23.0)
+  GSUB single, multiple, alternate, ligature, contextual,
+  chain-contextual, and reverse-chain substitutions.  GPOS single, pair,
+  cursive, mark-to-base, mark-to-ligature, mark-to-mark, and contextual
+  positioning.  script itemization, Arabic joining, Indic and USE feature
+  stages and reordering, Arabic mark reordering, ligature ids and
+  components.  Entry point: `fontsloth-shape-glyphs'.  Layout applies the
+  resulting offsets and advances.
 + kerning (as of 0.15.1)
   `kern` table version 0 and version 1 headers, all subtables, and
   formats 0, 2, and 3 are parsed as of 0.22.0.  Unsupported subtable
@@ -93,7 +101,12 @@ to happen, please let me know.
 ** Not currently supported (but planned)
 + Vertical metrics tables (and vertical text layout)
 + All possible cmap tables for char-code to glyph-id mappings
-+ All of GPOS and GSUB for every script/lang
++ Complete coverage of GPOS and GSUB for every script and language.
+  GPOS device tables and variation deltas, GPOS features outside the
+  shaper's fixed tag set, and mark reordering for scripts other than
+  Arabic are not implemented.  GPOS lookup flags are honored while
+  matching context, pair, and cursive neighbors, but are not yet applied
+  to every top-level positioning lookup.
 + HVAR LSB/RSB deltas, MVAR, VVAR, and other metric variation tables
 + Allow custom per font family sets of additional char-code -> glyph mappings
   that derive new glyph outlines not in a font from those already
@@ -501,8 +514,12 @@ that time spent in garbage collection is ~50%. It may be possible to mitigate
 this by adding an option for lazy outlining. As for loading, I plan to try out
 having bindat work with streams.
 
-How slow is it really? The short answer is I don’t know yet as benchmarking is
-still a TODO.
+Benchmarks are reproducible with =maak benchmark= (see
+=scripts/benchmark.el=), which reports wall time, allocation, and retained
+heap for parsing, loading, outlining, and rasterizing the checked-in
+fixtures.  Set =FONTSLOTH_BENCH_FONT= to add a large font.  Shaping is not
+part of that benchmark yet: its correctness is audited with =maak
+gpos-survey=, but its speed is only measured ad hoc.
 
 Anecdotally, on Thinkpad t440 with Emacs 28 native:
 - Glyph rasters for pixel sizes around 30.0 take on the order of a few milliseconds

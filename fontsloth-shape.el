@@ -24,10 +24,12 @@
 
 ;;; Commentary:
 
-;; A small first-pass shaper.  It applies GSUB ccmp/calt single (type-1) and
-;; contextual (type-6) substitutions, then liga/rlig type-4 ligature
-;; substitutions.  It intentionally does not yet handle Arabic joining, marks,
-;; or positioning.
+;; An OpenType shaper.  It applies GSUB single, multiple, alternate,
+;; ligature, contextual, chain-contextual, and reverse-chain lookups, then
+;; GPOS single, pair, cursive, mark, and contextual lookups.  Script
+;; itemization, Arabic joining, Indic and USE feature stages and
+;; reordering, Arabic mark reordering, ligature ids and components, and
+;; mark attachment are all handled here.
 
 ;;; Code:
 
@@ -122,7 +124,7 @@ ligature's id.  Otherwise it falls back to the last component."
     "sinh")
   "OpenType script tags shaped with the Indic feature stages.
 Fonts may register either the classic tag (\"deva\") or the Indic2 tag
-(\"dev2\").  HarfBuzz prefers the Indic2 entry when the font has one.")
+\\(\"dev2\").  HarfBuzz prefers the Indic2 entry when the font has one.")
 
 (defconst fontsloth-shape-indic-feature-stages
   '(("locl" "ccmp" "calt" "liga" "rlig")
@@ -134,8 +136,9 @@ HarfBuzz pauses between these groups: first the localisation and
 composition set, then the features that build conjuncts, half forms and
 below-base forms, and last the per-syllable presentation set that runs
 after reordering.  The stage boundaries matter because a later feature
-must not be applied by an earlier lookup's index.  Syllable analysis is
-not implemented yet, so each stage applies to the whole run.")
+must not be applied by an earlier lookup's index.  Gating uses the
+syllable analysis in `fontsloth-shape--indic-syllables' to decide which
+glyphs each feature applies to.")
 
 (defconst fontsloth-shape-use-scripts
   '("khmr" "mymr" "adlm"
@@ -181,7 +184,7 @@ This group applies to the whole run, gated per glyph by the joining
 form when the script joins (`fontsloth-shape-joining-scripts').  That is
 what HarfBuzz does for a joining USE script: its USE shaper builds an
 Arabic plan and returns early from `setup_topographical_masks'
-(hb-ot-shaper-use.cc).  A non-joining USE script whose font registers
+\\(hb-ot-shaper-use.cc).  A non-joining USE script whose font registers
 these features would need those per-syllable masks instead.")
 
 (defconst fontsloth-shape-use-feature-tags
@@ -340,14 +343,14 @@ off for other scripts.")
       (and form (not (eq form (fontsloth-shape-glyph-joining glyph)))))))
 
 (defun fontsloth-shape--next-position (glyphs position skip)
-  "Return the first position from POSITION whose glyph SKIP does not ignore."
+  "Return the first position from POSITION in GLYPHS whose glyph SKIP does not ignore."
   (while (and (< position (length glyphs))
               (funcall skip (nth position glyphs)))
     (setq position (1+ position)))
   position)
 
 (defun fontsloth-shape--previous-position (glyphs position skip)
-  "Return the first position at or before POSITION whose glyph SKIP allows."
+  "Return the first position at or before POSITION in GLYPHS whose glyph SKIP allows."
   (while (and (>= position 0)
               (funcall skip (nth position glyphs)))
     (setq position (1- position)))
@@ -449,7 +452,7 @@ while one driver walks the stages.
 The stage boundaries are the pauses HarfBuzz takes.  Indic reorders
 pre-base matras and `pref' forms between the conjunct and presentation
 groups and moves a reph at the end.  USE reorders the whole syllable
-(`reorder_use') after the orthographic unit group.")
+\\(`reorder_use') after the orthographic unit group.")
 
 (defun fontsloth-shape--complex-shaper (script)
   "Return the `fontsloth-shape-complex-shapers' entry for SCRIPT, or nil."
@@ -459,6 +462,7 @@ groups and moves a reph at the end.  USE reorders the whole syllable
 
 (defun fontsloth-shape--lookup-stages (data script lang feature-tags)
   "Return GSUB lookups for SCRIPT and LANG as application stages.
+DATA is the font or parser data and FEATURE-TAGS the tag overrides.
 Each stage is a list of lookups in lookup-index order, and the stages
 must be applied in sequence.  A complex script returns one stage per
 feature group of its `fontsloth-shape-complex-shapers' entry, including
@@ -759,7 +763,8 @@ SKIP, when non-nil, is a predicate for ignored glyphs that are passed over."
     (fontsloth-shape--coverage-index coverage glyph-id)))
 
 (defun fontsloth-shape--match-coverage-backtrack (coverages glyphs index skip)
-  "Return non-nil when COVERAGES match GLYPHS before INDEX, nearest first."
+  "Return non-nil when COVERAGES match GLYPHS before INDEX, nearest first.
+SKIP is the predicate for glyphs the lookup ignores."
   (let ((position (1- index)))
     (cl-loop for coverage across coverages
              do (setq position
@@ -771,7 +776,8 @@ SKIP, when non-nil, is a predicate for ignored glyphs that are passed over."
              do (setq position (1- position)))))
 
 (defun fontsloth-shape--coverage-forward-end (coverages glyphs index skip)
-  "Return the position after COVERAGES match GLYPHS from INDEX, or nil."
+  "Return the position after COVERAGES match GLYPHS from INDEX, or nil.
+SKIP is the predicate for glyphs the lookup ignores."
   (let ((position index))
     (cl-loop for coverage across coverages
              do (setq position
@@ -785,7 +791,8 @@ SKIP, when non-nil, is a predicate for ignored glyphs that are passed over."
              finally return position)))
 
 (defun fontsloth-shape--match-coverage-forward (coverages glyphs index skip)
-  "Return non-nil when COVERAGES match GLYPHS starting at INDEX."
+  "Return non-nil when COVERAGES match GLYPHS starting at INDEX.
+SKIP is the predicate for glyphs the lookup ignores."
   (and (fontsloth-shape--coverage-forward-end coverages glyphs index skip) t))
 
 (defun fontsloth-shape--match-chain-rule (glyphs index rule &optional skip)
@@ -821,7 +828,9 @@ SKIP, when non-nil, is a predicate for ignored glyphs that are passed over."
       rule)))
 
 (defun fontsloth-shape--match-chain-format1 (glyphs index subtable &optional skip)
-  "Return the matching format-1 chain rule for SUBTABLE, or nil."
+  "Return the matching format-1 chain rule for SUBTABLE at INDEX in GLYPHS.
+SKIP is the predicate for glyphs the lookup ignores.  Return nil when
+nothing matches."
   (when-let* ((coverage-index
                (fontsloth-shape--match-coverage-at
                 (alist-get 'coverage subtable) glyphs index))
@@ -832,10 +841,10 @@ SKIP, when non-nil, is a predicate for ignored glyphs that are passed over."
              return rule)))
 
 (defun fontsloth-shape--match-chain-format2 (glyphs index subtable &optional skip)
-  "Return the matching format-2 chain class rule for SUBTABLE, or nil.
-Coverage selects whether the first glyph can start the input, but the
-ChainSubClassSet is indexed by that glyph's input class value, not by
-its coverage index."
+  "Return the matching format-2 chain class rule for SUBTABLE at INDEX in GLYPHS.
+SKIP is the predicate for glyphs the lookup ignores.  Coverage selects
+whether the first glyph can start the input, but the ChainSubClassSet is
+indexed by that glyph's input class value, not by its coverage index."
   (when (fontsloth-shape--match-coverage-at
          (alist-get 'coverage subtable) glyphs index)
     (let* ((class (fontsloth-shape--class-at
@@ -897,7 +906,7 @@ Extension lookups are applied as the subtable type they wrap."
        (nth index glyphs)))
 
 (defun fontsloth-shape--match-ligature-at (glyphs index lookup)
-  "Return (LIGATURE-GLYPH-ID . MATCHED-POSITIONS) matching at INDEX, or nil."
+  "Return (LIGATURE-GLYPH-ID . MATCHED-POSITIONS) matching LOOKUP at INDEX in GLYPHS, or nil."
   (let ((skip (fontsloth-shape--lookup-skip lookup)))
     (cl-loop for subtable across (alist-get 'subtables lookup)
              for match = (fontsloth-shape--apply-subtable
@@ -1114,7 +1123,9 @@ records in matched rules."
 
 (defun fontsloth-shape--match-context-format1 (glyphs index subtable
                                                      &optional skip)
-  "Return the matching format-1 context rule for SUBTABLE, or nil."
+  "Return the matching format-1 context rule for GLYPHS at INDEX, or nil.
+SUBTABLE is the parsed subtable and SKIP is the predicate for glyphs
+the lookup ignores."
   (when-let* ((coverage-index
                (fontsloth-shape--match-coverage-at
                 (alist-get 'coverage subtable) glyphs index))
@@ -1127,8 +1138,10 @@ records in matched rules."
 
 (defun fontsloth-shape--match-context-format2 (glyphs index subtable
                                                      &optional skip)
-  "Return the matching format-2 context class rule for SUBTABLE, or nil.
-Coverage gates the first glyph.  Its class value selects the rule set."
+  "Return the matching format-2 context class rule for GLYPHS at INDEX.
+SUBTABLE's coverage gates the first glyph, and that glyph's class value
+selects the rule set.  SKIP is the predicate for glyphs the lookup
+ignores."
   (when (fontsloth-shape--match-coverage-at
          (alist-get 'coverage subtable) glyphs index)
     (let* ((class (fontsloth-shape--class-at
@@ -1158,7 +1171,8 @@ Coverage gates the first glyph.  Its class value selects the rule set."
 
 (defun fontsloth-shape--match-context-lookup-at (glyphs index lookup
                                                        &optional skip)
-  "Return the matching context subtable of LOOKUP at INDEX, or nil."
+  "Return LOOKUP's matching context subtable at INDEX in GLYPHS, or nil.
+SKIP is the predicate for glyphs the lookup ignores."
   (cl-loop for subtable across (alist-get 'subtables lookup)
            for match = (fontsloth-shape--match-context-subtable
                         glyphs index subtable skip)
@@ -1210,7 +1224,8 @@ Coverage gates the first glyph.  Its class value selects the rule set."
 
 (defun fontsloth-shape--match-reverse-chain-at (glyphs index lookup
                                                       &optional skip)
-  "Return the matching reverse-chain match of LOOKUP at INDEX, or nil."
+  "Return LOOKUP's matching reverse-chain record at INDEX in GLYPHS, or nil.
+SKIP is the predicate for glyphs the lookup ignores."
   (cl-loop for subtable across (alist-get 'subtables lookup)
            for match = (fontsloth-shape--reverse-chain-match
                         glyphs index subtable skip)
@@ -1288,7 +1303,7 @@ predicate for the glyphs the lookup ignores."
                      finally return nil)))))))
 
 (defun fontsloth-shape--ligature-glyphs (glyphs index ligature-id positions)
-  "Return (CHUNK . END) replacing the match at INDEX with a ligature.
+  "Return (CHUNK . END) replacing the match at INDEX in GLYPHS with a ligature.
 LIGATURE-ID is the ligature glyph and POSITIONS the matched component
 positions after INDEX.  CHUNK is the ligature followed by the glyphs the
 match stepped over, which keep their order and join its cluster, and END
@@ -1458,15 +1473,17 @@ LOOKUP-LIST resolves the substitution records of contextual lookups."
                     result lookup lookup-list)))))
 
 (defun fontsloth-shape--gpos-lookups (data script lang)
-  "Return GPOS mark-attachment lookups for SCRIPT and LANG.
-Collects the `mark', `mkmk', `abvm' and `blwm' features: the first two
-are the generic mark features, and the last two are the above-base and
-below-base mark positioning features that Indic fonts use for matras."
+  "Return GPOS mark-attachment lookups for SCRIPT and LANG in DATA.
+DATA is the font or parser data.  Collects the `mark', `mkmk', `abvm'
+and `blwm' features: the first two are the generic mark features, and
+the last two are the above-base and below-base mark positioning features
+that Indic fonts use for matras."
   (fontsloth-shape--gpos-feature-lookups
    data script lang '("mark" "mkmk" "abvm" "blwm")))
 
 (defun fontsloth-shape--mark-to-mark-offset (subtable mark1-id mark2-id)
-  "Return (DX . DY) attaching MARK1-ID to MARK2-ID, or nil."
+  "Return (DX . DY) attaching MARK1-ID to MARK2-ID, or nil.
+SUBTABLE is a parsed MarkMarkPos subtable."
   (let* ((class-count (alist-get 'class-count subtable))
          (mark1-index (fontsloth-shape--coverage-index
                        (alist-get 'mark1-coverage subtable) mark1-id))
@@ -1492,7 +1509,8 @@ below-base mark positioning features that Indic fonts use for matras."
 (defun fontsloth-shape--mark-to-ligature-offset (subtable mark-id ligature-id
                                                           component-index)
   "Return (DX . DY) attaching MARK-ID to LIGATURE-ID, or nil.
-COMPONENT-INDEX selects the ligature component anchor."
+SUBTABLE is a parsed MarkLigPos subtable.  COMPONENT-INDEX selects the
+ligature component anchor."
   (let* ((class-count (alist-get 'class-count subtable))
          (mark-index (fontsloth-shape--coverage-index
                       (alist-get 'mark-coverage subtable) mark-id))
@@ -1523,11 +1541,12 @@ COMPONENT-INDEX selects the ligature component anchor."
 
 (defun fontsloth-shape--gpos-feature-lookups (data script lang tags)
   "Return enabled GPOS lookups for the features in TAGS, in lookup order.
-TAGS is a list of feature tags.  A lookup shared by several of them is
-returned once, at its lookup index.  SCRIPT is mapped to the tag the
-font registers, the way the GSUB collector maps it: an Indic2 font such
-as the Myanmar fixture stores its marks under `mym2', and asking GPOS
-for `mymr' would silently find no lookups at all."
+DATA is the font or parser data, and SCRIPT and LANG select the language
+system.  TAGS is a list of feature tags.  A lookup shared by several of
+them is returned once, at its lookup index.  SCRIPT is mapped to the tag
+the font registers, the way the GSUB collector maps it: an Indic2 font
+such as the Myanmar fixture stores its marks under `mym2', and asking
+GPOS for `mymr' would silently find no lookups at all."
   (let ((script (fontsloth-shape--layout-script-tag "GPOS" script data)))
     (when-let* ((lang-sys (fontsloth-otf-typo-gpos-get-lang-sys-table
                            script lang data))
@@ -1554,13 +1573,13 @@ for `mymr' would silently find no lookups at all."
                  when lookup collect lookup)))))
 
 (defun fontsloth-shape--gpos-kern-lookups (data script lang)
-  "Return GPOS lookups for the kern feature."
+  "Return GPOS lookups for the kern feature of SCRIPT and LANG in DATA."
   (fontsloth-shape--gpos-feature-lookups data script lang '("kern")))
 
 (defun fontsloth-shape--pair-adjustment (lookup glyph1 glyph2)
   "Return (VALUE1 . VALUE2) placement records for GLYPH1/GLYPH2, or nil.
-Each value record carries x/y placement and x advance, all of which
-HarfBuzz applies to the pair."
+LOOKUP is a type-2 pair positioning lookup.  Each value record carries
+x/y placement and x advance, all of which HarfBuzz applies to the pair."
   (cl-loop for subtable across (alist-get 'subtables lookup)
            for adjustment =
            (let ((index (fontsloth-shape--coverage-index
@@ -1612,7 +1631,7 @@ change its advance, the fields HarfBuzz applies for a type-2 lookup."
     result))
 
 (defun fontsloth-shape--previous-base (glyphs index)
-  "Return the index of the non-mark glyph before mark INDEX, or nil."
+  "Return the index of the non-mark glyph before mark INDEX in GLYPHS, or nil."
   (cl-loop for j from (1- index) downto 0
            for glyph = (nth j glyphs)
            unless (= 3 (fontsloth-shape--glyph-class
@@ -1620,7 +1639,7 @@ change its advance, the fields HarfBuzz applies for a type-2 lookup."
            return j))
 
 (defun fontsloth-shape--apply-mark-to-base-at (glyphs index lookup)
-  "Attach the mark at INDEX to its base using LOOKUP's type-4 subtables.
+  "Attach the mark at INDEX in GLYPHS to its base using LOOKUP's type-4 subtables.
 Return the index of the base glyph the mark attached to."
   (when (= 4 (alist-get 'lookup-type lookup))
     (let* ((glyph (nth index glyphs))
@@ -1650,7 +1669,7 @@ Return the index of the base glyph the mark attached to."
                and return base-index))))
 
 (defun fontsloth-shape--previous-mark (glyphs index)
-  "Return the index of the mark glyph directly before mark INDEX, or nil.
+  "Return the index of the mark glyph directly before INDEX in GLYPHS, or nil.
 HarfBuzz's mark-to-mark lookup only steps back as far as the glyph
 immediately before the mark, so a mark attaches to the mark next to it,
 never to one across an intervening base or ligature."
@@ -1661,7 +1680,7 @@ never to one across an intervening base or ligature."
         j))))
 
 (defun fontsloth-shape--apply-mark-to-mark-at (glyphs index lookup)
-  "Attach the mark at INDEX to the preceding mark using LOOKUP."
+  "Attach the mark at INDEX in GLYPHS to the preceding mark using LOOKUP."
   (when (= 6 (alist-get 'lookup-type lookup))
     (let* ((glyph (nth index glyphs))
            (mark1-id (fontsloth-shape-glyph-glyph-id glyph))
@@ -1690,7 +1709,7 @@ never to one across an intervening base or ligature."
                and return mark2-index))))
 
 (defun fontsloth-shape--apply-mark-to-ligature-at (glyphs index lookup)
-  "Attach the mark at INDEX to the preceding ligature using LOOKUP."
+  "Attach the mark at INDEX in GLYPHS to the preceding ligature using LOOKUP."
   (when (= 5 (alist-get 'lookup-type lookup))
     (let* ((glyph (nth index glyphs))
            (mark-id (fontsloth-shape-glyph-glyph-id glyph))
@@ -1747,7 +1766,7 @@ CHAINS maps an attached mark's index to the glyph it attaches to.  Like
 HarfBuzz, the base's own offset is accumulated into the mark and the
 advances between the base and the mark are skipped: left-to-right text
 subtracts them and right-to-left text adds them.  DATA supplies the
-advances."
+advances and RTL? is non-nil for right-to-left text."
   (dotimes (index (length glyphs))
     (let ((base (aref chains index)))
       (when (and base (< base index))
@@ -1829,7 +1848,9 @@ Either side is nil when the glyph has no anchor there."
                   (alist-get 'exit-anchor record))))))))
 
 (defun fontsloth-shape--cursive-pair (lookups glyph next)
-  "Return (EXIT . ENTRY) anchors joining GLYPH to NEXT, or nil."
+  "Return (EXIT . ENTRY) anchors joining GLYPH to NEXT, or nil.
+LOOKUPS is a list of positioning lookups.  The first type-3 lookup with
+a usable anchor pair wins."
   (cl-loop for lookup in lookups
            when (= 3 (alist-get 'lookup-type lookup))
            thereis
@@ -1981,8 +2002,9 @@ non-nil when the pair matched."
 
 (defun fontsloth-shape--base-advance (glyph data)
   "Return GLYPH's advance in the font, before positioning adjustments.
-The x-advance slot always holds the adjustment added to the font
-advance, so subtracting it recovers the base advance."
+DATA supplies the font metrics.  The x-advance slot always holds the
+adjustment added to the font advance, so subtracting it recovers the
+base advance."
   (- (fontsloth-shape--glyph-advance glyph data)
      (fontsloth-shape-glyph-x-advance glyph)))
 
@@ -2285,8 +2307,8 @@ splits characters on their canonical decomposition."
       decomposition)))
 
 (defun fontsloth-shape--decompose-p (font character)
-  "Return non-nil when CHARACTER should be split before shaping.
-HarfBuzz splits a character on its canonical decomposition when the font
+  "Return non-nil when CHARACTER should be split before shaping with FONT.
+HarfBuzz splits a character on its canonical decomposition when FONT
 cannot map it, and always for two-part Indic vowel signs whose parts are
 spacing marks, because the split is what carries the reordering."
   (let ((parts (fontsloth-shape--canonical-decomposition character)))
@@ -2298,8 +2320,8 @@ spacing marks, because the split is what carries the reordering."
                       (cdr parts))))))
 
 (defun fontsloth-shape--decompose-character (font character)
-  "Return the parts to shape for CHARACTER.
-HarfBuzz keeps a character whole unless the font cannot map it and maps
+  "Return the parts to shape for CHARACTER with FONT.
+HarfBuzz keeps a character whole unless FONT cannot map it and maps
 every part of its canonical decomposition, so a composed character the
 font lacks is still shaped from parts that exist."
   (let ((parts (fontsloth-shape--canonical-decomposition character)))
@@ -2311,8 +2333,8 @@ font lacks is still shaped from parts that exist."
       (list character))))
 
 (defun fontsloth-shape--composed-character (font starter mark)
-  "Return STARTER and MARK composed into one character, or nil.
-Composition needs the font to map the composed character, which is what
+  "Return STARTER and MARK composed into one character for FONT, or nil.
+Composition needs FONT to map the composed character, which is what
 HarfBuzz requires before it merges a base and its mark."
   (let ((composed (ucs-normalize-NFC-string (string starter mark))))
     (when (and (= 1 (length composed))
@@ -2392,10 +2414,10 @@ text."
             (vconcat (nreverse result-sources))))))
 
 (defun fontsloth-shape--use-decomposition (font character)
-  "Return the parts CHARACTER should be shaped from in a USE run.
+  "Return the parts CHARACTER should be shaped from with FONT in a USE run.
 A two-part vowel sign splits into its pre-base part and the sign itself
-when the font maps both, which is what HarfBuzz's USE shaper requires
-before it splits one."
+when FONT maps both, which is what HarfBuzz's USE shaper requires before
+it splits one."
   (when-let* ((left (cadr (assq character fontsloth-shape--use-decompositions)))
               ((fontsloth-font-glyph-id font left))
               ((fontsloth-font-glyph-id font character)))
@@ -2429,8 +2451,9 @@ source."
   "Return the syllable ranges of TEXT as a list of (START . END).
 A syllable starts at any character and continues through combining
 marks, joiners, and any character that follows a halant.  This is the
-coarse segmentation HarfBuzz's Indic shaper starts from; it is enough to
-scope reordering, and it does not yet insert dotted circles."
+coarse segmentation HarfBuzz's Indic shaper starts from.  It is enough to
+scope reordering.  Dotted circles are inserted separately by
+`fontsloth-shape--insert-dotted-circles'."
   (let ((n (length text))
         (index 0)
         syllables)
@@ -2455,7 +2478,8 @@ scope reordering, and it does not yet insert dotted circles."
     (nreverse syllables)))
 
 (defun fontsloth-shape--syllable-start-vector (text syllables)
-  "Return a vector mapping each TEXT index to its syllable start."
+  "Return a vector mapping each TEXT index to its syllable start.
+SYLLABLES is the list of syllable ranges."
   (let ((starts (make-vector (length text) nil)))
     (dolist (syllable syllables)
       (cl-loop for index from (car syllable) below (cdr syllable)
@@ -2483,7 +2507,8 @@ falls back to its first character."
     (or base last (car syllable))))
 
 (defun fontsloth-shape--syllable-bases (text syllables)
-  "Return a hash mapping each syllable start to its base source index."
+  "Return a hash mapping each syllable start to its base source index.
+TEXT is the shaped text and SYLLABLES its ranges."
   (let ((bases (make-hash-table :test 'eq)))
     (dolist (syllable syllables)
       (puthash (car syllable)
@@ -2591,9 +2616,9 @@ stay adjacent."
     (nreverse blocks)))
 
 (defun fontsloth-shape--insert-dotted-circles (glyphs text syllable-of font)
-  "Insert a dotted circle at the start of every syllable with no base.
+  "Insert a dotted circle into GLYPHS at the start of every syllable with no base.
 A syllable that begins with a combining mark has nothing for its marks to
-attach to, so HarfBuzz inserts U+25CC when the font has a glyph for it.
+attach to, so HarfBuzz inserts U+25CC when FONT has a glyph for it.
 TEXT is the shaped text and SYLLABLE-OF maps a source index to its
 syllable start."
   (let ((dotted-id (fontsloth-font-glyph-id font fontsloth-shape--dotted-circle)))
@@ -2659,9 +2684,11 @@ and half-form features and before the presentation features."
 
 (defun fontsloth-shape--reorder-pref (glyphs text syllable-of script)
   "Move pre-base reordering consonant forms to the front of their syllable.
-HarfBuzz applies the `pref' form before the base but after any pre-base
-matras, so the form moves to just past the leading matras.  The moved
-glyph and the glyphs it crosses share the lowest cluster."
+GLYPHS is the glyph list, TEXT the shaped text, SYLLABLE-OF maps source
+indices to syllable starts, and SCRIPT selects the shaper.  HarfBuzz
+applies the `pref' form before the base but after any pre-base matras,
+so the form moves to just past the leading matras.  The moved glyph and
+the glyphs it crosses share the lowest cluster."
   (apply #'append
          (mapcar
           (lambda (block)
@@ -2701,8 +2728,9 @@ lists them here.")
 
 (defun fontsloth-shape--use-reordering-pair-p (text first second script)
   "Return non-nil when FIRST and SECOND lead their syllable in SCRIPT.
-FIRST is a stacker glyph and SECOND the letter it stacks, and SCRIPT
-lists that letter in `fontsloth-shape--use-reordering-consonants'."
+TEXT is the shaped text, FIRST is a stacker glyph and SECOND the letter
+it stacks, and SCRIPT lists that letter in
+`fontsloth-shape--use-reordering-consonants'."
   (let ((stacker (aref text (fontsloth-shape-glyph-source first)))
         (letter (aref text (fontsloth-shape-glyph-source second))))
     (and (fontsloth-shape--indic-halant-p stacker)
@@ -2712,8 +2740,9 @@ lists that letter in `fontsloth-shape--use-reordering-consonants'."
 
 (defun fontsloth-shape--reorder-use-block (block text script)
   "Move BLOCK's pre-base items to the front the way the USE shaper does.
-Pre-base vowel signs and a stacker plus reordering consonant pair lead
-the syllable.  Each item moves to the front in turn, so they end up in
+TEXT is the shaped text and SCRIPT selects the USE shaper.  Pre-base
+vowel signs and a stacker plus reordering consonant pair lead the
+syllable.  Each item moves to the front in turn, so they end up in
 reverse logical order, and a syllable that moves something shares one
 cluster, as HarfBuzz merges the glyphs it reorders across."
   (let (pre others
@@ -2775,7 +2804,8 @@ reorders across."
 
 (defun fontsloth-shape--reorder-use-repha-block (block text script)
   "Move BLOCK's repha cluster after its base.
-A repha cluster starts a syllable with a letter listed in
+TEXT is the shaped text and SCRIPT selects the USE shaper.  A repha
+cluster starts a syllable with a letter listed in
 `fontsloth-shape--use-preceding-rephas' together with the marks that
 follow it, and it needs a stacker in that cluster: NGA on its own, or
 NGA plus a vowel sign, is an ordinary base.  The cluster moves before
@@ -2802,8 +2832,9 @@ place, as HarfBuzz's reorder_use does."
 
 (defun fontsloth-shape--reorder-use-rephas (glyphs text syllable-of script)
   "Move each USE repha of GLYPHS after the base of its syllable.
-The repha moves at HarfBuzz's reordering pause, before the presentation
-features ligate the cluster."
+TEXT is the shaped text, SYLLABLE-OF maps source indices to syllable
+starts, and SCRIPT selects the shaper.  The repha moves at HarfBuzz's
+reordering pause, before the presentation features ligate the cluster."
   (apply #'append
          (mapcar (lambda (block)
                    (fontsloth-shape--reorder-use-repha-block block text script))
@@ -2811,10 +2842,12 @@ features ligate the cluster."
 
 (defun fontsloth-shape--reorder-use (glyphs text syllable-of script)
   "Reorder each USE syllable of GLYPHS before any GSUB lookup runs.
-HarfBuzz's USE shaper reorders within the syllable at setup time, so the
-substitutions see pre-base vowels and a reordering stacker pair already
-at the front of their syllable.  The driver calls this at HarfBuzz's
-reordering pause, after the orthographic unit group."
+TEXT is the shaped text, SYLLABLE-OF maps source indices to syllable
+starts, and SCRIPT selects the shaper.  HarfBuzz's USE shaper reorders
+within the syllable at setup time, so the substitutions see pre-base
+vowels and a reordering stacker pair already at the front of their
+syllable.  The driver calls this at HarfBuzz's reordering pause, after
+the orthographic unit group."
   (apply #'append
          (mapcar (lambda (block)
                    (fontsloth-shape--reorder-use-block block text script))
@@ -2822,11 +2855,12 @@ reordering pause, after the orthographic unit group."
 
 (defun fontsloth-shape--merge-indic-mark-clusters (glyphs text syllable-of
                                                          &optional script)
-  "Give each combining mark glyph the cluster of the glyph before it.
-Only glyphs from the same syllable merge, so a mark that starts a
-syllable, or a pre-base matra that has been moved to the front of one,
-keeps its own cluster.  SCRIPT is accepted so every reordering step takes
-the same arguments."
+  "Give each combining mark in GLYPHS the cluster of the glyph before it.
+TEXT is the shaped text, SYLLABLE-OF maps source indices to syllable
+starts, and SCRIPT is accepted so every reordering step takes the same
+arguments.  Only glyphs from the same syllable merge, so a mark that
+starts a syllable, or a pre-base matra that has been moved to the front
+of one, keeps its own cluster."
   (let (previous)
     (dolist (glyph glyphs)
       (when (and previous
