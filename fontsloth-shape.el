@@ -566,6 +566,47 @@ The result is a vector; an empty vector means the glyph is deleted."
    :components (fontsloth-shape-glyph-components glyph)
    :x-advance (fontsloth-shape-glyph-x-advance glyph)))
 
+(defun fontsloth-shape--glyph-with-position (glyph &rest overrides)
+  "Return GLYPH with positional fields in OVERRIDES replaced.
+OVERRIDES is a plist of :x-offset, :y-offset, and :x-advance.  A value
+of zero replaces the field.  A missing key keeps GLYPH's own value."
+  (fontsloth-shape-glyph-create
+   :glyph-id (fontsloth-shape-glyph-glyph-id glyph)
+   :cluster (fontsloth-shape-glyph-cluster glyph)
+   :source (fontsloth-shape-glyph-source glyph)
+   :form (fontsloth-shape-glyph-form glyph)
+   :inserted? (fontsloth-shape-glyph-inserted? glyph)
+   :ligature? (fontsloth-shape-glyph-ligature? glyph)
+   :ligature-id (fontsloth-shape-glyph-ligature-id glyph)
+   :ligature-components (fontsloth-shape-glyph-ligature-components glyph)
+   :ligature-component (fontsloth-shape-glyph-ligature-component glyph)
+   :joining (fontsloth-shape-glyph-joining glyph)
+   :components (fontsloth-shape-glyph-components glyph)
+   :x-offset (if (plist-member overrides :x-offset)
+                 (plist-get overrides :x-offset)
+               (fontsloth-shape-glyph-x-offset glyph))
+   :y-offset (if (plist-member overrides :y-offset)
+                 (plist-get overrides :y-offset)
+               (fontsloth-shape-glyph-y-offset glyph))
+   :x-advance (if (plist-member overrides :x-advance)
+                  (plist-get overrides :x-advance)
+                (fontsloth-shape-glyph-x-advance glyph))))
+
+(defun fontsloth-shape--apply-value-record (glyph value)
+  "Return GLYPH with VALUE's placement and advance adjustments added.
+VALUE is a parsed GPOS value record, or nil.  Y advances are ignored
+because shaped runs are horizontal."
+  (if (null value)
+      glyph
+    (fontsloth-shape--glyph-with-position
+     glyph
+     :x-offset (+ (fontsloth-shape-glyph-x-offset glyph)
+                  (or (alist-get 'x-placement value) 0))
+     :y-offset (+ (fontsloth-shape-glyph-y-offset glyph)
+                  (or (alist-get 'y-placement value) 0))
+     :x-advance (+ (fontsloth-shape-glyph-x-advance glyph)
+                   (or (alist-get 'x-advance value) 0)))))
+
 (defun fontsloth-shape-apply-single-lookup (glyphs lookup)
   "Apply GSUB type-1 LOOKUP to GLYPHS and return the shaped glyph list."
   (if (or (null glyphs) (/= 1 (alist-get 'lookup-type lookup)))
@@ -1517,7 +1558,9 @@ for `mymr' would silently find no lookups at all."
   (fontsloth-shape--gpos-feature-lookups data script lang '("kern")))
 
 (defun fontsloth-shape--pair-adjustment (lookup glyph1 glyph2)
-  "Return (DX1 . DX2) advance adjustments for GLYPH1/GLYPH2, or nil."
+  "Return (VALUE1 . VALUE2) placement records for GLYPH1/GLYPH2, or nil.
+Each value record carries x/y placement and x advance, all of which
+HarfBuzz applies to the pair."
   (cl-loop for subtable across (alist-get 'subtables lookup)
            for adjustment =
            (let ((index (fontsloth-shape--coverage-index
@@ -1531,12 +1574,8 @@ for `mymr' would silently find no lookups at all."
                     (when set
                       (cl-loop for pair across (alist-get 'pair-values set)
                                when (= glyph2 (alist-get 'second-glyph-id pair))
-                               return (cons (alist-get
-                                             'x-advance
-                                             (alist-get 'value-1 pair))
-                                            (alist-get
-                                             'x-advance
-                                             (alist-get 'value-2 pair)))))))
+                               return (cons (alist-get 'value-1 pair)
+                                            (alist-get 'value-2 pair))))))
                  (2
                   (let* ((class1 (fontsloth-otf-typo-gpos-get-glyph-class
                                   (alist-get 'class-def-1 subtable) glyph1))
@@ -1546,47 +1585,31 @@ for `mymr' would silently find no lookups at all."
                     (when (and (< class1 (length records))
                                (< class2 (length (aref records class1))))
                       (let ((record (aref (aref records class1) class2)))
-                        (cons (alist-get 'x-advance
-                                         (alist-get 'value-1 record))
-                              (alist-get 'x-advance
-                                         (alist-get 'value-2 record))))))))))
+                        (cons (alist-get 'value-1 record)
+                              (alist-get 'value-2 record)))))))))
            when adjustment return adjustment))
 
 (defun fontsloth-shape-apply-kern (glyphs lookups)
-  "Apply GPOS kern LOOKUPS to adjacent glyph pairs in GLYPHS."
-  (let* ((n (length glyphs))
-         (advances (make-vector n 0)))
-    (cl-loop for i from 0 below (1- n) do
-             (let ((glyph1 (fontsloth-shape-glyph-glyph-id (nth i glyphs)))
-                   (glyph2 (fontsloth-shape-glyph-glyph-id
-                            (nth (1+ i) glyphs))))
-               (dolist (lookup lookups)
-                 (when-let* ((adjustment
-                              (fontsloth-shape--pair-adjustment
-                               lookup glyph1 glyph2)))
-                   (aset advances i
-                         (+ (aref advances i) (or (car adjustment) 0)))
-                   (aset advances (1+ i)
-                         (+ (aref advances (1+ i))
-                            (or (cdr adjustment) 0)))))))
-    (cl-loop for glyph in glyphs
-             for i from 0
-             if (= 0 (aref advances i))
-             collect glyph
-             else collect (fontsloth-shape-glyph-create
-                           :glyph-id (fontsloth-shape-glyph-glyph-id glyph)
-                           :cluster (fontsloth-shape-glyph-cluster glyph)
-                           :source (fontsloth-shape-glyph-source glyph)
-                           :form (fontsloth-shape-glyph-form glyph)
-                           :ligature? (fontsloth-shape-glyph-ligature? glyph)
-                           :ligature-id (fontsloth-shape-glyph-ligature-id glyph)
-                           :ligature-components (fontsloth-shape-glyph-ligature-components glyph)
-                           :ligature-component (fontsloth-shape-glyph-ligature-component glyph)
-                           :joining (fontsloth-shape-glyph-joining glyph)
-                           :x-offset (fontsloth-shape-glyph-x-offset glyph)
-                           :y-offset (fontsloth-shape-glyph-y-offset glyph)
-                           :components (fontsloth-shape-glyph-components glyph)
-                           :x-advance (aref advances i)))))
+  "Apply GPOS kern LOOKUPS to adjacent glyph pairs in GLYPHS.
+Both value records apply: placements move the glyph and x advances
+change its advance, the fields HarfBuzz applies for a type-2 lookup."
+  (let ((result (copy-sequence glyphs)))
+    (dotimes (index (1- (length result)))
+      (dolist (lookup lookups)
+        (when (= 2 (alist-get 'lookup-type lookup))
+          (when-let* ((adjustment
+                       (fontsloth-shape--pair-adjustment
+                        lookup
+                        (fontsloth-shape-glyph-glyph-id (nth index result))
+                        (fontsloth-shape-glyph-glyph-id
+                         (nth (1+ index) result)))))
+            (setcar (nthcdr index result)
+                    (fontsloth-shape--apply-value-record
+                     (nth index result) (car adjustment)))
+            (setcar (nthcdr (1+ index) result)
+                    (fontsloth-shape--apply-value-record
+                     (nth (1+ index) result) (cdr adjustment)))))))
+    result))
 
 (defun fontsloth-shape--previous-base (glyphs index)
   "Return the index of the non-mark glyph before mark INDEX, or nil."
@@ -1947,41 +1970,14 @@ non-nil when the pair matched."
                 (fontsloth-shape-glyph-glyph-id glyph)
                 (fontsloth-shape-glyph-glyph-id next)))))
     (when adjustment
-      (let ((advance-1 (or (car adjustment) 0))
-            (advance-2 (or (cdr adjustment) 0)))
-        (when (/= 0 advance-1)
-          (setcar (nthcdr index glyphs)
-                  (fontsloth-shape--with-adjustments glyph advance-1 0)))
-        (when (/= 0 advance-2)
-          (setcar (nthcdr second-index glyphs)
-                  (fontsloth-shape--with-adjustments next advance-2 0)))
-        t))))
-
-(defun fontsloth-shape--glyph-with-position (glyph &rest overrides)
-  "Return GLYPH with positional fields in OVERRIDES replaced.
-OVERRIDES is a plist of :x-offset, :y-offset, and :x-advance.  A value
-of zero replaces the field.  A missing key keeps GLYPH's own value."
-  (fontsloth-shape-glyph-create
-   :glyph-id (fontsloth-shape-glyph-glyph-id glyph)
-   :cluster (fontsloth-shape-glyph-cluster glyph)
-   :source (fontsloth-shape-glyph-source glyph)
-   :form (fontsloth-shape-glyph-form glyph)
-   :inserted? (fontsloth-shape-glyph-inserted? glyph)
-   :ligature? (fontsloth-shape-glyph-ligature? glyph)
-   :ligature-id (fontsloth-shape-glyph-ligature-id glyph)
-   :ligature-components (fontsloth-shape-glyph-ligature-components glyph)
-   :ligature-component (fontsloth-shape-glyph-ligature-component glyph)
-   :joining (fontsloth-shape-glyph-joining glyph)
-   :components (fontsloth-shape-glyph-components glyph)
-   :x-offset (if (plist-member overrides :x-offset)
-                 (plist-get overrides :x-offset)
-               (fontsloth-shape-glyph-x-offset glyph))
-   :y-offset (if (plist-member overrides :y-offset)
-                 (plist-get overrides :y-offset)
-               (fontsloth-shape-glyph-y-offset glyph))
-   :x-advance (if (plist-member overrides :x-advance)
-                  (plist-get overrides :x-advance)
-                (fontsloth-shape-glyph-x-advance glyph))))
+      (when (car adjustment)
+        (setcar (nthcdr index glyphs)
+                (fontsloth-shape--apply-value-record glyph (car adjustment))))
+      (when (cdr adjustment)
+        (setcar (nthcdr second-index glyphs)
+                (fontsloth-shape--apply-value-record
+                 next (cdr adjustment))))
+      t)))
 
 (defun fontsloth-shape--base-advance (glyph data)
   "Return GLYPH's advance in the font, before positioning adjustments.

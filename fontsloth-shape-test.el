@@ -1073,6 +1073,30 @@ one."
     (should (= -50 (fontsloth-shape-glyph-x-advance (nth 0 output))))
     (should (= 0 (fontsloth-shape-glyph-x-advance (nth 1 output))))))
 
+(ert-deftest fontsloth-shape-test-pair-placement-values ()
+  "A pair's value records move both glyphs, not just their advances.
+Value 1 applies to the first glyph and value 2 to the second, each
+carrying x/y placement and x advance the way HarfBuzz applies a type-2
+lookup."
+  (let* ((pair (list (cons 'second-glyph-id 2)
+                     (cons 'value-1 (list (cons 'x-placement 5)
+                                          (cons 'x-advance -50)))
+                     (cons 'value-2 (list (cons 'y-placement -7)
+                                          (cons 'x-advance 10)))))
+         (set (list (cons 'pair-values (vector pair))))
+         (subtable (list (cons 'pair-pos-format 1)
+                         (cons 'coverage (fontsloth-shape-test--coverage 1))
+                         (cons 'pair-sets (vector set))))
+         (lookup (list (cons 'lookup-type 2)
+                       (cons 'subtables (vector subtable))))
+         (glyphs (list (fontsloth-shape-test--glyph 1 0)
+                       (fontsloth-shape-test--glyph 2 1)))
+         (output (fontsloth-shape-apply-kern glyphs (list lookup))))
+    (should (= 5 (fontsloth-shape-glyph-x-offset (nth 0 output))))
+    (should (= -50 (fontsloth-shape-glyph-x-advance (nth 0 output))))
+    (should (= -7 (fontsloth-shape-glyph-y-offset (nth 1 output))))
+    (should (= 10 (fontsloth-shape-glyph-x-advance (nth 1 output))))))
+
 (ert-deftest fontsloth-shape-test-kern-pair-format2 ()
   "Apply a GPOS format-2 class pair kerning adjustment."
   (let* ((record (list (cons 'value-1 (list (cons 'x-advance -30)))

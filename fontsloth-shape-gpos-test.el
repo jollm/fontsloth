@@ -451,6 +451,61 @@ so a broken class-index read would leave no trace in the goldens."
       (should (/= 0 (fontsloth-shape-glyph-x-advance
                      (car (fontsloth-shape-glyphs font "va" nil nil nil))))))))
 
+(ert-deftest fontsloth-shape-gpos-test-pair-placement-offsets ()
+  "Pair positioning applies placement values, not just advances.
+Arabic `را' pairs reh with alef through a format-2 lookup whose value 1
+carries x placement -25 and x advance -25.  Applying only the advance
+left the reh's dx at zero."
+  (skip-unless (executable-find "hb-shape"))
+  (let ((path (fontsloth-test--fixture-font
+               "NotoSansArabic-Regular-subset.otf")))
+    (skip-unless (file-exists-p path))
+    (let* ((font (fontsloth-load-font path :cache 'bypass))
+           (data (fontsloth--font-data font))
+           (row-less (lambda (a b)
+                      (or (< (car a) (car b))
+                          (and (= (car a) (car b))
+                               (< (cadr a) (cadr b)))))))
+      (dolist (text '("\u0631\u0627" "\u0631\u0627\u0628"))
+        (let ((glyphs (fontsloth-shape-glyphs font text nil nil nil)))
+          (should (equal
+                   (cl-stable-sort
+                    (fontsloth-shape-gpos-test--hb-offsets path text) row-less)
+                   (cl-stable-sort
+                    (cl-loop for glyph in glyphs
+                             when (or (/= 0 (fontsloth-shape-glyph-x-offset
+                                              glyph))
+                                      (/= 0 (fontsloth-shape-glyph-y-offset
+                                             glyph)))
+                             collect (list (fontsloth-shape-glyph-glyph-id
+                                            glyph)
+                                           (fontsloth-shape-glyph-x-offset
+                                            glyph)
+                                           (fontsloth-shape-glyph-y-offset
+                                            glyph)))
+                    row-less)))
+          (should (equal
+                   (cl-stable-sort
+                    (fontsloth-shape-gpos-test--hb-advances path text)
+                    (lambda (a b)
+                      (or (< (car a) (car b))
+                          (and (= (car a) (car b)) (< (cdr a) (cdr b))))))
+                   (cl-stable-sort
+                    (cl-loop for glyph in glyphs
+                             collect (cons (fontsloth-shape-glyph-glyph-id
+                                            glyph)
+                                           (+ (fontsloth-otf-glyph-hor-advance
+                                               (fontsloth-shape-glyph-glyph-id
+                                                glyph) data)
+                                              (fontsloth-shape-glyph-x-advance
+                                               glyph))))
+                    (lambda (a b)
+                      (or (< (car a) (car b))
+                          (and (= (car a) (car b)) (< (cdr a) (cdr b))))))))))
+      (should (= -25 (fontsloth-shape-glyph-x-offset
+                      (car (fontsloth-shape-glyphs font "\u0631\u0627"
+                                                   nil nil nil))))))))
+
 (ert-deftest fontsloth-shape-gpos-test-extension-kern ()
   "Kerning reached through a type-9 extension lookup is applied.
 The Ethiopic fixture has a single pair positioning lookup and wraps it in

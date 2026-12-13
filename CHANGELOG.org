@@ -415,8 +415,8 @@
   the Indic2 `mym2' script tag), mark classes above zero (Syloti Nagri
   and Newa), class-based pair positioning (format 2), mark-to-ligature
   component choice (Khmer), contextual nested adjustments (Grantha),
-  right-to-left cursive attachment across ignored marks (Nastaliq), and
-  the DFLT script fallback (TaiViet).
+  right-to-left cursive attachment across ignored marks (Nastaliq),
+  pair placement values (Arabic), and the DFLT script fallback (TaiViet).
   Parse-level tests pin anchor formats 1, 2, and 3, value-record formats,
   NULL anchor offsets, GPOS context/chain-context subtables, and the
   script fallback order.
@@ -469,6 +469,11 @@
   marks following a ligature component are renumbered onto the new
   ligature.  A base-plus-marks or all-marks ligature allocates no fresh
   id, as HarfBuzz treats those as a base and a mark ligature.
+- Pair positioning applies both value records, not just their x
+  advances: value 1 moves the first glyph and value 2 the second, each
+  applying x/y placement and x advance as HarfBuzz does.  Arabic `را'
+  sets the reh's dx to -25 from a format-2 value-1 placement, which we
+  previously discarded while applying its advance.
 - Script selection falls back to `DFLT`, then `dflt`, then `latn` when a
   font has no entry for the requested script, matching HarfBuzz's
   `hb_ot_layout_table_select_script`.  The TaiViet fixture keeps its
