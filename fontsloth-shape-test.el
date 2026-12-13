@@ -949,6 +949,33 @@ joining state machine does; a mark that ends a sequence stays unformed."
     (should (= 100 (fontsloth-shape-glyph-x-offset (nth 1 output))))
     (should (= 190 (fontsloth-shape-glyph-y-offset (nth 1 output))))))
 
+(ert-deftest fontsloth-shape-test-mark-to-mark-neighbour ()
+  "Mark-to-mark only looks at the glyph directly before the mark.
+HarfBuzz stops the backward search at the first non-mark glyph, so a
+mark that follows a base does not attach to an earlier mark across it."
+  (let* ((glyphs (list (fontsloth-shape-test--glyph 51 0)
+                       (fontsloth-shape-test--glyph 52 1)
+                       (fontsloth-shape-test--glyph 51 2)))
+         (class-def (list (cons 'format 1)
+                          (cons 'start-glyph-id 51)
+                          (cons 'glyph-count 2)
+                          (cons 'class-value-array (vector 3 1))))
+         (fontsloth-shape--gdef (list (cons 'glyph-class-def class-def))))
+    (should (= 0 (fontsloth-shape--previous-mark glyphs 1)))
+    (should-not (fontsloth-shape--previous-mark glyphs 2))
+    (should-not (fontsloth-shape--previous-mark glyphs 0))))
+
+(ert-deftest fontsloth-shape-test-reorder-combining-marks ()
+  "Shadda sorts ahead of its vowel, carrying its source index along.
+HarfBuzz normalizes Arabic mark runs with shadda (ccc 33) moved ahead of
+the vowel marks, so the shadda ends up closest to the base."
+  (should (= 27 (fontsloth-shape--modified-combining-class ?\u0651)))
+  (should (= 31 (fontsloth-shape--modified-combining-class ?\u064E)))
+  (should (= 220 (fontsloth-shape--modified-combining-class ?\u0323)))
+  (let ((items (list (cons ?\u0628 0) (cons ?\u064E 1) (cons ?\u0651 2))))
+    (should (equal (list (cons ?\u0628 0) (cons ?\u0651 2) (cons ?\u064E 1))
+                   (fontsloth-shape--reorder-combining-marks items)))))
+
 (ert-deftest fontsloth-shape-test-mark-to-ligature-attachment ()
   "Attach a mark to the matching ligature component with a type-5 lookup."
   (let* ((mark-anchor (list (cons 'x-coord 10) (cons 'y-coord 20)))

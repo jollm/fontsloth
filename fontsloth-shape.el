@@ -1486,12 +1486,15 @@ Return the index of the base glyph the mark attached to."
                and return base-index))))
 
 (defun fontsloth-shape--previous-mark (glyphs index)
-  "Return the index of the mark glyph before mark INDEX, or nil."
-  (cl-loop for j from (1- index) downto 0
-           for glyph = (nth j glyphs)
-           when (= 3 (fontsloth-shape--glyph-class
-                      (fontsloth-shape-glyph-glyph-id glyph)))
-           return j))
+  "Return the index of the mark glyph directly before mark INDEX, or nil.
+HarfBuzz's mark-to-mark lookup only steps back as far as the glyph
+immediately before the mark, so a mark attaches to the mark next to it,
+never to one across an intervening base or ligature."
+  (when (> index 0)
+    (let ((j (1- index)))
+      (when (= 3 (fontsloth-shape--glyph-class
+                  (fontsloth-shape-glyph-glyph-id (nth j glyphs))))
+        j))))
 
 (defun fontsloth-shape--apply-mark-to-mark-at (glyphs index lookup)
   "Attach the mark at INDEX to the preceding mark using LOOKUP."
@@ -1873,22 +1876,58 @@ HarfBuzz requires before it merges a base and its mark."
                (fontsloth-font-glyph-id font (aref composed 0)))
       (aref composed 0))))
 
-(defun fontsloth-shape--normalized-text (font text)
+(defun fontsloth-shape--modified-combining-class (character)
+  "Return CHARACTER's combining class as HarfBuzz adjusts it.
+Arabic shadda moves ahead of the vowel marks so it sits closest to the
+base, and the vowel mark classes shift up by one to make room for it.
+This is HarfBuzz's `HB_MODIFIED_COMBINING_CLASS_CCC27' family."
+  (pcase (or (get-char-code-property character 'canonical-combining-class) 0)
+    (27 28) (28 29) (29 30) (30 31) (31 32) (32 33) (33 27)
+    (class class)))
+
+(defun fontsloth-shape--reorder-combining-marks (items)
+  "Return ITEMS with each run of combining marks stably sorted.
+ITEMS is a list of (CHARACTER . SOURCE) conses in logical order.  A run
+is the sequence of characters with a non-zero modified combining class.
+HarfBuzz's normalizer sorts each run before shaping, which is what moves
+shadda ahead of its vowel.  SOURCE moves with its character."
+  (let (result run)
+    (cl-flet ((flush ()
+                (when run
+                  (dolist (entry (cl-stable-sort run #'< :key #'car))
+                    (push (cdr entry) result))
+                  (setq run nil))))
+      (dolist (item items)
+        (let ((class (fontsloth-shape--modified-combining-class (car item))))
+          (if (> class 0)
+              (push (cons class item) run)
+            (flush)
+            (push item result))))
+      (flush))
+    (nreverse result)))
+
+(defun fontsloth-shape--normalized-text (font text &optional script)
   "Return (TEXT . SOURCE-OF) with canonical normalization for FONT.
 A character the font cannot map is split into the parts of its canonical
 decomposition when the font maps all of them, and a base plus a following
 mark are composed back when the font maps the composed character, which
-is what HarfBuzz's composed-diacritics normalization does.  SOURCE-OF
-maps each index of the result to the original text."
+is what HarfBuzz's composed-diacritics normalization does.  Mark runs
+are reordered for SCRIPT the way HarfBuzz normalizes them, before
+composition.  SOURCE-OF maps each index of the result to the original
+text."
   (let (characters sources)
     (dotimes (index (length text))
       (dolist (part (fontsloth-shape--decompose-character font (aref text index)))
         (push part characters)
         (push index sources)))
-    (let ((result nil)
-          (result-sources nil)
-          (remaining (nreverse characters))
-          (remaining-sources (nreverse sources)))
+    (let* ((pairs (cl-mapcar #'cons (nreverse characters) (nreverse sources)))
+           (pairs (if (equal script "arab")
+                      (fontsloth-shape--reorder-combining-marks pairs)
+                    pairs))
+           (result nil)
+           (result-sources nil)
+           (remaining (mapcar #'car pairs))
+           (remaining-sources (mapcar #'cdr pairs)))
       (while remaining
         (let* ((character (car remaining))
                (source (car remaining-sources))
@@ -2460,7 +2499,7 @@ that question separately."
                       t))
          (normalized (if complex?
                          (fontsloth-shape--decomposed-text font text script)
-                       (fontsloth-shape--normalized-text font text)))
+                       (fontsloth-shape--normalized-text font text script)))
          (shaped-text (car normalized))
          (source-of (cdr normalized))
          (joining (fontsloth-shape-joining-forms shaped-text))

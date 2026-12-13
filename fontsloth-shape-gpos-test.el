@@ -58,14 +58,24 @@ the wrong offset: those come back shifted, not absent."
       (should (equal '((208 101 -76)) ours))
       (should (equal (fontsloth-shape-gpos-test--hb-offsets path text) ours)))))
 
+(defun fontsloth-shape-gpos-test--row-less-p (a b)
+  "Order (GLYPH-ID DX DY) rows by glyph id, then by offset.
+Rows with the same glyph id need the offset tiebreaker: the test compares
+hb-shape's visual order with fontsloth's logical order, and an RTL run
+can hold the same glyph twice."
+  (or (< (car a) (car b))
+      (and (= (car a) (car b))
+           (or (< (cadr a) (cadr b))
+               (and (= (cadr a) (cadr b))
+                    (< (caddr a) (caddr b)))))))
+
 (ert-deftest fontsloth-shape-gpos-test-cursive-anchors ()
   "Cursive attachment offsets agree with hb-shape.
 `بب' is a cursive pair: hb-shape reports dx 387, dy -23 for one beh and
-dx 31, dy -3 for the other.  Expect this to fail: we apply the same
-anchors but accumulate the run's advances into the offset, so the pair
-comes back as 1124, -189.  Keeping both numbers gives the fix a target
-and tells us when it lands."
-  :expected-result :failed
+dx 31, dy -3 for the other.  Both behs carry a dot positioned as a mark,
+so the offsets also catch the mark-to-mark base choice: a mark must not
+attach to a mark across the intervening base glyph, or the run's
+advance lands in the offset."
   (skip-unless (executable-find "hb-shape"))
   (let ((path (fontsloth-test--fixture-font
                "NotoSansArabic-Regular-subset.otf")))
@@ -79,8 +89,8 @@ and tells us when it lands."
                           collect (list (fontsloth-shape-glyph-glyph-id glyph)
                                         (fontsloth-shape-glyph-x-offset glyph)
                                         (fontsloth-shape-glyph-y-offset glyph)))))
-      (should (equal (cl-stable-sort hb (lambda (a b) (< (car a) (car b))))
-                     (cl-stable-sort ours (lambda (a b) (< (car a) (car b)))))))))
+      (should (equal (cl-stable-sort hb #'fontsloth-shape-gpos-test--row-less-p)
+                     (cl-stable-sort ours #'fontsloth-shape-gpos-test--row-less-p))))))
 
 (ert-deftest fontsloth-shape-gpos-test-mark-to-mark-anchor-parse ()
   "Mark2Array anchors are read at their real offsets.
@@ -120,12 +130,9 @@ this is the regression guard for the `--offset-spec' rewind."
   "Mark-to-mark attachment agrees with hb-shape.
 `بَّ' stacks a fatha and a shadda, so the second mark attaches to the
 first and the Mark2Array anchors are read from a parsed array rather than
-a single anchor.  Expected to fail: HarfBuzz gives glyph 208 dx 307, dy 40
-and glyph 205 dx 315, dy -160, while we give 208 dx 324, dy -160 and 205
-dx 307, dy 18 — the same set of numbers assigned to the other mark, so the
-mark-to-mark base is being picked wrong rather than the anchors being
-misread."
-  :expected-result :failed
+a single anchor.  HarfBuzz normalizes shadda ahead of its vowel, so the
+shadda keeps the base anchor and the fatha stacks on it.  The expected
+offsets are glyph 208 dx 307, dy 40 and glyph 205 dx 315, dy -160."
   (skip-unless (executable-find "hb-shape"))
   (let ((path (fontsloth-test--fixture-font
                "NotoSansArabic-Regular-subset.otf")))
