@@ -359,6 +359,14 @@ off for other scripts.")
     (setq position (1- position)))
   position)
 
+(defun fontsloth-shape--feature-value-enabled-p (value)
+  "Return VALUE's feature number, or nil when VALUE disables the tag.
+VALUE is the cdr of a FEATURE-TAGS entry: t means 1, a positive integer
+is used as given, and nil or 0 disables the tag."
+  (cond ((eq value t) 1)
+        ((and (integerp value) (> value 0)) value)
+        (t nil)))
+
 (defun fontsloth-shape-feature-value (tag feature-tags &optional defaults)
   "Return TAG's enabled feature value from FEATURE-TAGS, or nil.
 A value of t means 1, a positive integer is used as given, and nil or
@@ -367,11 +375,22 @@ DEFAULTS, which defaults to `fontsloth-shape-default-feature-tags'."
   (let ((entry (assoc tag feature-tags))
         (defaults (or defaults fontsloth-shape-default-feature-tags)))
     (if entry
-        (let ((value (cdr entry)))
-          (cond ((eq value t) 1)
-                ((and (integerp value) (> value 0)) value)
-                (t nil)))
+        (fontsloth-shape--feature-value-enabled-p (cdr entry))
       (and (member tag defaults) 1))))
+
+(defun fontsloth-shape--enabled-tags (defaults feature-tags)
+  "Return the tags enabled by FEATURE-TAGS on top of DEFAULTS.
+FEATURE-TAGS is the (TAG . VALUE) alist accepted by
+`fontsloth-shape-glyphs'.  An entry with a positive value adds its tag
+to DEFAULTS and one with nil or 0 removes it.  Tags without an entry
+keep their default membership, so a nil FEATURE-TAGS returns DEFAULTS
+unchanged."
+  (let ((tags (copy-sequence defaults)))
+    (dolist (entry feature-tags tags)
+      (let ((tag (car entry)))
+        (if (fontsloth-shape--feature-value-enabled-p (cdr entry))
+            (cl-pushnew tag tags :test #'equal)
+          (setq tags (delete tag tags)))))))
 
 (defun fontsloth-shape-feature-enabled-p (tag feature-tags)
   "Return non-nil when TAG is enabled by FEATURE-TAGS.
@@ -1623,6 +1642,29 @@ GPOS for `mymr' would silently find no lookups at all."
                  for lookup = (and (< lookup-index (length lookups))
                                    (aref lookups lookup-index))
                  when lookup collect lookup)))))
+
+(defconst fontsloth-shape-default-gpos-feature-tags
+  '("mark" "mkmk" "abvm" "blwm" "curs")
+  "GPOS feature tags enabled when no override is given.
+`kern' and `dist' join them unless FEATURE-TAGS disables \"kern\".
+FEATURE-TAGS may add further tags, for example `cpsp', `palt', `halt',
+`vkrn', or `stch', or remove any of these.  See
+`fontsloth-shape--gpos-feature-tags'.")
+
+(defun fontsloth-shape--gpos-feature-tags (feature-tags)
+  "Return the GPOS feature tags enabled by FEATURE-TAGS.
+Starts from `fontsloth-shape-default-gpos-feature-tags', adding `kern'
+and `dist' unless FEATURE-TAGS disables \"kern\", then applies the user
+overrides: a positive value adds a tag and nil or 0 removes it.  The
+override alist is shared with GSUB, so a tag enabled or disabled for one
+table applies to the other too, the way HarfBuzz's user features do.
+Tags the font does not register contribute no lookups."
+  (fontsloth-shape--enabled-tags
+   (append fontsloth-shape-default-gpos-feature-tags
+           (when (fontsloth-shape-feature-value
+                  "kern" feature-tags '("kern"))
+             '("kern" "dist")))
+   feature-tags))
 
 (defun fontsloth-shape--gpos-kern-lookups (data script lang)
   "Return GPOS lookups for the kern feature of SCRIPT and LANG in DATA."
@@ -2982,12 +3024,16 @@ points are expressed."
 (defun fontsloth-shape-glyphs (font text &optional script lang feature-tags
                                     ppem)
   "Return shape glyphs for TEXT using FONT's GSUB and GPOS lookups.
-SCRIPT and LANG select the GSUB language system.  FEATURE-TAGS is an
+SCRIPT and LANG select the language systems.  FEATURE-TAGS is an
 alist of (TAG . VALUE) overrides: t or a positive integer enables the
 tag, and the integer selects an alternate for alternate substitutions.
-Nil or 0 disables it.  Tags without an entry are enabled with value 1
-when listed in `fontsloth-shape-default-feature-tags'.  PPEM is the
-pixels-per-em for hinting device tables.  When nil their deltas are
+Nil or 0 disables it.  Tags without an entry are enabled when listed in
+the script's default GSUB set, see
+`fontsloth-shape-default-feature-tags-for-script', or, for GPOS, in
+`fontsloth-shape-default-gpos-feature-tags'.  The alist applies to both
+tables: disabling \"mark\" stops GPOS mark attachment, and enabling a
+tag such as \"cpsp\" or \"vkrn\" opts into that GPOS feature.  PPEM is
+the pixels-per-em for hinting device tables.  When nil their deltas are
 omitted.  Variation-index device deltas use FONT's variation
 coordinates either way.
 
@@ -3052,11 +3098,7 @@ that question separately."
                             shaped-text syllables)))
          (bases (and indic?
                      (fontsloth-shape--syllable-bases shaped-text syllables)))
-         (gpos-tags
-          (append '("mark" "mkmk" "abvm" "blwm" "curs")
-                  (when (fontsloth-shape-feature-value
-                         "kern" feature-tags '("kern"))
-                    '("kern" "dist"))))
+         (gpos-tags (fontsloth-shape--gpos-feature-tags feature-tags))
          (gpos (fontsloth-shape--gpos-feature-lookups
                 data script lang gpos-tags))
          (gpos-lookup-list

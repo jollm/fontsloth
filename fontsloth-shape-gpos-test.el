@@ -58,6 +58,30 @@ the wrong offset: those come back shifted, not absent."
       (should (equal '((208 101 -76)) ours))
       (should (equal (fontsloth-shape-gpos-test--hb-offsets path text) ours)))))
 
+(ert-deftest fontsloth-shape-gpos-test-mark-feature-override ()
+  "FEATURE-TAGS can disable a default GPOS feature for shaping.
+The fatha in `مَ' is positioned only by the `mark' feature, so removing
+it must zero the offsets.  Re-enabling it must bring the anchor delta
+back.  This guards the wiring from `feature-tags' into the GPOS tag set
+rather than the tag resolution alone."
+  (let ((path (fontsloth-test--fixture-font
+               "NotoSansArabic-Regular-subset.otf")))
+    (skip-unless (file-exists-p path))
+    (let* ((font (fontsloth-load-font path :cache 'bypass))
+           (text "مَ")
+           (offsets (lambda (tags)
+                      (cl-loop for glyph in (fontsloth-shape-glyphs
+                                             font text nil nil tags)
+                               when (or (/= 0 (fontsloth-shape-glyph-x-offset glyph))
+                                        (/= 0 (fontsloth-shape-glyph-y-offset glyph)))
+                               collect (list (fontsloth-shape-glyph-glyph-id glyph)
+                                             (fontsloth-shape-glyph-x-offset glyph)
+                                             (fontsloth-shape-glyph-y-offset glyph))))))
+      (should (equal '((208 101 -76)) (funcall offsets nil)))
+      (should-not (funcall offsets '(("mark" . nil))))
+      (should (equal '((208 101 -76))
+                     (funcall offsets '(("mark" . t))))))))
+
 (defun fontsloth-shape-gpos-test--row-less-p (a b)
   "Order (GLYPH-ID DX DY) rows by glyph id, then by offset.
 Rows with the same glyph id need the offset tiebreaker: the test compares

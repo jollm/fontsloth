@@ -419,6 +419,13 @@
   Parse-level tests pin anchor formats 1, 2, and 3, value-record formats
   and device tables, NULL anchor offsets, GPOS context/chain-context
   subtables, GDEF's ItemVariationStore, and the script fallback order.
+- GPOS features are no longer limited to a fixed tag set.  The shaper
+  starts from `fontsloth-shape-default-gpos-feature-tags` (`mark',
+  `mkmk', `abvm', `blwm', `curs', plus `kern' and `dist' unless `kern'
+  is disabled) and applies the `feature-tags' alist on top: a positive
+  entry opts into a tag such as `cpsp', `palt', `halt', `vkrn', or
+  `stch', and nil or 0 removes a default.  The same alist configures
+  GSUB and GPOS, matching HarfBuzz's user features.
 
 ** Changed
 

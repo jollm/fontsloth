@@ -116,9 +116,11 @@
   (feature-tags nil :type 'list
                 :documentation
                 "Alist of OpenType feature tags to enable or disable.
-Each element is (TAG . ENABLED), where TAG is a feature tag such as
-\"liga\" and ENABLED is non-nil to enable the feature or nil to disable
-it.  Tags without an entry keep their default state."))
+Each element is (TAG . VALUE), where TAG is a feature tag such as
+\"liga\".  A value of t or a positive integer enables the feature, the
+integer selecting an alternate.  Nil or 0 disables it.  Tags without an
+entry keep their default state.  The alist configures both GSUB and
+GPOS, so an entry such as (\"cpsp\" . t) opts into that GPOS feature."))
 
 (cl-defstruct (fontsloth-layout-line-metrics
                (:constructor fontsloth-layout-line-metrics-create)

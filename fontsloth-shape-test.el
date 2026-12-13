@@ -656,6 +656,73 @@ single-subtable lookup."
     (puthash "GSUB" gsub tables)
     (fontsloth-otf-font-create :tables tables)))
 
+(defun fontsloth-shape-test--gpos-font (features)
+  "Return a synthetic font whose GPOS has FEATURES.
+FEATURES is a list of (TAG . LOOKUP-TYPE).  Each feature gets its own
+single-subtable lookup, so a collected lookup's type identifies the
+feature that selected it."
+  (let* ((lookups (vconcat
+                   (mapcar (lambda (feature)
+                             (list (cons 'lookup-type (cdr feature))
+                                   (cons 'subtables (vector))))
+                           features)))
+         (feature-vector
+          (vconcat
+           (cl-loop for feature in features
+                    for index from 0
+                    collect (list (cons 'tag (car feature))
+                                  (cons 'lookup-indices (vector index))))))
+         (lang-sys (list (cons 'feature-indices
+                               (vconcat (number-sequence 0
+                                                         (1- (length features)))))))
+         (script (list (cons 'tag "DFLT")
+                       (cons 'default-lang-sys lang-sys)))
+         (gpos (list (cons 'script-list
+                           (list (cons 'scripts
+                                       (vector script))))
+                     (cons 'feature-list
+                           (list (cons 'features feature-vector)))
+                     (cons 'lookup-list
+                           (list (cons 'lookups lookups)))))
+         (tables (make-hash-table :test 'equal)))
+    (puthash "GPOS" gpos tables)
+    (fontsloth-otf-font-create :tables tables)))
+
+(ert-deftest fontsloth-shape-test-gpos-feature-tags ()
+  "GPOS defaults and user overrides decide the enabled GPOS tags.
+A tag without an override keeps its default state.  A positive entry
+adds a tag that is not a default, and nil or 0 removes one.  `dist'
+stays tied to `kern' unless explicitly overridden."
+  (should (equal '("mark" "mkmk" "abvm" "blwm" "curs" "kern" "dist")
+                 (fontsloth-shape--gpos-feature-tags nil)))
+  (should (equal '("mark" "mkmk" "abvm" "blwm" "curs" "kern" "dist")
+                 (fontsloth-shape--gpos-feature-tags '(("liga" . nil)))))
+  (should-not (member "mark"
+                      (fontsloth-shape--gpos-feature-tags '(("mark" . nil)))))
+  (should (member "cpsp"
+                  (fontsloth-shape--gpos-feature-tags '(("cpsp" . t)))))
+  (should (equal '("mark" "mkmk" "abvm" "blwm" "curs")
+                 (fontsloth-shape--gpos-feature-tags '(("kern" . nil)))))
+  (should (equal '("mark" "mkmk" "abvm" "blwm" "curs" "kern")
+                 (fontsloth-shape--gpos-feature-tags '(("dist" . nil))))))
+
+(ert-deftest fontsloth-shape-test-gpos-feature-selection ()
+  "User overrides select GPOS lookups without disturbing the defaults."
+  (let* ((font (fontsloth-shape-test--gpos-font
+                '(("mark" . 4) ("cpsp" . 1) ("kern" . 2))))
+         (types (lambda (tags)
+                  (mapcar (lambda (lookup) (alist-get 'lookup-type lookup))
+                          (fontsloth-shape--gpos-feature-lookups
+                           font nil nil
+                           (fontsloth-shape--gpos-feature-tags tags))))))
+    (should (equal '(4 2) (funcall types nil)))
+    (should (equal '(4 1 2) (funcall types '(("cpsp" . t)))))
+    (should (equal '(2) (funcall types '(("mark" . nil)))))
+    (should (equal '(4) (funcall types '(("kern" . nil)))))
+    ;; An unknown tag is enabled but the font registers no such feature.
+    (should (equal '(2) (funcall types '(("mark" . nil)
+                                         ("zzzz" . t)))))))
+
 (ert-deftest fontsloth-shape-test-feature-tags ()
   "Defaults and overrides decide which feature tags are enabled."
   (should (fontsloth-shape-feature-enabled-p "liga" nil))

@@ -105,9 +105,10 @@ to happen, please let me know.
 + Vertical metrics tables (and vertical text layout)
 + All possible cmap tables for char-code to glyph-id mappings
 + Complete coverage of GPOS and GSUB for every script and language.
-  GPOS FeatureVariations, GPOS features outside the shaper's fixed tag
-  set, and mark reordering for scripts other than Arabic are not
-  implemented.
+  GPOS FeatureVariations and mark reordering for scripts other than
+  Arabic are not implemented.  GPOS features outside the shaper's
+  default tag set can be enabled through the `feature-tags' alist.
+  `fontsloth-shape-default-gpos-feature-tags' lists the defaults.
 + HVAR LSB/RSB deltas, MVAR, VVAR, and other metric variation tables
 + Allow custom per font family sets of additional char-code -> glyph mappings
   that derive new glyph outlines not in a font from those already
@@ -319,6 +320,27 @@ raster request. To outline every mapped glyph during loading instead:
                                               :px 35.0 :font-index 0))
     (fontsloth-layout-finalize layout))
 #+end_src
+
+** Shaping feature tags
+`fontsloth-shape-glyphs' and `fontsloth-layout-text-style-feature-tags'
+take an alist of `(TAG . VALUE)' overrides applied to GSUB and GPOS
+alike.  A value of t or a positive integer enables the tag (the integer
+selects an alternate for alternate substitutions), and nil or 0
+disables it.  Tags without an entry keep their default state.
+
+GSUB defaults depend on the script: `fontsloth-shape-default-feature-tags',
+`fontsloth-shape-arabic-feature-tags', or the Indic or USE stage lists.
+GPOS enables `mark', `mkmk', `abvm', `blwm', and `curs', plus `kern'
+and `dist' unless `kern' is disabled.  Further GPOS features can be
+opted into individually:
+
+#+begin_src emacs-lisp
+  ;; enable small capitals and proportional alternate widths, no kerning
+  (fontsloth-shape-glyphs font text nil nil
+                          '(("cpsp" . t) ("palt" . t) ("kern" . nil)))
+#+end_src
+
+The defaults are listed in `fontsloth-shape-default-gpos-feature-tags'.
 
 ** Font fallback and missing glyphs
 Text styles can provide an ordered fallback list with
