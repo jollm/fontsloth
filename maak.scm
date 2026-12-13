@@ -102,7 +102,7 @@ are re-run for every source file."
     (lambda () (clean))))
 
 (define (benchmark . fonts)
-  "Byte-compile, then run the load/outline/raster benchmark on FONTS.
+  "Byte-compile, then run the load/outline/shape/raster benchmark on FONTS.
 With no fonts, use the checked-in fixtures plus FONTSLOTH_BENCH_FONT.
 Byte-compiling is important: interpreted closures dominate the
 outlining measurements and are not representative of installed use."

@@ -72,6 +72,22 @@ EUSER-DATA expected user data"
     (should (equal char-data echar-data))
     (should (equal user-data euser-data))))
 
+(defun fontsloth-layout-test--shaped-position (font text glyph-id)
+  "Return the final layout position for GLYPH-ID in TEXT.
+The layout runs at the font's own units-per-em, so shaping offsets and
+advances apply unscaled."
+  (let ((layout (fontsloth-layout-create))
+        (px (fontsloth-font-units-per-em font)))
+    (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+    (fontsloth-layout-append
+     layout (list font)
+     (fontsloth-layout-text-style-create
+      :text text :px px :font-index 0 :horizontal-kern? t))
+    (cl-find glyph-id (fontsloth-layout-finalize layout)
+             :key (lambda (position)
+                    (fontsloth-layout-glyph-raster-config-glyph-id
+                     (fontsloth-layout-glyph-position-key position))))))
+
 (ert-deftest fontsloth-layout-test-simple ()
   "Simple hello world test for layout."
   (skip-unless (f-exists-p fontsloth-layout-test--font))
@@ -801,8 +817,82 @@ already apply GPOS kerning."
       (should (= 1 (fontsloth-layout-glyph-position-bidi-level
                     (nth 1 mixed)))))))
 
+(ert-deftest fontsloth-layout-test-shaping-offsets ()
+  "Shaped mark and base offsets reach the final glyph positions.
+`مَ' gives the fatha dx 101 and dy -76, and `र्क' gives its second glyph
+dx -221.  At units-per-em scale layout must place each glyph at its
+outline offset plus the shaped offset."
+  (let ((arabic (fontsloth-test--fixture-font
+                 "NotoSansArabic-Regular-subset.otf")))
+    (skip-unless (f-exists-p arabic))
+    (let* ((font (fontsloth-load-font arabic :cache 'bypass))
+           (px (fontsloth-font-units-per-em font))
+           (text "مَ")
+           (shaped (fontsloth-shape-glyphs font text nil nil nil))
+           (base-id (fontsloth-shape-glyph-glyph-id (car shaped)))
+           (fatha (cl-find 208 shaped
+                           :key #'fontsloth-shape-glyph-glyph-id))
+           (position (fontsloth-layout-test--shaped-position
+                      font text 208))
+           (base-position (fontsloth-layout-test--shaped-position
+                           font text base-id))
+           (metrics (fontsloth-font-metrics font 208 px))
+           (base-metrics (fontsloth-font-metrics font base-id px)))
+      (should fatha)
+      (should (= base-id 64))
+      (should (= 101 (fontsloth-shape-glyph-x-offset fatha)))
+      (should (= -76 (fontsloth-shape-glyph-y-offset fatha)))
+      (should position)
+      (should base-position)
+      ;; The line baseline cancels in the difference, so this pins the
+      ;; shaped dy rather than the line's own vertical shift.
+      (should (= (- (fontsloth-layout-glyph-position-y position)
+                    (fontsloth-layout-glyph-position-y base-position))
+                 (- (+ (fontsloth-metrics-ymin metrics) -76)
+                    (fontsloth-metrics-ymin base-metrics))))
+      (should (= (+ (fontsloth-metrics-xmin metrics) 101)
+                 (fontsloth-layout-glyph-position-x-offset position)))))
+  (let ((devanagari (fontsloth-test--fixture-font
+                     "NotoSansDevanagari-Regular-subset.otf")))
+    (skip-unless (f-exists-p devanagari))
+    (let* ((font (fontsloth-load-font devanagari :cache 'bypass))
+           (px (fontsloth-font-units-per-em font))
+           (shaped (fontsloth-shape-glyphs font "र्क" "deva" nil nil))
+           (mark (cl-find 145 shaped
+                          :key #'fontsloth-shape-glyph-glyph-id))
+           (position (fontsloth-layout-test--shaped-position
+                      font "र्क" 145))
+           (metrics (fontsloth-font-metrics font 145 px)))
+      (should mark)
+      (should (= -221 (fontsloth-shape-glyph-x-offset mark)))
+      (should position)
+      (should (= (+ (fontsloth-metrics-xmin metrics) -221)
+                 (fontsloth-layout-glyph-position-x-offset position))))))
+
+(ert-deftest fontsloth-layout-test-shaping-advance ()
+  "A shaped advance adjustment reaches the layout glyph's advance.
+`हिन्दी' shortens one glyph by 49 units.  At units-per-em scale the
+layout advance is the font advance plus that adjustment."
+  (let ((path (fontsloth-test--fixture-font
+               "NotoSansDevanagari-Regular-subset.otf")))
+    (skip-unless (f-exists-p path))
+    (let* ((font (fontsloth-load-font path :cache 'bypass))
+           (px (fontsloth-font-units-per-em font))
+           (text "हिन्दी")
+           (shaped (fontsloth-shape-glyphs font text "deva" nil nil))
+           (adjusted (cl-find-if
+                      (lambda (glyph)
+                        (/= 0 (fontsloth-shape-glyph-x-advance glyph)))
+                      shaped))
+           (glyph-id (fontsloth-shape-glyph-glyph-id adjusted))
+           (position (fontsloth-layout-test--shaped-position
+                      font text glyph-id))
+           (metrics (fontsloth-font-metrics font glyph-id px)))
+      (should adjusted)
+      (should position)
+      (should (= (+ (round (fontsloth-metrics-advance-width metrics))
+                    (fontsloth-shape-glyph-x-advance adjusted))
+                 (fontsloth-layout-glyph-position-advance position))))))
+
 (provide 'fontsloth-layout-test)
-
-
-
 ;;; fontsloth-layout-test.el ends here

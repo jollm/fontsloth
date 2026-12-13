@@ -463,14 +463,19 @@ maak benchmark
 
 # explicit paths
 maak benchmark -- test/fonts/fontsloth-test.ttf /path/to/font.ttf
+
+# shape each case more times (default 10)
+FONTSLOTH_BENCH_SHAPE_REPEAT=20 maak benchmark
 #+end_src
 
 =maak benchmark= byte-compiles the sources first, then reports wall
 time, approximate bytes allocated, and retained heap for parsing,
-high-level loading/outlining, and two raster passes. Byte-compilation
-matters: interpreted closures can dominate outline measurements.
-=maak test= is for correctness. The benchmark is for before/after
-measurements. The captured eager baseline is in
+high-level loading/outlining, a shaping pass, and two raster passes.
+The shaping pass shapes every golden text written for the font (or a
+short Latin sample for fonts without goldens), repeated
+=FONTSLOTH_BENCH_SHAPE_REPEAT= times.  Byte-compilation matters:
+interpreted closures can dominate outline measurements.  =maak test= is
+for correctness.  The benchmark is for before/after measurements. The captured eager baseline is in
 [[file:benchmarks/baseline.org][benchmarks/baseline.org]], the first lazy-outline results are in
 [[file:benchmarks/lazy-outline.org][benchmarks/lazy-outline.org]], the glyf bindat allocation results are
 in [[file:benchmarks/bindat-glyf.org][benchmarks/bindat-glyf.org]], and the GPOS/CFF results are in

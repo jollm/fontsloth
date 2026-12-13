@@ -34,6 +34,7 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'fontsloth)
+(require 'fontsloth-shape)
 
 (defconst benchmark--sizes
   [16 8 8 48 1 56 32]
@@ -78,6 +79,38 @@ Emacs; the retained-heap figure comes from `garbage-collect' directly.")
   (let ((value (getenv name)))
     (if value (string-to-number value) default)))
 
+(defconst benchmark--root
+  (expand-file-name ".." (file-name-directory (or load-file-name
+                                                  buffer-file-name)))
+  "Repository root, for the shaping goldens.")
+
+(defvar fontsloth-shape-hb-test--goldens nil
+  "Golden cases loaded from test/data/shaping-golden.el.")
+
+(let ((goldens (expand-file-name "test/data/shaping-golden.el"
+                                 benchmark--root)))
+  (when (file-exists-p goldens)
+    (load goldens nil t)))
+
+(defconst benchmark--fallback-shape-texts '("Hello" "AV" "office")
+  "Texts shaped for a font that has no golden cases.")
+
+(defun benchmark--shape-texts (path)
+  "Return the texts to shape for the font at PATH.
+Golden texts exercise the font's own script; a font without goldens
+falls back to a short Latin sample."
+  (let ((name (file-name-nondirectory path)))
+    (or (delete-dups
+         (cl-loop for golden in fontsloth-shape-hb-test--goldens
+                  when (equal name (plist-get golden :font))
+                  collect (plist-get golden :text)))
+        benchmark--fallback-shape-texts)))
+
+(defun benchmark--shape-pass (font texts)
+  "Shape TEXTS with FONT, discarding the results."
+  (dolist (text texts)
+    (fontsloth-shape-glyphs font text nil nil nil)))
+
 (defun benchmark--raster-pass (font code-points px)
   "Rasterize CODE-POINTS from FONT at PX, discarding the results."
   (dolist (code-point code-points)
@@ -115,6 +148,15 @@ Emacs; the retained-heap figure comes from `garbage-collect' directly.")
                         (benchmark--measure
                          (lambda ()
                            (fontsloth-font-all-glyphs font)))))
+    (let* ((texts (benchmark--shape-texts path))
+           (repeat (max 1 (benchmark--env-number
+                           "FONTSLOTH_BENCH_SHAPE_REPEAT" 10))))
+      (princ (format "  shape-texts=%d repeat=%d\n" (length texts) repeat))
+      (benchmark--print "shape"
+                        (benchmark--measure
+                         (lambda ()
+                           (dotimes (_ repeat)
+                             (benchmark--shape-pass font texts))))))
     (let* ((all-code-points (fontsloth-font-code-points font))
            (limit (benchmark--env-number "FONTSLOTH_BENCH_RASTER_LIMIT"
                                          (length all-code-points)))

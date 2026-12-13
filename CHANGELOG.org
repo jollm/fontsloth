@@ -383,6 +383,13 @@
   Type-5 formats 1, 2, and 3 match input sequences, classes, or
   coverages.  type-8 walks the sequence from the end and matches
   backtrack and lookahead coverages before replacing the covered glyph.
+- `scripts/benchmark.el` gains a shaping pass.  It shapes each golden
+  text for the font (falling back to a short Latin sample), repeated
+  `FONTSLOTH_BENCH_SHAPE_REPEAT` times, and reports wall time,
+  allocation, and retained heap alongside the load and raster passes.
+- End-to-end layout tests assert that shaped offsets and advances reach
+  final glyph positions: mark dx/dy on Arabic, a base dx on Devanagari,
+  and a shaped advance adjustment.
 - `scripts/gpos-offset-survey.el` and `maak gpos-survey` audit the GPOS
   offsets and advances for every shaping golden case against hb-shape.
   The committed goldens record only glyph ids and clusters, so this is
