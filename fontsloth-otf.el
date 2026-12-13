@@ -889,6 +889,8 @@ COLL-INDEX selects a face when BYTES is a font collection."
                  (bindat-get-field header+table-props 'table-props))))
     (cl-flet ((unpack-table (tag spec &optional local-offset)
                 (let ((props (gethash tag props)))
+                  (unless props
+                    (error "Fontsloth-otf: font has no %s table" tag))
                   (bindat-unpack spec (fontsloth-woff--maybe-decompress-table
                                        props fontsloth-otf--current-font-bytes)
                                  (+ (or local-offset 0)

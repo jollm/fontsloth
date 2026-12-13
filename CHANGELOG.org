@@ -65,6 +65,17 @@
   are declared in does not survive.  The topographical group has no
   joining-form masks yet, so a script that needs it does not belong in
   `fontsloth-shape-use-scripts`.
+- Font loading no longer dies on optional CFF fields, and a missing
+  table says so.  `fontsloth-otf--parse-tables` signals "font has no X
+  table" instead of `wrong-type-argument number-or-marker-p nil` from
+  `(+ 0 nil)` when a directory entry is absent, CFF `Charset` defaults to
+  ISOAdobe when the Top DICT omits it (the spec makes it optional), and a
+  Private DICT without `Subrs` is parsed as having no local subroutines
+  instead of adding `nil` to the Private DICT offset.  Noto Sans
+  Sundanese now loads, and the small Lepcha, Saurashtra and Tai Le
+  subsets parse again.  Noto Sans Newa's subset still fails with
+  `args-out-of-range' inside the CFF charstring data, so Newa stays
+  mapped out of `fontsloth-shape-use-scripts'.
 - Sixteen USE scripts now route through the complex shaper with no new
   rules: `tibt', `java', `bali', `batk', `bugi', `lepc', `saur', `talu',
   `gran', `newa', `soyo', `zanb', `cakm', `tavt', `sylo', and `tale'

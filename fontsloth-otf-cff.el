@@ -395,7 +395,7 @@ Using strings avoids constructing a bindat type for every char string."
                        fontsloth-otf-cff-charset-expert)
                       ((pred (eq fontsloth-otf-cff-charset-expert-subset))
                        fontsloth-otf-cff-charset-expert-subset)
-                      ('nil fontsloth-otf-cff-charset-iso-adobe)
+                      ((pred null) fontsloth-otf-cff-charset-iso-adobe)
                       (offset
                        (fontsloth-otf-cff-parse-charset
                         num-glyphs bindat-raw (+ table-start offset)))))
@@ -411,7 +411,11 @@ Using strings avoids constructing a bindat type for every char string."
                                (aset data i (aref bindat-raw (+ start i))))
                              (fontsloth-otf-cff1--parse-private-dict data))))
                    (local-subrs-offset
-                    unit (when private-dict
+                    unit (when (and private-dict
+                                    (alist-get 'local-subrs-offset private-dict))
+                           ;; A Private DICT need not carry Subrs: the
+                           ;; offset is optional and its absence means the
+                           ;; font has no local subroutines.
                            (+ (car private-dict-range)
                               (alist-get 'local-subrs-offset private-dict))))
                    (local-subrs type
