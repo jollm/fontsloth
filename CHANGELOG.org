@@ -1,15 +1,10 @@
 #+TITLE: Changelog
 #+OPTIONS: toc:nil ^:{}
 
-* 0.22.0
+* 0.23.0
 
 ** Added
 
-- Complete `kern` table parsing (`fontsloth-otf-kern--parse`): version 0
-  and version 1 headers, all subtables, and formats 0, 2, and 3.
-  Unsupported subtable formats are retained as raw payloads without
-  mappings.  Normal font loading now uses the new parser, while the
-  legacy `fontsloth-otf-kern-spec` remains available.
 - GSUB type-5 ContextSubst (formats 1, 2, and 3) and type-8
   ReverseChainSingleSubst parsing, including chain rule/rule-set tables
   and lookup-record arrays.  Both are wired into the lookup list and
@@ -354,15 +349,6 @@
   `scripts/generate-rtl-golden.el`, record fontsloth layout's own
   (glyph-id logical-index bidi-level) rows for RTL and LTR cases and are
   checked by `fontsloth-layout-rtl-test.el`.
-- Per-character font fallback through
-  `fontsloth-layout-text-style-fallback-font-indices`.  Each character
-  uses the first font in the primary-plus-fallback list with a real
-  glyph. Line metrics and baseline remain those of the primary font.
-- `fontsloth-font-has-glyph-p` for checking real glyph coverage.  Glyph
-  id 0 (`.notdef`) does not count as coverage.
-- A `placeholder-character` option for `fontsloth-layout-text-style`.
-  Missing glyphs are omitted by default. A configured placeholder is
-  positioned as a missing glyph and never treated as real coverage.
 - A `feature-tags` alist option for `fontsloth-layout-text-style`, for
   enabling or disabling OpenType features by tag, e.g.
   `(("liga" . t) ("calt" . t) ("ss01" . nil))`.
@@ -397,12 +383,6 @@
   Type-5 formats 1, 2, and 3 match input sequences, classes, or
   coverages.  type-8 walks the sequence from the end and matches
   backtrack and lookahead coverages before replacing the covered glyph.
-- `fontsloth-font-identity`, a stable identity incorporating source
-  hash, TTC collection index, variation coordinates, and glyph scale.
-- `fontsloth-layout-glyph-position-font-index`, recording which font
-  supplied each positioned glyph.
-- Tests for fallback ordering, fallback misses, primary preference,
-  fallback placeholders, and invalid fallback indices.
 - `scripts/gpos-offset-survey.el` and `maak gpos-survey` audit the GPOS
   offsets and advances for every shaping golden case against hb-shape.
   The committed goldens record only glyph ids and clusters, so this is
@@ -436,20 +416,6 @@
   records the cluster of its first source character in
   `logical-index`.  Line breaking, fallback, and kerning are unchanged
   when text shapes to one glyph per character.
-- Layout resolves the font per character rather than once per text run.
-  Kerning is applied only between glyphs from the same font, and
-  fallback advances participate in line wrapping.
-- Linebreak processing is independent of glyph availability.  Missing
-  characters still advance linebreak state and can introduce hard or
-  soft break opportunities.
-- Raster keys use `fontsloth-font-identity` instead of the source-only
-  font hash.  Distinct TTC faces, variation settings, and scales no
-  longer share raster cache entries.
-- **Breaking:** `fontsloth-layout-glyph-raster-config` replaces its
-  `font-hash` slot with `font-identity`.  Callers that construct this
-  struct directly or read `font-hash` must update.  The known consumer
-  does neither, so this is an accepted pre-1.0 break.
-- Wrapped lines now use the primary font's ascent and new-line size.
 
 ** Fixed
 
@@ -517,10 +483,6 @@
 - GPOS class pair kerning indexes `ClassDef` format 1 (start glyph plus
   class array), which fonts such as DejaVu use for both class
   definitions.  Those subtables previously contributed no pairs at all.
-- `fontsloth-layout-finalize` no longer duplicates glyphs across
-  multiple lines.
-- Layout linebreak indices use the live glyph count instead of a stale
-  local value.
 - Shaped glyphs that share a source cluster are all emitted.  The layout
   unit map no longer overwrites them.
 - GSUB chain-context parsing tolerates zero or out-of-range rule-set and
@@ -549,6 +511,55 @@
   connector rules therefore re-fired on the same connector
   (`r150` -> `r400` -> `r550` -> `r700`) and its trailing-connector
   cleanup never ran.
+
+* 0.22.0
+
+** Added
+
+- Complete `kern` table parsing (`fontsloth-otf-kern--parse`): version 0
+  and version 1 headers, all subtables, and formats 0, 2, and 3.
+  Unsupported subtable formats are retained as raw payloads without
+  mappings.  Normal font loading now uses the new parser, while the
+  legacy `fontsloth-otf-kern-spec` remains available.
+- Per-character font fallback through
+  `fontsloth-layout-text-style-fallback-font-indices`.  Each character
+  uses the first font in the primary-plus-fallback list with a real
+  glyph. Line metrics and baseline remain those of the primary font.
+- `fontsloth-font-has-glyph-p` for checking real glyph coverage.  Glyph
+  id 0 (`.notdef`) does not count as coverage.
+- A `placeholder-character` option for `fontsloth-layout-text-style`.
+  Missing glyphs are omitted by default. A configured placeholder is
+  positioned as a missing glyph and never treated as real coverage.
+- `fontsloth-font-identity`, a stable identity incorporating source
+  hash, TTC collection index, variation coordinates, and glyph scale.
+- `fontsloth-layout-glyph-position-font-index`, recording which font
+  supplied each positioned glyph.
+- Tests for fallback ordering, fallback misses, primary preference,
+  fallback placeholders, and invalid fallback indices.
+
+** Changed
+
+- Layout resolves the font per character rather than once per text run.
+  Kerning is applied only between glyphs from the same font, and
+  fallback advances participate in line wrapping.
+- Linebreak processing is independent of glyph availability.  Missing
+  characters still advance linebreak state and can introduce hard or
+  soft break opportunities.
+- Raster keys use `fontsloth-font-identity` instead of the source-only
+  font hash.  Distinct TTC faces, variation settings, and scales no
+  longer share raster cache entries.
+- **Breaking:** `fontsloth-layout-glyph-raster-config` replaces its
+  `font-hash` slot with `font-identity`.  Callers that construct this
+  struct directly or read `font-hash` must update.  The known consumer
+  does neither, so this is an accepted pre-1.0 break.
+- Wrapped lines now use the primary font's ascent and new-line size.
+
+** Fixed
+
+- `fontsloth-layout-finalize` no longer duplicates glyphs across
+  multiple lines.
+- Layout linebreak indices use the live glyph count instead of a stale
+  local value.
 
 * 0.21.1
 
