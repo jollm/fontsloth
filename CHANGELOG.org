@@ -426,6 +426,16 @@
   entry opts into a tag such as `cpsp', `palt', `halt', `vkrn', or
   `stch', and nil or 0 removes a default.  The same alist configures
   GSUB and GPOS, matching HarfBuzz's user features.
+- Mark reordering now applies to every script, through HarfBuzz's
+  modified combining class table: Hebrew classes 10-26 are permuted into
+  the SBL order, Arabic 27-33 moves shadda ahead of the vowels, Telugu
+  84/91 become 4/5, Thai 103 becomes 3, and Tibetan 130/132 swap through
+  131.  SAKOT and PADMA sort after the vowels and TSA-PHRU before
+  U+0F74.  The sort is stable, and it now runs in the complex-script
+  normalization path as well as the default one.  The Arabic shaper
+  then moves Modifier_Combining_Marks (hamza above and below, small high
+  seen, etc.) to the start of their mark run, as HarfBuzz does, so they
+  are positioned before the vowel they modify.
 
 ** Changed
 

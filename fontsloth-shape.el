@@ -2418,26 +2418,111 @@ HarfBuzz requires before it merges a base and its mark."
                (fontsloth-font-glyph-id font (aref composed 0)))
       (aref composed 0))))
 
+(defconst fontsloth-shape--modified-combining-classes
+  (let ((classes (make-vector 256 0)))
+    (dotimes (class 256)
+      (aset classes class class))
+    ;; HarfBuzz's `_hb_modified_combining_class': only these classes
+    ;; differ from their Unicode value.
+    (dolist (pair '((10 . 22) (11 . 15) (12 . 16) (13 . 17) (14 . 23)
+                    (15 . 18) (16 . 19) (17 . 20) (18 . 21) (19 . 14)
+                    (20 . 24) (21 . 12) (22 . 25) (23 . 13) (24 . 10)
+                    (25 . 11) (26 . 26)
+                    (27 . 28) (28 . 29) (29 . 30) (30 . 31) (31 . 32)
+                    (32 . 33) (33 . 27)
+                    (84 . 4) (91 . 5) (103 . 3)
+                    (130 . 132) (132 . 131)))
+      (aset classes (car pair) (cdr pair)))
+    classes)
+  "HarfBuzz's modified combining class table, indexed by Unicode class.
+Hebrew classes 10-26 are permuted into the SBL Hebrew order, Arabic
+classes 27-33 move shadda (33) ahead of the vowels, Telugu 84 and 91
+become 4 and 5, Thai 103 becomes 3, and Tibetan 130 and 132 swap through
+131.  Every other class maps to itself.")
+
+(defconst fontsloth-shape--arabic-modifier-combining-marks
+  '(#x0654 #x0655 #x0658 #x06DC #x06E3 #x06E7 #x06E8
+    #x08CA #x08CB #x08CD #x08CE #x08CF #x08D3 #x08F3
+    #x10EF4 #x10EF6 #x10EF9)
+  "Unicode Modifier_Combining_Marks HarfBuzz moves to a mark run's front.
+HarfBuzz's Arabic shaper moves these ahead of the other marks so they are
+positioned before the vowel they modify.")
+
 (defun fontsloth-shape--modified-combining-class (character)
   "Return CHARACTER's combining class as HarfBuzz adjusts it.
-Arabic shadda moves ahead of the vowel marks so it sits closest to the
-base, and the vowel mark classes shift up by one to make room for it.
-This is HarfBuzz's `HB_MODIFIED_COMBINING_CLASS_CCC27' family."
-  (pcase (or (get-char-code-property character 'canonical-combining-class) 0)
-    (27 28) (28 29) (29 30) (30 31) (31 32) (32 33) (33 27)
-    (class class)))
+HarfBuzz reorders Hebrew, Arabic, Telugu, Thai, and Tibetan marks through
+`fontsloth-shape--modified-combining-classes', and special-cases three
+characters: SAKOT and PADMA sort after the vowel marks, while TSA-PHRU
+sorts before U+0F74."
+  (pcase character
+    (#x1A60 254)
+    (#x0FC6 254)
+    (#x0F39 127)
+    (_ (aref fontsloth-shape--modified-combining-classes
+             (or (get-char-code-property character
+                                         'canonical-combining-class)
+                 0)))))
 
-(defun fontsloth-shape--reorder-combining-marks (items)
+(defun fontsloth-shape--reorder-arabic-modifier-marks (items)
+  "Return the mark run ITEMS with its Modifier_Combining_Marks first.
+ITEMS is a list of (CHARACTER . SOURCE) conses whose modified combining
+classes are non-zero and already sorted.  HarfBuzz moves the modifier
+combining marks of the ccc-220 group and then those of the ccc-230 group
+to the front of the run, so a hamza above precedes the vowel it combines
+with.  Only a mark run that starts with such a mark is moved, matching
+`reorder_marks_arabic' in HarfBuzz's Arabic shaper.  The moved marks are
+not renumbered (HarfBuzz gives them classes 25 and 26) because nothing
+later in this pipeline consults the class order."
+  (let ((run (vconcat items))
+        (start 0)
+        (index 0))
+    (dolist (class '(220 230))
+      (while (and (< index (length run))
+                  (< (fontsloth-shape--modified-combining-class
+                      (car (aref run index)))
+                     class))
+        (setq index (1+ index)))
+      (when (and (< index (length run))
+                 (= (fontsloth-shape--modified-combining-class
+                     (car (aref run index)))
+                    class))
+        (let ((end index))
+          (while (and (< end (length run))
+                      (= (fontsloth-shape--modified-combining-class
+                          (car (aref run end)))
+                         class)
+                      (memq (car (aref run end))
+                            fontsloth-shape--arabic-modifier-combining-marks))
+            (setq end (1+ end)))
+          (unless (= index end)
+            (let ((moved (cl-subseq run index end)))
+              (setq run (vconcat (cl-subseq run 0 start)
+                                 moved
+                                 (cl-subseq run start index)
+                                 (cl-subseq run end)))
+              (setq start (+ start (length moved))
+                    index end))))))
+    (append run nil)))
+
+(defun fontsloth-shape--reorder-combining-marks (items &optional script)
   "Return ITEMS with each run of combining marks stably sorted.
 ITEMS is a list of (CHARACTER . SOURCE) conses in logical order.  A run
 is the sequence of characters with a non-zero modified combining class.
-HarfBuzz's normalizer sorts each run before shaping, which is what moves
-shadda ahead of its vowel.  SOURCE moves with its character."
+HarfBuzz's normalizer sorts every run for every script, and for SCRIPT
+`arab' the Arabic shaper then moves its Modifier_Combining_Marks to the
+run's start.  SOURCE moves with its character."
   (let (result run)
     (cl-flet ((flush ()
                 (when run
-                  (dolist (entry (cl-stable-sort run #'< :key #'car))
-                    (push (cdr entry) result))
+                  (let ((sorted
+                         (mapcar #'cdr
+                                 (cl-stable-sort (reverse run) #'<
+                                                 :key #'car))))
+                    (dolist (item (if (equal script "arab")
+                                      (fontsloth-shape--reorder-arabic-modifier-marks
+                                       sorted)
+                                    sorted))
+                      (push item result)))
                   (setq run nil))))
       (dolist (item items)
         (let ((class (fontsloth-shape--modified-combining-class (car item))))
@@ -2454,7 +2539,7 @@ A character the font cannot map is split into the parts of its canonical
 decomposition when the font maps all of them, and a base plus a following
 mark are composed back when the font maps the composed character, which
 is what HarfBuzz's composed-diacritics normalization does.  Mark runs
-are reordered for SCRIPT the way HarfBuzz normalizes them, before
+are reordered for every script the way HarfBuzz normalizes them, before
 composition.  SOURCE-OF maps each index of the result to the original
 text."
   (let (characters sources)
@@ -2463,9 +2548,7 @@ text."
         (push part characters)
         (push index sources)))
     (let* ((pairs (cl-mapcar #'cons (nreverse characters) (nreverse sources)))
-           (pairs (if (equal script "arab")
-                      (fontsloth-shape--reorder-combining-marks pairs)
-                    pairs))
+           (pairs (fontsloth-shape--reorder-combining-marks pairs script))
            (result nil)
            (result-sources nil)
            (remaining (mapcar #'car pairs))
@@ -2506,9 +2589,10 @@ Two-part Indic vowel signs are single code points that render as a left
 and a right glyph, so they are split into their canonical parts.  A
 character the font cannot map is split as well.  USE scripts split their
 two-part vowel signs the way the USE shaper does.  See
-`fontsloth-shape--use-decompositions'.  SOURCE-OF maps each index of the
-result back to the original text, which keeps clusters pointing at the
-source."
+`fontsloth-shape--use-decompositions'.  Mark runs are then reordered for
+SCRIPT the way HarfBuzz's normalizer sorts them.  SOURCE-OF maps each
+index of the result back to the original text, which keeps clusters
+pointing at the source."
   (let ((use? (and (member script fontsloth-shape-use-scripts) t))
         characters source-of)
     (dotimes (character-index (length text))
@@ -2521,8 +2605,12 @@ source."
         (dolist (part (or parts (list character)))
           (push part characters)
           (push character-index source-of))))
-    (cons (apply #'string (nreverse characters))
-          (vconcat (nreverse source-of)))))
+    (let ((pairs (fontsloth-shape--reorder-combining-marks
+                  (cl-mapcar #'cons (nreverse characters)
+                             (nreverse source-of))
+                  script)))
+      (cons (apply #'string (mapcar #'car pairs))
+            (vconcat (mapcar #'cdr pairs))))))
 
 (defun fontsloth-shape--indic-syllables (text)
   "Return the syllable ranges of TEXT as a list of (START . END).

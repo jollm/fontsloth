@@ -93,6 +93,37 @@ can hold the same glyph twice."
                (and (= (cadr a) (cadr b))
                     (< (caddr a) (caddr b)))))))
 
+(ert-deftest fontsloth-shape-gpos-test-arabic-modifier-mark-order ()
+  "A Modifier_Combining_Mark is positioned ahead of the vowel it modifies.
+`بَٔ' is beh plus fatha plus hamza above.  HarfBuzz normalizes the mark
+run to hamza above then fatha, and the resulting anchors are what it
+positions: glyph 208 dx 313 dy 56, glyph 176 dx 357 dy -220, and glyph
+186 dx 410 dy -23.  Without the reorder the hamza stacks on the fatha,
+so these offsets catch the reordering, which glyph ids and clusters
+cannot see."
+  (skip-unless (executable-find "hb-shape"))
+  (let ((path (fontsloth-test--fixture-font
+               "NotoSansArabic-Regular-subset.otf")))
+    (skip-unless (file-exists-p path))
+    (let* ((font (fontsloth-load-font path :cache 'bypass))
+           (text "بَٔ")
+           (hb (fontsloth-shape-gpos-test--hb-offsets path text))
+           (ours (cl-loop for glyph in (fontsloth-shape-glyphs
+                                        font text nil nil nil)
+                          when (or (/= 0 (fontsloth-shape-glyph-x-offset
+                                          glyph))
+                                   (/= 0 (fontsloth-shape-glyph-y-offset
+                                          glyph)))
+                          collect (list (fontsloth-shape-glyph-glyph-id glyph)
+                                        (fontsloth-shape-glyph-x-offset glyph)
+                                        (fontsloth-shape-glyph-y-offset glyph)))))
+      (should (equal '((176 357 -220) (186 410 -23) (208 313 56))
+                     (cl-stable-sort ours
+                                    #'fontsloth-shape-gpos-test--row-less-p)))
+      (should (equal (cl-stable-sort hb #'fontsloth-shape-gpos-test--row-less-p)
+                     (cl-stable-sort ours
+                                    #'fontsloth-shape-gpos-test--row-less-p))))))
+
 (ert-deftest fontsloth-shape-gpos-test-cursive-anchors ()
   "Cursive attachment offsets agree with hb-shape.
 `بب' is a cursive pair: hb-shape reports dx 387, dy -23 for one beh and

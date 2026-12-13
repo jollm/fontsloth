@@ -72,12 +72,13 @@ to happen, please let me know.
   chain-contextual, and reverse-chain substitutions.  GPOS single, pair,
   cursive, mark-to-base, mark-to-ligature, mark-to-mark, and contextual
   positioning.  Script itemization, Arabic joining, Indic and USE feature
-  stages and reordering, Arabic mark reordering, ligature ids and
-  components, lookup flags with GDEF mark filtering, and GPOS device
-  tables: hinting deltas when a pixels-per-em is given, and
-  variation-index deltas from GDEF's ItemVariationStore.  Entry point:
-  `fontsloth-shape-glyphs'.  Layout applies the resulting offsets and
-  advances.
+  stages and reordering, mark reordering by modified combining class for
+  every script (including HarfBuzz's Arabic Modifier_Combining_Mark
+  pass), ligature ids and components, lookup flags with GDEF mark
+  filtering, and GPOS device tables: hinting deltas when a pixels-per-em
+  is given, and variation-index deltas from GDEF's ItemVariationStore.
+  Entry point: `fontsloth-shape-glyphs'.  Layout applies the resulting
+  offsets and advances.
 + kerning (as of 0.15.1)
   `kern` table version 0 and version 1 headers, all subtables, and
   formats 0, 2, and 3 are parsed as of 0.22.0.  Unsupported subtable
@@ -105,10 +106,9 @@ to happen, please let me know.
 + Vertical metrics tables (and vertical text layout)
 + All possible cmap tables for char-code to glyph-id mappings
 + Complete coverage of GPOS and GSUB for every script and language.
-  GPOS FeatureVariations and mark reordering for scripts other than
-  Arabic are not implemented.  GPOS features outside the shaper's
-  default tag set can be enabled through the `feature-tags' alist.
-  `fontsloth-shape-default-gpos-feature-tags' lists the defaults.
+  GPOS FeatureVariations are not implemented.  GPOS features outside the
+  shaper's default tag set can be enabled through the `feature-tags'
+  alist.  `fontsloth-shape-default-gpos-feature-tags' lists the defaults.
 + HVAR LSB/RSB deltas, MVAR, VVAR, and other metric variation tables
 + Allow custom per font family sets of additional char-code -> glyph mappings
   that derive new glyph outlines not in a font from those already

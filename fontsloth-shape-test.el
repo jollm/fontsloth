@@ -1152,16 +1152,80 @@ mark that follows a base does not attach to an earlier mark across it."
     (should-not (fontsloth-shape--previous-mark glyphs 2))
     (should-not (fontsloth-shape--previous-mark glyphs 0))))
 
+(ert-deftest fontsloth-shape-test-modified-combining-classes ()
+  "The modified combining classes match HarfBuzz's table.
+One representative per remapped run, including the classes HarfBuzz
+leaves alone, plus the three code points special-cased before the table."
+  (should (= 22 (fontsloth-shape--modified-combining-class ?\u05B0)))
+  (should (= 23 (fontsloth-shape--modified-combining-class ?\u05B4)))
+  (should (= 12 (fontsloth-shape--modified-combining-class ?\u05BC)))
+  (should (= 26 (fontsloth-shape--modified-combining-class ?\uFB1E)))
+  (should (= 28 (fontsloth-shape--modified-combining-class ?\u064B)))
+  (should (= 31 (fontsloth-shape--modified-combining-class ?\u064E)))
+  (should (= 27 (fontsloth-shape--modified-combining-class ?\u0651)))
+  (should (= 34 (fontsloth-shape--modified-combining-class ?\u0652)))
+  (should (= 35 (fontsloth-shape--modified-combining-class ?\u0670)))
+  (should (= 36 (fontsloth-shape--modified-combining-class ?\u0711)))
+  (should (= 4 (fontsloth-shape--modified-combining-class ?\u0C55)))
+  (should (= 5 (fontsloth-shape--modified-combining-class ?\u0C56)))
+  (should (= 3 (fontsloth-shape--modified-combining-class ?\u0E38)))
+  (should (= 107 (fontsloth-shape--modified-combining-class ?\u0E48)))
+  (should (= 118 (fontsloth-shape--modified-combining-class ?\u0EB8)))
+  (should (= 122 (fontsloth-shape--modified-combining-class ?\u0EC8)))
+  (should (= 129 (fontsloth-shape--modified-combining-class ?\u0F71)))
+  (should (= 132 (fontsloth-shape--modified-combining-class ?\u0F72)))
+  (should (= 131 (fontsloth-shape--modified-combining-class ?\u0F74)))
+  (should (= 254 (fontsloth-shape--modified-combining-class ?\u1A60)))
+  (should (= 254 (fontsloth-shape--modified-combining-class ?\u0FC6)))
+  (should (= 127 (fontsloth-shape--modified-combining-class ?\u0F39))))
+
 (ert-deftest fontsloth-shape-test-reorder-combining-marks ()
-  "Shadda sorts ahead of its vowel, carrying its source index along.
-HarfBuzz normalizes Arabic mark runs with shadda (ccc 33) moved ahead of
-the vowel marks, so the shadda ends up closest to the base."
+  "Mark runs sort by modified class for every script, stably.
+Shadda sorts ahead of its vowel, carrying its source index along.  Two
+marks with the same class keep their relative order, and a base ends the
+run so marks on either side of it never compare."
   (should (= 27 (fontsloth-shape--modified-combining-class ?\u0651)))
   (should (= 31 (fontsloth-shape--modified-combining-class ?\u064E)))
   (should (= 220 (fontsloth-shape--modified-combining-class ?\u0323)))
   (let ((items (list (cons ?\u0628 0) (cons ?\u064E 1) (cons ?\u0651 2))))
     (should (equal (list (cons ?\u0628 0) (cons ?\u0651 2) (cons ?\u064E 1))
+                   (fontsloth-shape--reorder-combining-marks items))))
+  ;; Patah 20, sheva 22, dagesh 12: the sort is not the identity.
+  (let ((items (list (cons ?\u05D0 0) (cons ?\u05B7 1)
+                     (cons ?\u05B0 2) (cons ?\u05BC 3))))
+    (should (equal (list (cons ?\u05D0 0) (cons ?\u05BC 3)
+                         (cons ?\u05B7 1) (cons ?\u05B0 2))
+                   (fontsloth-shape--reorder-combining-marks items))))
+  ;; Equal modified classes are a stable sort.
+  (let ((items (list (cons ?a 0) (cons ?\u0301 1) (cons ?\u0300 2))))
+    (should (equal items (fontsloth-shape--reorder-combining-marks items))))
+  ;; A base flushes the run: cedilla (202) after the second base sorts
+  ;; before acute (230) within its own run only.
+  (let ((items (list (cons ?a 0) (cons ?\u0301 1)
+                     (cons ?b 2) (cons ?\u0327 3))))
+    (should (equal items (fontsloth-shape--reorder-combining-marks items))))
+  (let ((items (list (cons ?b 0) (cons ?\u0301 1) (cons ?\u0327 2))))
+    (should (equal (list (cons ?b 0) (cons ?\u0327 2) (cons ?\u0301 1))
                    (fontsloth-shape--reorder-combining-marks items)))))
+
+(ert-deftest fontsloth-shape-test-reorder-arabic-modifier-marks ()
+  "Arabic modifier combining marks move to the start of their run.
+HarfBuzz moves a Modifier_Combining_Mark ahead of the vowel it modifies,
+so the hamza above is positioned before the fatha instead of stacking on
+top of it.  The ccc-220 marks move before the ccc-230 ones."
+  (let ((items (list (cons ?\u0628 0) (cons ?\u064E 1)
+                     (cons ?\u0654 2))))
+    (should (equal (list (cons ?\u0628 0) (cons ?\u0654 2)
+                         (cons ?\u064E 1))
+                   (fontsloth-shape--reorder-combining-marks items "arab"))))
+  (should (equal (list (cons ?\u0655 1) (cons ?\u0654 2) (cons ?\u064E 0))
+                 (fontsloth-shape--reorder-arabic-modifier-marks
+                  (list (cons ?\u064E 0) (cons ?\u0655 1)
+                        (cons ?\u0654 2)))))
+  ;; A ccc-220 mark that is not a Modifier_Combining_Mark stays put.
+  (let ((items (list (cons ?\u064E 0) (cons ?\u0323 1))))
+    (should (equal items
+                   (fontsloth-shape--reorder-arabic-modifier-marks items)))))
 
 (ert-deftest fontsloth-shape-test-mark-to-ligature-attachment ()
   "Attach a mark to the matching ligature component with a type-5 lookup."
