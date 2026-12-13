@@ -75,6 +75,20 @@
       ;; Loading explicitly must not leak into the dynamic context.
       (should (eq fontsloth-otf--current-tables before)))))
 
+(ert-deftest fontsloth-otf-font-test-fixtures-load ()
+  "Every committed fixture must load.
+Load-time parser bugs surface here with the file name attached: a pruned
+table that is read past its bounds, or an optional field treated as
+required.  Shaping and layout tests cannot see those, because they only
+run once a font has loaded."
+  (let ((files (directory-files fontsloth-test--font-directory t
+                                "\\.\\(ttf\\|otf\\|ttc\\|woff\\)\\'")))
+    (should files)
+    (dolist (file files)
+      (let ((font (fontsloth-otf-load-font-data file)))
+        (should (fontsloth-otf-font-p font))
+        (should (> (fontsloth-otf-num-glyphs font) 0))))))
+
 (ert-deftest fontsloth-otf-font-test-outline-explicit ()
   "Check outlining with an explicit font argument."
   (skip-unless (file-exists-p fontsloth-otf-font-test--path))

@@ -253,7 +253,9 @@ see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos
 See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-type-1-single-adjustment-positioning-subtable'"
   (cl-case format
     (1 (bindat-type
-         (offset-base unit bindat-idx)
+         ;; The caller consumed FORMAT, so `bindat-idx' is already two bytes
+         ;; past the subtable start that COVERAGE-OFFSET is measured from.
+         (offset-base unit offset)
          (coverage-offset uint 16)
          (value-format uint 16)
          (value type (fontsloth-otf-typo--make-value-record-spec value-format))
@@ -261,7 +263,7 @@ See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-t
                          (+ offset-base coverage-offset)
                          fontsloth-otf-typo--coverage-spec))))
     (2 (bindat-type
-         (offset-base unit bindat-idx)
+         (offset-base unit offset)
          (coverage-offset uint 16)
          (value-format uint 16)
          (value-count uint 16)
@@ -284,7 +286,10 @@ See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-t
 See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-type-3-cursive-attachment-positioning-subtable'"
   (cl-case format
     (1 (bindat-type
-         (offset-base unit bindat-idx)
+         ;; The caller consumed FORMAT, so `bindat-idx' is already two bytes
+         ;; past the subtable start that the coverage and anchor offsets are
+         ;; measured from.
+         (offset-base unit offset)
          (coverage-offset uint 16)
          (entry-exit-count uint 16)
          (entry-exit-records
