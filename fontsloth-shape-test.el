@@ -165,6 +165,43 @@
     (should (equal '(0 0 1)
                    (mapcar #'fontsloth-shape-glyph-cluster output)))))
 
+(ert-deftest fontsloth-shape-test-multiple-tracking ()
+  "A multiplied glyph records HarfBuzz's MULTIPLIED property.
+Outputs without a ligature id get components 0, 1, 2.  A glyph that
+already belongs to a ligature keeps its ligature properties.  A single
+output is an ordinary replacement and is not multiplied."
+  (let* ((source (fontsloth-shape-glyph-create :glyph-id 1 :cluster 0))
+         (output (fontsloth-shape-apply-multiple-lookup
+                  (list source)
+                  (fontsloth-shape-test--multiple-lookup 1 (vector 7 8 9)))))
+    (should (equal '(7 8 9)
+                   (mapcar #'fontsloth-shape-glyph-glyph-id output)))
+    (should (cl-every #'fontsloth-shape-glyph-multiplied? output))
+    (should (equal '(0 0 0)
+                   (mapcar #'fontsloth-shape-glyph-ligature-id output)))
+    (should (equal '(0 0 0)
+                   (mapcar #'fontsloth-shape-glyph-ligature-components
+                           output)))
+    (should (equal '(0 1 2)
+                   (mapcar #'fontsloth-shape--glyph-lig-comp output))))
+  (let* ((source (fontsloth-shape-glyph-create
+                  :glyph-id 1 :cluster 0 :ligature-id 4
+                  :ligature-component 2))
+         (output (fontsloth-shape-apply-multiple-lookup
+                  (list source)
+                  (fontsloth-shape-test--multiple-lookup 1 (vector 7 8)))))
+    (should (equal '(4 4)
+                   (mapcar #'fontsloth-shape-glyph-ligature-id output)))
+    (should (equal '(2 2)
+                   (mapcar #'fontsloth-shape-glyph-ligature-component
+                           output))))
+  (let* ((source (fontsloth-shape-test--glyph 1 0))
+         (output (fontsloth-shape-apply-multiple-lookup
+                  (list source)
+                  (fontsloth-shape-test--multiple-lookup 1 (vector 7)))))
+    (should (= 1 (length output)))
+    (should-not (fontsloth-shape-glyph-multiplied? (car output)))))
+
 (ert-deftest fontsloth-shape-test-alternate-substitution ()
   "Replace a glyph with the first type-3 alternate."
   (let* ((glyphs (list (fontsloth-shape-test--glyph 1 0)
@@ -1098,6 +1135,85 @@ joining state machine does; a mark that ends a sequence stays unformed."
     (should (= 100 (fontsloth-shape-glyph-x-offset (nth 1 output))))
     (should (= 190 (fontsloth-shape-glyph-y-offset (nth 1 output))))))
 
+(ert-deftest fontsloth-shape-test-multiplied-mark-to-base ()
+  "A mark attaches to the first piece of a multiplied sequence.
+HarfBuzz's MarkBasePos steps past later pieces unless the base table
+covers them.  Here only the first piece (glyph 60) is covered, so the
+mark skips the second piece and takes the first piece's anchor.  A mark
+between the pieces makes the next piece acceptable."
+  (let* ((mark-anchor (list (cons 'x-coord 10) (cons 'y-coord 20)))
+         (base-anchors
+          (vector (list (cons 'x-coord 100) (cons 'y-coord 200))
+                  (list (cons 'x-coord 110) (cons 'y-coord 210))))
+         (subtable (list (cons 'class-count 1)
+                         (cons 'mark-coverage
+                               (fontsloth-shape-test--coverage 50))
+                         (cons 'base-coverage
+                               (fontsloth-shape-test--coverage 60))
+                         (cons 'mark-array
+                               (list (cons 'mark-records
+                                           (vector (list (cons 'mark-class 0))))
+                                     (cons 'anchors (vector mark-anchor))))
+                         (cons 'base-array
+                               (list (cons 'anchors base-anchors)))))
+         (lookup (list (cons 'lookup-type 4)
+                       (cons 'subtables (vector subtable))))
+         (first (fontsloth-shape-glyph-create
+                 :glyph-id 60 :cluster 0 :multiplied? t
+                 :ligature-component 0))
+         (second (fontsloth-shape-glyph-create
+                  :glyph-id 61 :cluster 0 :multiplied? t
+                  :ligature-component 1))
+         (glyphs (list first second (fontsloth-shape-test--glyph 50 0)))
+         (class-def (list (cons 'format 1)
+                          (cons 'start-glyph-id 50)
+                          (cons 'glyph-count 12)
+                          (cons 'class-value-array
+                                (vector 3 0 0 0 0 0 0 0 0 0 1 1))))
+         (fontsloth-shape--gdef (list (cons 'glyph-class-def class-def))))
+    (should (= 0 (fontsloth-shape--apply-mark-to-base-at glyphs 2 lookup)))
+    (should (= 90 (fontsloth-shape-glyph-x-offset (nth 2 glyphs))))
+    (should (= 180 (fontsloth-shape-glyph-y-offset (nth 2 glyphs)))))
+  ;; The same two pieces, with a mark between them and both covered:
+  ;; the search stops at the second piece because it is acceptable.
+  (let* ((mark-anchors
+          (vector (list (cons 'x-coord 10) (cons 'y-coord 20))
+                  (list (cons 'x-coord 10) (cons 'y-coord 20))))
+         (base-anchors
+          (vector (list (cons 'x-coord 100) (cons 'y-coord 200))
+                  (list (cons 'x-coord 110) (cons 'y-coord 210))))
+         (subtable (list (cons 'class-count 1)
+                         (cons 'mark-coverage
+                               (fontsloth-shape-test--coverage 50 52))
+                         (cons 'base-coverage
+                               (fontsloth-shape-test--coverage 60 61))
+                         (cons 'mark-array
+                               (list (cons 'mark-records
+                                           (vector (list (cons 'mark-class 0))
+                                                   (list (cons 'mark-class 0))))
+                                     (cons 'anchors mark-anchors)))
+                         (cons 'base-array
+                               (list (cons 'anchors base-anchors)))))
+         (lookup (list (cons 'lookup-type 4)
+                       (cons 'subtables (vector subtable))))
+         (glyphs (list (fontsloth-shape-glyph-create
+                        :glyph-id 60 :cluster 0 :multiplied? t
+                        :ligature-component 0)
+                       (fontsloth-shape-test--glyph 50 0)
+                       (fontsloth-shape-glyph-create
+                        :glyph-id 61 :cluster 0 :multiplied? t
+                        :ligature-component 1)
+                       (fontsloth-shape-test--glyph 52 0)))
+         (class-def (list (cons 'format 1)
+                          (cons 'start-glyph-id 50)
+                          (cons 'glyph-count 12)
+                          (cons 'class-value-array
+                                (vector 3 0 3 0 0 0 0 0 0 0 1 1))))
+         (fontsloth-shape--gdef (list (cons 'glyph-class-def class-def))))
+    (should (= 2 (fontsloth-shape--apply-mark-to-base-at glyphs 3 lookup)))
+    (should (= 100 (fontsloth-shape-glyph-x-offset (nth 3 glyphs))))
+    (should (= 190 (fontsloth-shape-glyph-y-offset (nth 3 glyphs))))))
+
 (ert-deftest fontsloth-shape-test-clusters-merge-marks ()
   "Combining marks share their base character's cluster."
   (should (equal [0 0 2] (fontsloth-shape--clusters "e\u0301x")))
@@ -1268,6 +1384,71 @@ top of it.  The ccc-220 marks move before the ccc-230 ones."
                   glyphs (list lookup))))
     (should (= 120 (fontsloth-shape-glyph-x-offset (nth 1 output))))
     (should (= 210 (fontsloth-shape-glyph-y-offset (nth 1 output))))))
+
+(ert-deftest fontsloth-shape-test-multiplied-mark-to-ligature ()
+  "A multiplied piece cannot hide the ligature behind it from a mark.
+HarfBuzz's MarkLigPos search steps over a multiplied piece whose ligature
+component is past the first, unless the ligature table covers it.  Here
+glyph 90 is not covered, so the mark reaches ligature 80 and takes its
+last component anchor.  Without the search the mark would stop at 90 and
+find no ligature there."
+  (let* ((mark-anchor (list (cons 'x-coord 10) (cons 'y-coord 20)))
+         (attach (list (cons 'component-count 2)
+                       (cons 'anchors
+                             (vector (list (cons 'x-coord 100)
+                                           (cons 'y-coord 200))
+                                     (list (cons 'x-coord 110)
+                                           (cons 'y-coord 210))))))
+         (subtable (list (cons 'class-count 1)
+                         (cons 'mark-coverage
+                               (fontsloth-shape-test--coverage 50))
+                         (cons 'ligature-coverage
+                               (fontsloth-shape-test--coverage 80))
+                         (cons 'mark-array
+                               (list (cons 'mark-records
+                                           (vector (list (cons 'mark-class 0))))
+                                     (cons 'anchors (vector mark-anchor))))
+                         (cons 'ligature-array
+                               (list (cons 'attachments (vector attach))))))
+         (lookup (list (cons 'lookup-type 5)
+                       (cons 'subtables (vector subtable))))
+         (ligature (fontsloth-shape-glyph-create
+                    :glyph-id 80 :cluster 0 :ligature? t
+                    :ligature-id 5 :ligature-components 2))
+         (piece (fontsloth-shape-glyph-create
+                 :glyph-id 90 :cluster 0 :multiplied? t
+                 :ligature-id 5 :ligature-component 1))
+         (glyphs (list ligature piece (fontsloth-shape-test--glyph 50 0)))
+         (class-def (list (cons 'format 1)
+                          (cons 'start-glyph-id 50)
+                          (cons 'glyph-count 41)
+                          (cons 'class-value-array
+                                (vconcat (list 3) (make-list 29 0)
+                                         (list 2) (make-list 9 0)
+                                         (list 2)))))
+         (fontsloth-shape--gdef (list (cons 'glyph-class-def class-def))))
+    (should (= 0 (fontsloth-shape--apply-mark-to-ligature-at
+                  glyphs 2 lookup)))
+    (should (= 100 (fontsloth-shape-glyph-x-offset (nth 2 glyphs))))
+    (should (= 190 (fontsloth-shape-glyph-y-offset (nth 2 glyphs))))))
+
+(ert-deftest fontsloth-shape-test-multiplied-ligation-components ()
+  "Later pieces of a multiplied sequence add no ligature component.
+HarfBuzz's `get_lig_num_comps_in_ligation' leaves them on the first
+piece's component, so a ligature over the two pieces has one component.
+The new ligature is not multiplied."
+  (let* ((glyphs (list (fontsloth-shape-glyph-create
+                        :glyph-id 1 :cluster 0 :multiplied? t
+                        :ligature-component 0)
+                       (fontsloth-shape-glyph-create
+                        :glyph-id 2 :cluster 0 :multiplied? t
+                        :ligature-component 1)))
+         (output (fontsloth-shape-apply-ligature-lookup
+                  glyphs (fontsloth-shape-test--lookup))))
+    (should (= 1 (length output)))
+    (should (= 9 (fontsloth-shape-glyph-glyph-id (car output))))
+    (should (= 1 (fontsloth-shape-glyph-ligature-components (car output))))
+    (should-not (fontsloth-shape-glyph-multiplied? (car output)))))
 
 (ert-deftest fontsloth-shape-test-ligature-glyph-props ()
   "A ligature and the glyphs it skipped share a ligature id.

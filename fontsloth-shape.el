@@ -72,6 +72,10 @@ Zero for an ordinary glyph and for a mark, whose component is below.")
   (ligature-component 0 :type 'integer
                        :documentation "1-based component this mark belongs to.
 Zero for a ligature base and for an ordinary glyph.")
+  (multiplied? nil :type 'boolean
+               :documentation "Non-nil when a multiple substitution expanded the glyph.
+HarfBuzz's MULTIPLIED glyph property.  GPOS attaches a mark to the first
+piece of such a sequence, not to a later one.")
   (x-advance 0 :type 'number
              :documentation "GPOS pair kerning adjustment, in font units."))
 
@@ -98,6 +102,17 @@ A ligature base itself has no component, matching HarfBuzz's lig_comp."
 One unless GLYPH is a ligature base, matching HarfBuzz's lig_num_comps."
   (let ((components (fontsloth-shape-glyph-ligature-components glyph)))
     (if (> components 0) components 1)))
+
+(defun fontsloth-shape--glyph-lig-num-comps-in-ligation (glyph)
+  "Return the components GLYPH contributes when it joins a ligature.
+A glyph expanded by a multiple substitution contributes one component
+for its first piece and none for the later pieces, so those pieces belong
+to the first piece's component.  HarfBuzz's
+`_hb_glyph_info_get_lig_num_comps_in_ligation'."
+  (if (and (fontsloth-shape-glyph-multiplied? glyph)
+           (> (fontsloth-shape--glyph-lig-comp glyph) 0))
+      0
+    (fontsloth-shape--glyph-lig-num-comps glyph)))
 
 (defun fontsloth-shape--glyph-ligature-component-index (ligature mark)
   "Return the 0-based component of LIGATURE that MARK attaches to.
@@ -568,6 +583,7 @@ The result is a vector; an empty vector means the glyph is deleted."
    :ligature-id (fontsloth-shape-glyph-ligature-id glyph)
    :ligature-components (fontsloth-shape-glyph-ligature-components glyph)
    :ligature-component (fontsloth-shape-glyph-ligature-component glyph)
+   :multiplied? (fontsloth-shape-glyph-multiplied? glyph)
    :joining (fontsloth-shape-glyph-joining glyph)
    :x-offset (fontsloth-shape-glyph-x-offset glyph)
    :y-offset (fontsloth-shape-glyph-y-offset glyph)
@@ -586,11 +602,28 @@ The result is a vector; an empty vector means the glyph is deleted."
    :ligature-id (fontsloth-shape-glyph-ligature-id glyph)
    :ligature-components (fontsloth-shape-glyph-ligature-components glyph)
    :ligature-component (fontsloth-shape-glyph-ligature-component glyph)
+   :multiplied? (fontsloth-shape-glyph-multiplied? glyph)
    :joining (fontsloth-shape-glyph-joining glyph)
    :x-offset (fontsloth-shape-glyph-x-offset glyph)
    :y-offset (fontsloth-shape-glyph-y-offset glyph)
    :components (fontsloth-shape-glyph-components glyph)
    :x-advance (fontsloth-shape-glyph-x-advance glyph)))
+
+(defun fontsloth-shape--multiplied-glyph (glyph substitute component)
+  "Return GLYPH's SUBSTITUTE as output COMPONENT of a multiple substitution.
+COMPONENT is 0-based.  The result carries HarfBuzz's MULTIPLIED flag.
+When GLYPH has no ligature id its outputs become components 0, 1, 2, ...
+of a fresh sequence with no ligature id.  When it already belongs to a
+ligature its ligature properties are left alone.  Glyph classes stay
+derived from the substituted glyph id, so an expanded ligature's outputs
+are not forced to base class the way HarfBuzz's glyph properties are."
+  (let ((output (fontsloth-shape--copy-glyph-with-id glyph substitute)))
+    (setf (fontsloth-shape-glyph-multiplied? output) t)
+    (when (zerop (fontsloth-shape-glyph-ligature-id glyph))
+      (setf (fontsloth-shape-glyph-ligature-id output) 0
+            (fontsloth-shape-glyph-ligature-components output) 0
+            (fontsloth-shape-glyph-ligature-component output) component))
+    output))
 
 (defun fontsloth-shape--glyph-with-position (glyph &rest overrides)
   "Return GLYPH with positional fields in OVERRIDES replaced.
@@ -606,6 +639,7 @@ of zero replaces the field.  A missing key keeps GLYPH's own value."
    :ligature-id (fontsloth-shape-glyph-ligature-id glyph)
    :ligature-components (fontsloth-shape-glyph-ligature-components glyph)
    :ligature-component (fontsloth-shape-glyph-ligature-component glyph)
+   :multiplied? (fontsloth-shape-glyph-multiplied? glyph)
    :joining (fontsloth-shape-glyph-joining glyph)
    :components (fontsloth-shape-glyph-components glyph)
    :x-offset (if (plist-member overrides :x-offset)
@@ -721,10 +755,17 @@ pixels-per-em, scaled from pixels into font units."
                     (fontsloth-shape--multiple-substitute
                      (fontsloth-shape-glyph-glyph-id glyph) subtables))))
           (if substitutes
-              (cl-loop for substitute across substitutes
-                       do (push (fontsloth-shape--copy-glyph-with-id
-                                 glyph substitute)
-                                result))
+              (if (= 1 (length substitutes))
+                  ;; One output is an ordinary replacement, not a
+                  ;; multiplied sequence.
+                  (push (fontsloth-shape--copy-glyph-with-id
+                         glyph (aref substitutes 0))
+                        result)
+                (cl-loop for substitute across substitutes
+                         for component from 0
+                         do (push (fontsloth-shape--multiplied-glyph
+                                   glyph substitute component)
+                                  result)))
             (push glyph result))))
       (nreverse result))))
 
@@ -1401,8 +1442,11 @@ that following marks can still attach to them."
          (is-ligature (not (or is-base-ligature is-mark-ligature)))
          (fresh-id (and is-ligature (fontsloth-shape--next-ligature-id)))
          (component-count (cl-loop for position in matched
-                                   sum (fontsloth-shape--glyph-lig-num-comps
-                                        (nth position glyphs))))
+                                   sum (if (eql position index)
+                                           (fontsloth-shape--glyph-lig-num-comps
+                                            (nth position glyphs))
+                                         (fontsloth-shape--glyph-lig-num-comps-in-ligation
+                                          (nth position glyphs)))))
          (last-lig-id (fontsloth-shape-glyph-ligature-id first))
          (last-components (fontsloth-shape--glyph-lig-num-comps first))
          (components-so-far last-components)
@@ -1429,7 +1473,7 @@ that following marks can still attach to them."
                                         (min this-component last-components)))
                                updates))))
       (setq last-lig-id (fontsloth-shape-glyph-ligature-id (nth position glyphs))
-            last-components (fontsloth-shape--glyph-lig-num-comps
+            last-components (fontsloth-shape--glyph-lig-num-comps-in-ligation
                              (nth position glyphs))
             components-so-far (+ components-so-far last-components)
             previous position))
@@ -1724,25 +1768,74 @@ change its advance, the fields HarfBuzz applies for a type-2 lookup."
                      (nth (1+ index) result) (cdr adjustment)))))))
     result))
 
-(defun fontsloth-shape--previous-base (glyphs index)
-  "Return the index of the non-mark glyph before mark INDEX in GLYPHS, or nil."
+(defun fontsloth-shape--accept-multiplied-p (glyphs index)
+  "Return non-nil when GLYPHS at INDEX may take a mark-to-base attachment.
+A glyph expanded by a multiple substitution accepts the mark only at its
+first piece, unless the previous glyph is a mark, is not multiplied, or
+belongs to a different ligature or a non-consecutive component.
+HarfBuzz's MarkBasePosFormat1::accept."
+  (let ((glyph (nth index glyphs)))
+    (or (not (fontsloth-shape-glyph-multiplied? glyph))
+        (zerop (fontsloth-shape--glyph-lig-comp glyph))
+        (zerop index)
+        (let ((previous (nth (1- index) glyphs)))
+          (or (= 3 (fontsloth-shape--glyph-class
+                    (fontsloth-shape-glyph-glyph-id previous)))
+              (not (fontsloth-shape-glyph-multiplied? previous))
+              (/= (fontsloth-shape-glyph-ligature-id glyph)
+                  (fontsloth-shape-glyph-ligature-id previous))
+              (/= (fontsloth-shape--glyph-lig-comp glyph)
+                  (1+ (fontsloth-shape--glyph-lig-comp previous))))))))
+
+(defun fontsloth-shape--accept-multiplied-ligature-p (glyph)
+  "Return non-nil when GLYPH may take a mark-to-ligature attachment.
+Only the first piece of a multiplied sequence accepts the mark, matching
+HarfBuzz's MarkLigPosFormat1::accept."
+  (or (not (fontsloth-shape-glyph-multiplied? glyph))
+      (zerop (fontsloth-shape--glyph-lig-comp glyph))))
+
+(defun fontsloth-shape--previous-base (glyphs index &optional accept covered)
+  "Return the index of the non-mark glyph before mark INDEX in GLYPHS, or nil.
+ACCEPT, when non-nil, is called with a candidate index and returns
+non-nil when the glyph may take the attachment.  COVERED, when non-nil,
+is called with a candidate index and returns non-nil when the subtable
+covers the glyph.  HarfBuzz skips a candidate that fails ACCEPT only when
+the subtable does not cover it, so a covered glyph still stops the
+search."
   (cl-loop for j from (1- index) downto 0
            for glyph = (nth j glyphs)
            unless (= 3 (fontsloth-shape--glyph-class
                         (fontsloth-shape-glyph-glyph-id glyph)))
+           when (or (null accept)
+                    (funcall accept j)
+                    (and covered (funcall covered j)))
            return j))
 
 (defun fontsloth-shape--apply-mark-to-base-at (glyphs index lookup)
   "Attach the mark at INDEX in GLYPHS to its base using LOOKUP's type-4 subtables.
-Return the index of the base glyph the mark attached to."
+Return the index of the base glyph the mark attached to.  Each subtable
+searches backwards for its own base, since HarfBuzz applies subtables
+one at a time and only a subtable's coverage decides whether a
+multiplied piece can stop the search."
   (when (= 4 (alist-get 'lookup-type lookup))
     (let* ((glyph (nth index glyphs))
-           (mark-id (fontsloth-shape-glyph-glyph-id glyph))
-           (base-index (fontsloth-shape--previous-base glyphs index))
-           (base-id (and base-index
-                         (fontsloth-shape-glyph-glyph-id
-                          (nth base-index glyphs)))))
+           (mark-id (fontsloth-shape-glyph-glyph-id glyph)))
       (cl-loop for subtable across (alist-get 'subtables lookup)
+               for coverage = (alist-get 'base-coverage subtable)
+               for base-index =
+               (and subtable
+                    (fontsloth-shape--previous-base
+                     glyphs index
+                     (lambda (position)
+                       (fontsloth-shape--accept-multiplied-p glyphs position))
+                     (lambda (position)
+                       (fontsloth-shape--coverage-index
+                        coverage
+                        (fontsloth-shape-glyph-glyph-id
+                         (nth position glyphs))))))
+               for base-id = (and base-index
+                                  (fontsloth-shape-glyph-glyph-id
+                                   (nth base-index glyphs)))
                for offset = (and subtable base-id
                                  (fontsloth-shape--mark-to-base-offset
                                   subtable mark-id base-id))
@@ -1757,6 +1850,7 @@ Return the index of the base glyph the mark attached to."
                            :ligature-id (fontsloth-shape-glyph-ligature-id glyph)
                            :ligature-components (fontsloth-shape-glyph-ligature-components glyph)
                            :ligature-component (fontsloth-shape-glyph-ligature-component glyph)
+                           :multiplied? (fontsloth-shape-glyph-multiplied? glyph)
                            :joining (fontsloth-shape-glyph-joining glyph)
                            :x-offset (car offset)
                            :y-offset (cdr offset)))
@@ -1797,44 +1891,63 @@ never to one across an intervening base or ligature."
                            :ligature-id (fontsloth-shape-glyph-ligature-id glyph)
                            :ligature-components (fontsloth-shape-glyph-ligature-components glyph)
                            :ligature-component (fontsloth-shape-glyph-ligature-component glyph)
+                           :multiplied? (fontsloth-shape-glyph-multiplied? glyph)
                            :joining (fontsloth-shape-glyph-joining glyph)
                            :x-offset (car offset)
                            :y-offset (cdr offset)))
                and return mark2-index))))
 
 (defun fontsloth-shape--apply-mark-to-ligature-at (glyphs index lookup)
-  "Attach the mark at INDEX in GLYPHS to the preceding ligature using LOOKUP."
+  "Attach the mark at INDEX in GLYPHS to the preceding ligature using LOOKUP.
+Each subtable searches backwards for its own ligature.  A piece of a
+multiplied sequence takes the mark only when it is the first piece or
+its subtable covers it, matching HarfBuzz's MarkLigPosFormat1 search."
   (when (= 5 (alist-get 'lookup-type lookup))
     (let* ((glyph (nth index glyphs))
            (mark-id (fontsloth-shape-glyph-glyph-id glyph))
-           (cluster (fontsloth-shape-glyph-cluster glyph))
-           (ligature-index (fontsloth-shape--previous-base glyphs index))
-           (ligature (and ligature-index (nth ligature-index glyphs)))
-           (ligature-id (and ligature
-                             (fontsloth-shape-glyph-glyph-id ligature)))
-           (component-index (and ligature
-                                 (fontsloth-shape--glyph-ligature-component-index
-                                  ligature glyph))))
-      (when (and ligature
-                 (= 2 (fontsloth-shape--glyph-class ligature-id)))
-        (cl-loop for subtable across (alist-get 'subtables lookup)
-                 for offset = (fontsloth-shape--mark-to-ligature-offset
-                               subtable mark-id ligature-id component-index)
-                 when offset
-                 do (setcar (nthcdr index glyphs)
-                            (fontsloth-shape-glyph-create
-                             :glyph-id mark-id
-                             :cluster cluster
-                             :source (fontsloth-shape-glyph-source glyph)
-                             :form (fontsloth-shape-glyph-form glyph)
-                             :ligature? (fontsloth-shape-glyph-ligature? glyph)
-                             :ligature-id (fontsloth-shape-glyph-ligature-id glyph)
-                             :ligature-components (fontsloth-shape-glyph-ligature-components glyph)
-                             :ligature-component (fontsloth-shape-glyph-ligature-component glyph)
-                             :joining (fontsloth-shape-glyph-joining glyph)
-                             :x-offset (car offset)
-                             :y-offset (cdr offset)))
-                 and return ligature-index)))))
+           (cluster (fontsloth-shape-glyph-cluster glyph)))
+      (cl-loop for subtable across (alist-get 'subtables lookup)
+               for coverage = (alist-get 'ligature-coverage subtable)
+               for ligature-index =
+               (and subtable
+                    (fontsloth-shape--previous-base
+                     glyphs index
+                     (lambda (position)
+                       (fontsloth-shape--accept-multiplied-ligature-p
+                        (nth position glyphs)))
+                     (lambda (position)
+                       (fontsloth-shape--coverage-index
+                        coverage
+                        (fontsloth-shape-glyph-glyph-id
+                         (nth position glyphs))))))
+               for ligature = (and ligature-index (nth ligature-index glyphs))
+               for ligature-id = (and ligature
+                                      (fontsloth-shape-glyph-glyph-id ligature))
+               for component-index =
+               (and ligature
+                    (fontsloth-shape--glyph-ligature-component-index
+                     ligature glyph))
+               for offset = (and ligature
+                                 (fontsloth-shape--mark-to-ligature-offset
+                                  subtable mark-id ligature-id
+                                  component-index))
+               when (and ligature offset
+                         (= 2 (fontsloth-shape--glyph-class ligature-id)))
+               do (setcar (nthcdr index glyphs)
+                          (fontsloth-shape-glyph-create
+                           :glyph-id mark-id
+                           :cluster cluster
+                           :source (fontsloth-shape-glyph-source glyph)
+                           :form (fontsloth-shape-glyph-form glyph)
+                           :ligature? (fontsloth-shape-glyph-ligature? glyph)
+                           :ligature-id (fontsloth-shape-glyph-ligature-id glyph)
+                           :ligature-components (fontsloth-shape-glyph-ligature-components glyph)
+                           :ligature-component (fontsloth-shape-glyph-ligature-component glyph)
+                           :multiplied? (fontsloth-shape-glyph-multiplied? glyph)
+                           :joining (fontsloth-shape-glyph-joining glyph)
+                           :x-offset (car offset)
+                           :y-offset (cdr offset)))
+               and return ligature-index))))
 
 (defconst fontsloth-shape-rtl-scripts
   '("arab" "hebr" "syrc" "thaa" "nko " "adlm" "rohg" "mand" "samr" "mend"
@@ -1919,6 +2032,7 @@ advance, the fields HarfBuzz applies for a type-1 lookup."
                        :ligature-id (fontsloth-shape-glyph-ligature-id glyph)
                        :ligature-components (fontsloth-shape-glyph-ligature-components glyph)
                        :ligature-component (fontsloth-shape-glyph-ligature-component glyph)
+                       :multiplied? (fontsloth-shape-glyph-multiplied? glyph)
                        :joining (fontsloth-shape-glyph-joining glyph)
                        :x-offset (+ (fontsloth-shape-glyph-x-offset glyph)
                                     (or (alist-get 'x-placement value) 0))
@@ -1973,6 +2087,7 @@ a usable anchor pair wins."
    :ligature-id (fontsloth-shape-glyph-ligature-id glyph)
    :ligature-components (fontsloth-shape-glyph-ligature-components glyph)
    :ligature-component (fontsloth-shape-glyph-ligature-component glyph)
+   :multiplied? (fontsloth-shape-glyph-multiplied? glyph)
    :joining (fontsloth-shape-glyph-joining glyph)
    :x-offset (fontsloth-shape-glyph-x-offset glyph)
    :y-offset (+ (fontsloth-shape-glyph-y-offset glyph) y-offset)

@@ -436,6 +436,16 @@
   then moves Modifier_Combining_Marks (hamza above and below, small high
   seen, etc.) to the start of their mark run, as HarfBuzz does, so they
   are positioned before the vowel they modify.
+- Multiple substitutions track HarfBuzz's MULTIPLIED property.  Shaped
+  glyphs gain a `multiplied?` flag, the outputs of a sequence get no
+  ligature id and components 0, 1, 2, ..., and a source that already
+  belongs to a ligature keeps its ligature properties.  A one-glyph
+  sequence is an ordinary replacement.  Mark-to-base and mark-to-ligature
+  search backwards past a multiplied piece that is not the first, unless
+  the subtable covers it, so a mark reaches the first piece or the
+  ligature behind it.  mark-to-ligature applies the same first-piece
+  test.  Later pieces add no ligature component when they join a
+  ligature, and a new ligature glyph is not multiplied.
 
 ** Changed
 

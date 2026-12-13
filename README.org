@@ -74,9 +74,10 @@ to happen, please let me know.
   positioning.  Script itemization, Arabic joining, Indic and USE feature
   stages and reordering, mark reordering by modified combining class for
   every script (including HarfBuzz's Arabic Modifier_Combining_Mark
-  pass), ligature ids and components, lookup flags with GDEF mark
-  filtering, and GPOS device tables: hinting deltas when a pixels-per-em
-  is given, and variation-index deltas from GDEF's ItemVariationStore.
+  pass), ligature ids and components, multiple-substitution multiplied
+  tracking, lookup flags with GDEF mark filtering, and GPOS device
+  tables: hinting deltas when a pixels-per-em is given, and
+  variation-index deltas from GDEF's ItemVariationStore.
   Entry point: `fontsloth-shape-glyphs'.  Layout applies the resulting
   offsets and advances.
 + kerning (as of 0.15.1)
