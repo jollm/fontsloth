@@ -94,7 +94,7 @@ not implemented yet, so each stage applies to the whole run.")
 (defconst fontsloth-shape-use-scripts
   '("khmr" "mymr" "adlm"
     "tibt" "java" "bali" "batk" "bugi" "lepc" "saur" "talu" "gran"
-    "newa" "soyo" "zanb" "cakm" "tavt" "sylo" "tale")
+    "soyo" "zanb" "cakm" "tavt" "sylo" "tale" "newa")
   "OpenType script tags shaped with the Universal Shaping Engine stages.
 HarfBuzz routes these scripts through its USE shaper, whose syllable
 model and feature order differ from the Indic one.  A script belongs
@@ -2542,7 +2542,7 @@ fallback for it."
     (saurashtra . "saur") (tai-lue . "talu") (grantha . "gran")
     (newa . "newa") (soyombo . "soyo") (zanabazar-square . "zanb")
     (chakma . "cakm") (tai-viet . "tavt") (syloti-nagri . "sylo")
-    (tai-le . "tale")
+    (tai-le . "tale") (newa . "newa")
     (telugu . "telu") (kannada . "knda") (malayalam . "mlym")
     (gujarati . "gujr") (gurmukhi . "guru") (oriya . "orya")
     (sinhala . "sinh") (lao . "lao ") (tibetan . "tibt"))

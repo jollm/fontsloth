@@ -456,6 +456,18 @@
     (:label "use-tale-consonant"
      :font "NotoSansTaiLe-Regular-subset.otf"
      :text "\U00001950")
+    (:label "use-newa-consonant"
+     :font "NotoSansNewa-Regular-subset.otf"
+     :text "\U0001140E")
+    (:label "use-newa-pair"
+     :font "NotoSansNewa-Regular-subset.otf"
+     :text "\U0001140E\U0001140F")
+    (:label "use-newa-vowel"
+     :font "NotoSansNewa-Regular-subset.otf"
+     :text "\U0001140E\U00011435")
+    (:label "use-newa-stack"
+     :font "NotoSansNewa-Regular-subset.otf"
+     :text "\U0001140E\U00011442\U0001140F")
     (:label "use-tale-pair"
      :font "NotoSansTaiLe-Regular-subset.otf"
      :text "\U00001950\U00001951"))

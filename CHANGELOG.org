@@ -89,9 +89,11 @@
   Private DICT without `Subrs` is parsed as having no local subroutines
   instead of adding `nil` to the Private DICT offset.  Noto Sans
   Sundanese now loads, and the small Lepcha, Saurashtra and Tai Le
-  subsets parse again.  Noto Sans Newa's subset still fails with
-  `args-out-of-range' inside the CFF charstring data, so Newa stays
-  mapped out of `fontsloth-shape-use-scripts'.
+  subsets parse again.
+- Noto Sans Newa shapes on the USE path.  The `args-out-of-range' that
+  kept it out was the cursive seek bug above, not its CFF data.  A subset
+  fixture and four `hb-shape' goldens (consonant, pair, dependent vowel,
+  stacked consonant) now cover it.
 - Sixteen USE scripts now route through the complex shaper with no new
   rules: `tibt', `java', `bali', `batk', `bugi', `lepc', `saur', `talu',
   `gran', `newa', `soyo', `zanb', `cakm', `tavt', `sylo', and `tale'
