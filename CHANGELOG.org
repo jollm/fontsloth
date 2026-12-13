@@ -61,19 +61,16 @@
   joining-form masks yet, so a script that needs it does not belong in
   `fontsloth-shape-use-scripts`.
 - A mark-to-mark assertion records the `بَّ' cluster, where a fatha and a
-  shadda stack.  It is marked as an expected failure: HarfBuzz gives glyph
-  208 dx 307, dy 40 and glyph 205 dx 315, dy -160, while we give 208
-  dx 324, dy -160 and 205 dx 307, dy 18.  The same values assigned to the
-  other mark, so the mark-to-mark base is chosen wrongly rather than the
-  Mark2Array anchors being misread.
+  shadda stack, and pins HarfBuzz's offsets: glyph 208 dx 307, dy 40 and
+  glyph 205 dx 315, dy -160.  The mark-to-mark search stops at the
+  immediately preceding glyph, so the offsets land on the right mark.
 - Position offsets are asserted, not just glyph ids.  A mark-to-base
   test pins `مَ' to hb-shape's dx 101, dy -76 for the fatha, which is the
   anchor delta rather than a mere presence check, so a subtable read at
   the wrong offset fails instead of shifting quietly.  A cursive test
-  records the pair `بب' and is marked as an expected failure: HarfBuzz
-  reports dx 387, dy -23 for one beh while we report 1124, -189, because
-  our cursive offset accumulates the run's advances instead of taking the
-  anchor delta.  Both numbers are in the test so the fix has a target.
+  records the pair `بب' and pins hb-shape's dx 387, dy -23 and dx 31,
+  dy -3, so an offset that accumulates the run's advances instead of
+  taking the anchor delta fails.
 - Seeked structures are parsed without moving the outer cursor.
   `fontsloth-otf-typo--offset-spec' now wraps `fontsloth-otf--with-offset'
   with a rewind, so a value field that seeks (coverage, anchor, mark and
@@ -209,9 +206,8 @@
 - Noto Sans Khmer shaping fixture and goldens: a subset of Noto Sans
   Khmer 2.004 and twelve `hb-shape` cases covering the `pref`
   reordering, `blwf` subscripts, two-part vowels, and two-syllable
-  words.  Ten match HarfBuzz exactly.  Two document gaps in the `psts`
-  interactions (`ស្មៅ`, `ខ្ញុំឈ្មោះ`) and are recorded as
-  `:expected-fail`.
+  words.  All twelve match HarfBuzz glyph for glyph, including the
+  `psts` interactions in `ស្មៅ` and `ខ្ញុំឈ្មោះ`.
 - Noto Nastaliq Urdu shaping fixture and goldens: a subset of Noto
   Nastaliq Urdu 4.000 and seven `hb-shape` cases covering Urdu joining,
   lam-alef ligatures, U+06C1 HEH GOAL, U+06BA NOON GHUNNA, the `rlig`
@@ -354,16 +350,17 @@
   `(("liga" . t) ("calt" . t) ("ss01" . nil))`.
 - A HarfBuzz shaping oracle: `fontsloth-shape-hb-test.el` compares
   `fontsloth-shape` glyph ids and clusters against committed
-  `hb-shape` output in `test/data/shaping-golden.el`.  `:expected-fail`
-  cases record known gaps (combining-mark cluster merging, RTL
-  mirroring) and fail once they start matching.  Regenerate with
-  `scripts/generate-shaping-golden.el`.
+  `hb-shape` output in `test/data/shaping-golden.el`.  A
+  `:expected-fail` status remains available for a known gap and fails
+  once it starts matching; every checked-in case is currently `:pass`.
+  Regenerate with `scripts/generate-shaping-golden.el`.
 - Two shaping fixtures: `test/fonts/FiraCode-Regular-subset.ttf`
   (Fira Code 6.002; `calt` programming ligatures such as `==`, `===`,
   `=>`, and `!=`) and `test/fonts/NotoSansArabic-Regular-subset.otf`
   (Noto Sans Arabic 2.013; joining forms, lam-alef, and combining
   marks).  Both are SIL OFL 1.1 subsets; the oracle exercises them and
-  records the Arabic joining and RTL cases as `:expected-fail`.
+  all of their cases now match HarfBuzz, including the Arabic joining and
+  RTL ones.
 - Shaping applies ligature (type-4) lookups from contextual
   substitution records, shifting later records and skipping any whose
   target glyph a ligature consumed.  Type-7 extension lookups are
@@ -443,7 +440,7 @@
   sequence is an ordinary replacement.  Mark-to-base and mark-to-ligature
   search backwards past a multiplied piece that is not the first, unless
   the subtable covers it, so a mark reaches the first piece or the
-  ligature behind it.  mark-to-ligature applies the same first-piece
+  ligature behind it; mark-to-ligature applies the same first-piece
   test.  Later pieces add no ligature component when they join a
   ligature, and a new ligature glyph is not multiplied.
 
