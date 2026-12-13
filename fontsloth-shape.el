@@ -2163,25 +2163,25 @@ LOOKUP-LIST resolves the records of a contextual lookup.  DATA supplies
 the glyph advances cursive attachment needs.  Return non-nil when the
 lookup applied."
   (when (and lookup (>= index 0) (< index (length glyphs)))
-    (pcase (alist-get 'lookup-type lookup)
-      (1 (fontsloth-shape--apply-single-pos-at glyphs index lookup))
-      (2 (fontsloth-shape--apply-pair-pos-at glyphs index lookup))
-      (3 (fontsloth-shape--apply-cursive-at glyphs index lookup data))
-      (4 (when-let* ((base (fontsloth-shape--apply-mark-to-base-at
-                            glyphs index lookup)))
-           (fontsloth-shape--gpos-record-attachment index base)
-           t))
-      (5 (when-let* ((base (fontsloth-shape--apply-mark-to-ligature-at
-                            glyphs index lookup)))
-           (fontsloth-shape--gpos-record-attachment index base)
-           t))
-      (6 (when-let* ((base (fontsloth-shape--apply-mark-to-mark-at
-                            glyphs index lookup)))
-           (fontsloth-shape--gpos-record-attachment index base)
-           t))
-      ((or 7 8)
-       (let ((glyph (nth index glyphs)))
-         (unless (funcall (fontsloth-shape--lookup-skip lookup) glyph)
+    (let ((glyph (nth index glyphs)))
+      (unless (fontsloth-shape--ignored-p glyph lookup)
+        (pcase (alist-get 'lookup-type lookup)
+          (1 (fontsloth-shape--apply-single-pos-at glyphs index lookup))
+          (2 (fontsloth-shape--apply-pair-pos-at glyphs index lookup))
+          (3 (fontsloth-shape--apply-cursive-at glyphs index lookup data))
+          (4 (when-let* ((base (fontsloth-shape--apply-mark-to-base-at
+                                glyphs index lookup)))
+               (fontsloth-shape--gpos-record-attachment index base)
+               t))
+          (5 (when-let* ((base (fontsloth-shape--apply-mark-to-ligature-at
+                                glyphs index lookup)))
+               (fontsloth-shape--gpos-record-attachment index base)
+               t))
+          (6 (when-let* ((base (fontsloth-shape--apply-mark-to-mark-at
+                                glyphs index lookup)))
+               (fontsloth-shape--gpos-record-attachment index base)
+               t))
+          ((or 7 8)
            (when-let* ((match (fontsloth-shape--match-gpos-context-at
                                glyphs index lookup))
                        ((< fontsloth-shape--gpos-nested-depth 8)))
@@ -2189,8 +2189,8 @@ lookup applied."
                     (1+ fontsloth-shape--gpos-nested-depth)))
                (fontsloth-shape--apply-gpos-records
                 glyphs index (alist-get 'subst-lookup-records match)
-                lookup-list data (fontsloth-shape--lookup-skip lookup)))))))
-      (_ nil))))
+                lookup-list data (fontsloth-shape--lookup-skip lookup)))))
+          (_ nil))))))
 
 (defun fontsloth-shape-apply-gpos (glyphs lookups lookup-list data rtl?)
   "Apply GPOS LOOKUPS to GLYPHS in lookup order.

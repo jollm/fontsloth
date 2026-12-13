@@ -762,6 +762,73 @@ single-subtable lookup."
                                     (cons (cons 'mark-filtering-set 1)
                                           mark-lookup)))))))))
 
+(ert-deftest fontsloth-shape-test-gpos-lookup-flag-skip ()
+  "A positioning lookup skips a glyph its flags ignore.
+HarfBuzz checks the current glyph against IgnoreBaseGlyphs,
+IgnoreMarks, the mark attachment type, and the mark filtering set
+before it dispatches a positioning lookup."
+  (let* ((glyphs (list (fontsloth-shape-test--glyph 1 0)
+                       (fontsloth-shape-test--glyph 2 1)))
+         (gdef (list (cons 'glyph-class-def
+                           (list (cons 'format 1)
+                                 (cons 'start-glyph-id 1)
+                                 (cons 'glyph-count 2)
+                                 (cons 'class-value-array (vector 1 3))))
+                     (cons 'mark-attach-class-def
+                           (list (cons 'format 1)
+                                 (cons 'start-glyph-id 2)
+                                 (cons 'glyph-count 1)
+                                 (cons 'class-value-array (vector 2))))
+                     (cons 'mark-glyph-sets-def
+                           (list (cons 'format 1)
+                                 (cons 'count 1)
+                                 (cons 'coverages
+                                       (vector
+                                        (fontsloth-shape-test--coverage
+                                         2)))))))
+         (fontsloth-shape--gdef gdef)
+         (base-lookup
+          (list (cons 'lookup-type 1)
+                (cons 'subtables
+                      (vector (list (cons 'single-pos-format 1)
+                                    (cons 'coverage
+                                          (fontsloth-shape-test--coverage 1))
+                                    (cons 'value
+                                          (list (cons 'x-advance 40))))))))
+         (mark-lookup
+          (list (cons 'lookup-type 1)
+                (cons 'subtables
+                      (vector (list (cons 'single-pos-format 1)
+                                    (cons 'coverage
+                                          (fontsloth-shape-test--coverage 2))
+                                    (cons 'value
+                                          (list (cons 'x-advance 200)))))))))
+    (cl-flet ((advance (index lookup)
+                (fontsloth-shape-glyph-x-advance
+                 (nth index
+                      (fontsloth-shape-apply-gpos
+                       glyphs (list lookup) nil nil nil)))))
+      (should (= 40 (advance 0 base-lookup)))
+      (should (= 0 (advance 0 (cons (cons 'flag '((ignore-base-glyphs . t)))
+                                    base-lookup))))
+      (should (= 200 (advance 1 mark-lookup)))
+      (should (= 0 (advance 1 (cons (cons 'flag '((ignore-marks . t)))
+                                    mark-lookup))))
+      (should (= 200 (advance 1 (cons (cons 'flag
+                                             '((mark-attachment-type . 2)))
+                                      mark-lookup))))
+      (should (= 0 (advance 1 (cons (cons 'flag
+                                          '((mark-attachment-type . 1)))
+                                    mark-lookup))))
+      (should (= 200 (advance 1 (cons (cons 'flag
+                                             '((use-mark-filtering-set . t)))
+                                      (cons (cons 'mark-filtering-set 0)
+                                            mark-lookup)))))
+      (should (= 0 (advance 1 (cons (cons 'flag
+                                          '((use-mark-filtering-set . t)))
+                                    (cons (cons 'mark-filtering-set 1)
+                                          mark-lookup))))))))
+
 (ert-deftest fontsloth-shape-test-script-tag ()
   "Map characters to OpenType script tags."
   (should (equal "latn" (fontsloth-shape-script-tag ?a)))

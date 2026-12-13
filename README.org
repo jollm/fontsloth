@@ -71,10 +71,11 @@ to happen, please let me know.
   GSUB single, multiple, alternate, ligature, contextual,
   chain-contextual, and reverse-chain substitutions.  GPOS single, pair,
   cursive, mark-to-base, mark-to-ligature, mark-to-mark, and contextual
-  positioning.  script itemization, Arabic joining, Indic and USE feature
+  positioning.  Script itemization, Arabic joining, Indic and USE feature
   stages and reordering, Arabic mark reordering, ligature ids and
-  components.  Entry point: `fontsloth-shape-glyphs'.  Layout applies the
-  resulting offsets and advances.
+  components, and lookup flags with GDEF mark filtering.  Entry point:
+  `fontsloth-shape-glyphs'.  Layout applies the resulting offsets and
+  advances.
 + kerning (as of 0.15.1)
   `kern` table version 0 and version 1 headers, all subtables, and
   formats 0, 2, and 3 are parsed as of 0.22.0.  Unsupported subtable
@@ -104,9 +105,7 @@ to happen, please let me know.
 + Complete coverage of GPOS and GSUB for every script and language.
   GPOS device tables and variation deltas, GPOS features outside the
   shaper's fixed tag set, and mark reordering for scripts other than
-  Arabic are not implemented.  GPOS lookup flags are honored while
-  matching context, pair, and cursive neighbors, but are not yet applied
-  to every top-level positioning lookup.
+  Arabic are not implemented.
 + HVAR LSB/RSB deltas, MVAR, VVAR, and other metric variation tables
 + Allow custom per font family sets of additional char-code -> glyph mappings
   that derive new glyph outlines not in a font from those already

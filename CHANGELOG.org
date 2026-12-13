@@ -511,6 +511,12 @@
   connector rules therefore re-fired on the same connector
   (`r150` -> `r400` -> `r550` -> `r700`) and its trailing-connector
   cleanup never ran.
+- GPOS application now honors the lookup flags for the glyph being
+  positioned.  A positioning lookup skips bases, ligatures, or marks its
+  flag ignores, and a mark outside the lookup's mark filtering set or
+  mark attachment type.  Previously only GSUB application and GPOS
+  neighbor matching consulted the flags, so a flagged-out mark could
+  still be positioned by a single, cursive, or mark lookup.
 
 * 0.22.0
 
