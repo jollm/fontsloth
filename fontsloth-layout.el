@@ -394,11 +394,12 @@ font scale."
                             (alist-get 'glyph-id unit) px)))
 
 (defun fontsloth-layout--shape-run
-    (text start end infos font-index font style unit-at script)
-  "Shape TEXT from START to END and store the glyph units in UNIT-AT.
-INFOS holds the per-character resolution for TEXT.  FONT is the run's
-font and FONT-INDEX its index.  STYLE supplies the feature overrides.
-SCRIPT is the run's OpenType script tag.
+    (start end infos font-index font style unit-at script)
+  "Shape the resolved characters for START to END into UNIT-AT.
+INFOS holds the per-character resolution.  Its display characters are what
+get shaped, so mirroring, fallback, and placeholders are respected.  FONT
+is the run's font and FONT-INDEX its index.  STYLE supplies the feature
+overrides.  SCRIPT is the run's OpenType script tag.
 
 UNIT-AT entries are lists of units.  A glyph whose cluster matches the
 previous glyph's cluster is appended at the same source character
@@ -518,7 +519,7 @@ runs are split at font, bidi level, and non-real-glyph boundaries."
                                 (aref text end))))
                 (setq end (1+ end)))
               (fontsloth-layout--shape-run
-               text i end infos font-index (alist-get 'font info) style
+               i end infos font-index (alist-get 'font info) style
                unit-at script)
               (setq i end))))))
     (list infos unit-at)))

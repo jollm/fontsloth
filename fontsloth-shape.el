@@ -361,14 +361,14 @@ off for other scripts.")
       (and form (not (eq form (fontsloth-shape-glyph-joining glyph)))))))
 
 (defun fontsloth-shape--next-position (glyphs position skip)
-  "Return the first position from POSITION in GLYPHS whose glyph SKIP does not ignore."
+  "Return the first position at or after POSITION in GLYPHS that SKIP allows."
   (while (and (< position (length glyphs))
               (funcall skip (nth position glyphs)))
     (setq position (1+ position)))
   position)
 
 (defun fontsloth-shape--previous-position (glyphs position skip)
-  "Return the first position at or before POSITION in GLYPHS whose glyph SKIP allows."
+  "Return the first position at or before POSITION in GLYPHS that SKIP allows."
   (while (and (>= position 0)
               (funcall skip (nth position glyphs)))
     (setq position (1- position)))
@@ -696,8 +696,8 @@ pixels-per-em, scaled from pixels into font units."
            (alist-get 'end-size device)
            fontsloth-shape--variation-coords))
       (when fontsloth-shape--device-ppem
-        (when-let ((pixels (fontsloth-otf-typo-device-pixel-delta
-                            device fontsloth-shape--device-ppem)))
+        (when-let* ((pixels (fontsloth-otf-typo-device-pixel-delta
+                             device fontsloth-shape--device-ppem)))
           (truncate (/ (* pixels fontsloth-shape--units-per-em)
                        fontsloth-shape--device-ppem)))))))
 
@@ -1018,7 +1018,8 @@ Extension lookups are applied as the subtable type they wrap."
        (nth index glyphs)))
 
 (defun fontsloth-shape--match-ligature-at (glyphs index lookup)
-  "Return (LIGATURE-GLYPH-ID . MATCHED-POSITIONS) matching LOOKUP at INDEX in GLYPHS, or nil."
+  "Return (LIGATURE-GLYPH-ID . MATCHED-POSITIONS) matching LOOKUP at INDEX.
+GLYPHS is the list of glyphs in which to look.  Returns nil if none is found."
   (let ((skip (fontsloth-shape--lookup-skip lookup)))
     (cl-loop for subtable across (alist-get 'subtables lookup)
              for match = (fontsloth-shape--apply-subtable
@@ -2938,6 +2939,7 @@ syllable start."
 TEXT is the shaped text and SYLLABLE-OF maps a source index to its
 syllable start.  HarfBuzz performs this reordering after the conjunct
 and half-form features and before the presentation features."
+  (ignore script)
   (apply #'append
          (mapcar
           (lambda (block)
@@ -2969,6 +2971,7 @@ indices to syllable starts, and SCRIPT selects the shaper.  HarfBuzz
 applies the `pref' form before the base but after any pre-base matras,
 so the form moves to just past the leading matras.  The moved glyph and
 the glyphs it crosses share the lowest cluster."
+  (ignore script)
   (apply #'append
          (mapcar
           (lambda (block)
@@ -3141,6 +3144,7 @@ starts, and SCRIPT is accepted so every reordering step takes the same
 arguments.  Only glyphs from the same syllable merge, so a mark that
 starts a syllable, or a pre-base matra that has been moved to the front
 of one, keeps its own cluster."
+  (ignore script)
   (let (previous)
     (dolist (glyph glyphs)
       (when (and previous
@@ -3194,6 +3198,7 @@ matching HarfBuzz's final reordering."
   "Move reph glyphs in GLYPHS after their syllable's base.
 SYLLABLE-OF maps a source index to its syllable start.  TEXT and SCRIPT
 are accepted so every reordering step takes the same arguments."
+  (ignore text script)
   (apply #'append
          (mapcar #'fontsloth-shape--reorder-reph-block
                  (fontsloth-shape--glyph-syllable-blocks glyphs syllable-of))))
