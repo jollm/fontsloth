@@ -403,6 +403,12 @@
   supplied each positioned glyph.
 - Tests for fallback ordering, fallback misses, primary preference,
   fallback placeholders, and invalid fallback indices.
+- `scripts/gpos-offset-survey.el` and `maak gpos-survey` audit the GPOS
+  offsets and advances for every shaping golden case against hb-shape.
+  The committed goldens record only glyph ids and clusters, so this is
+  what catches a positioning regression.  It reports mismatching rows by
+  default.  `FONTSLOTH_SURVEY_STRICT=1` makes a mismatch exit non-zero and
+  `FONTSLOTH_SURVEY_FILTER` limits the cases.
 - GPOS contextual positioning.  Type-7 and type-8 subtables are parsed,
   including through type-9 extension wrappers, and GPOS now runs its
   lookups in lookup-index order: single adjustment, pair adjustment,

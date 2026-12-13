@@ -16,7 +16,7 @@
   #:use-module (srfi srfi-13)
   #:use-module (maak maak)
   #:export (default all compile test test-file coverage benchmark lint
-            checkdoc package-lint clean bidi-conformance))
+            checkdoc package-lint clean gpos-survey bidi-conformance))
 
 (define emacs (or (getenv "EMACS") "emacs"))
 
@@ -135,6 +135,13 @@ outlining measurements and are not representative of installed use."
   "Run checkdoc and package-lint."
   (checkdoc)
   (package-lint))
+
+(define (gpos-survey)
+  "Compare every golden case's GPOS offsets and advances with hb-shape.
+Set FONTSLOTH_SURVEY_STRICT=1 to exit non-zero on a mismatch and
+FONTSLOTH_SURVEY_FILTER to limit the cases."
+  ($ (list (format #f "~a --batch -L . -l scripts/gpos-offset-survey.el"
+                   emacs))))
 
 (define (bidi-conformance)
   "Run the optional full Unicode bidi conformance files.

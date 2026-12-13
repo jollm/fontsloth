@@ -421,6 +421,24 @@ start failing once they are fixed.  Regenerating the oracle requires
 emacs --batch -L . -l scripts/generate-shaping-golden.el
 #+end_src
 
+The committed goldens compare only glyph ids and clusters, so positioning
+changes are invisible to them.  Audit the GPOS offsets and advances
+fontsloth produces for every golden case against =hb-shape= with:
+
+#+begin_src shell
+maak gpos-survey
+
+# limit to cases whose label or font matches a case-insensitive regexp
+FONTSLOTH_SURVEY_FILTER=nastaliq maak gpos-survey
+
+# exit non-zero on a mismatch instead of only reporting it
+FONTSLOTH_SURVEY_STRICT=1 maak gpos-survey
+#+end_src
+
+The survey requires =hb-shape= on =PATH=.  By default it reports the
+mismatching rows and exits zero, which is useful while a known gap is
+being worked on.
+
 ** Benchmark
 #+begin_src shell
 # fixtures only
