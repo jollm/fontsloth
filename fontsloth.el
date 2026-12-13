@@ -133,7 +133,7 @@ LINE-GAP the line gap"
   "For cache invalidation if fontsloth-font changes.")
 
 (cl-defstruct (fontsloth-font
-               (:constructor nil)
+               (:constructor fontsloth--font-create)
                (:copier nil))
   "Describe a font."
   (-data-version fontsloth--font-data-version :type 'integer :read-only t)
