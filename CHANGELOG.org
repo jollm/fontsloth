@@ -414,10 +414,12 @@
 - GPOS offset and advance assertions now cover Myanmar (which also pins
   the Indic2 `mym2' script tag), mark classes above zero (Syloti Nagri
   and Newa), class-based pair positioning (format 2), mark-to-ligature
-  component choice (Khmer), contextual nested adjustments (Grantha), and
-  right-to-left cursive attachment across ignored marks (Nastaliq).
+  component choice (Khmer), contextual nested adjustments (Grantha),
+  right-to-left cursive attachment across ignored marks (Nastaliq), and
+  the DFLT script fallback (TaiViet).
   Parse-level tests pin anchor formats 1, 2, and 3, value-record formats,
-  NULL anchor offsets, and GPOS context/chain-context subtables.
+  NULL anchor offsets, GPOS context/chain-context subtables, and the
+  script fallback order.
 
 ** Changed
 
@@ -467,6 +469,11 @@
   marks following a ligature component are renumbered onto the new
   ligature.  A base-plus-marks or all-marks ligature allocates no fresh
   id, as HarfBuzz treats those as a base and a mark ligature.
+- Script selection falls back to `DFLT`, then `dflt`, then `latn` when a
+  font has no entry for the requested script, matching HarfBuzz's
+  `hb_ot_layout_table_select_script`.  The TaiViet fixture keeps its
+  GPOS mark lookup under `DFLT`/`latn`.  Asking for `tavt` previously
+  found no lookups, so the subscript mark stayed unpositioned.
 - GPOS cursive attachment now steps over the glyphs a lookup's flags
   ignore, so a marked glyph no longer breaks the join between the bases
   around it.  It follows HarfBuzz's `CursivePosFormat1' split: the

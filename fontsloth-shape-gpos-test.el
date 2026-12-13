@@ -394,6 +394,37 @@ advances have to agree with hb."
                       (or (< (car a) (car b))
                           (and (= (car a) (car b)) (< (cdr a) (cdr b)))))))))))))
 
+(ert-deftest fontsloth-shape-gpos-test-script-default-fallback ()
+  "A script absent from GPOS uses the DFLT lookups.
+TaiViet's GPOS registers its mark lookup under DFLT, not `tavt'.  Without
+the fallback the subscript mark stayed at offset zero while hb-shape
+reports dx 18."
+  (skip-unless (executable-find "hb-shape"))
+  (let ((path (fontsloth-test--fixture-font
+               "NotoSansTaiViet-Regular-subset.otf")))
+    (skip-unless (file-exists-p path))
+    (let* ((font (fontsloth-load-font path :cache 'bypass))
+           (data (fontsloth--font-data font))
+           (text "\uAA80\uAAB0")
+           (glyphs (fontsloth-shape-glyphs font text nil nil nil)))
+      (should (equal
+               (fontsloth-shape-gpos-test--hb-offsets path text)
+               (cl-loop for glyph in glyphs
+                        when (or (/= 0 (fontsloth-shape-glyph-x-offset glyph))
+                                 (/= 0 (fontsloth-shape-glyph-y-offset glyph)))
+                        collect (list (fontsloth-shape-glyph-glyph-id glyph)
+                                      (fontsloth-shape-glyph-x-offset glyph)
+                                      (fontsloth-shape-glyph-y-offset glyph)))))
+      (should (equal
+               (fontsloth-shape-gpos-test--hb-advances path text)
+               (cl-loop for glyph in glyphs
+                        collect (cons (fontsloth-shape-glyph-glyph-id glyph)
+                                      (+ (fontsloth-otf-glyph-hor-advance
+                                          (fontsloth-shape-glyph-glyph-id glyph)
+                                          data)
+                                         (fontsloth-shape-glyph-x-advance
+                                          glyph)))))))))
+
 (ert-deftest fontsloth-shape-gpos-test-pair-format2-advances ()
   "Class-based (format 2) pair positioning adjusts the advance.
 IBMPlexSerif reaches kerning through format-2 subtables.  `va' shortens

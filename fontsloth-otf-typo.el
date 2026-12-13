@@ -1577,13 +1577,21 @@ DATA is the GSUB table and OFFSET is the subtable offset."
 (defun fontsloth-otf-typo-get-script-table (table script &optional font)
   "Find TABLE's script entry for SCRIPT.
 TABLE is a tag such as \"GPOS\" or \"GSUB\".
-If SCRIPT is nil it will be the default script.
+If SCRIPT is nil it will be the default script.  When the font does not
+register SCRIPT, fall back to \"DFLT\", then \"dflt\", then \"latn\", as
+HarfBuzz's `hb_ot_layout_table_select_script' does.  A font may leave the
+script it was built for out of a table and still expect the default
+lookups to apply.
 FONT an optional `fontsloth-otf-font'; defaults to the current context."
   (when-let* ((script (or script "DFLT"))
               (script-list (fontsloth-otf--get-table-value
                             'script-list table font))
               (scripts (alist-get 'scripts script-list)))
-    (seq-find (lambda (l) (equal script (alist-get 'tag l))) scripts)))
+    (cl-loop for candidate in (delete-dups (list script "DFLT" "dflt" "latn"))
+             for entry = (seq-find
+                          (lambda (l) (equal candidate (alist-get 'tag l)))
+                          scripts)
+             when entry return entry)))
 
 (defun fontsloth-otf-typo-get-lang-sys-table
     (table script lang &optional font)

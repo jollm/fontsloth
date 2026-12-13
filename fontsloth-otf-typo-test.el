@@ -285,6 +285,42 @@ class array rather than as ranges, and the builder must handle them."
     (skip-unless font)
     (should (fontsloth-otf-typo-get-script-table "GSUB" "DFLT" font))))
 
+(ert-deftest fontsloth-otf-typo-test-script-fallback ()
+  "A script a font omits falls back to DFLT, dflt, or latn.
+The TaiViet fixture registers GPOS only under DFLT and latn, so asking
+for `tavt' must still find the mark lookup.  A font that registers the
+requested script, or has both dflt and latn, keeps the closer match."
+  (let ((path (fontsloth-test--fixture-font
+               "NotoSansTaiViet-Regular-subset.otf")))
+    (skip-unless (file-exists-p path))
+    (let* ((font (fontsloth-otf-load-font-data path))
+           (script (fontsloth-otf-typo-get-script-table "GPOS" "tavt" font)))
+      (should script)
+      (should (equal "DFLT" (alist-get 'tag script)))
+      (let ((lookups (fontsloth-otf-typo-gpos-get-lookup-tables
+                      "tavt" nil "mark" 4 font)))
+        (should lookups)
+        (should (= 4 (alist-get 'lookup-type (car lookups)))))))
+  (let* ((tables (make-hash-table :test 'equal))
+         (scripts (vector (list (cons 'tag "latn"))
+                          (list (cons 'tag "dflt"))))
+         (gpos (list (cons 'script-list
+                           (list (cons 'scripts scripts))))))
+    (puthash "GPOS" gpos tables)
+    (let ((font (fontsloth-otf-font-create :tables tables)))
+      ;; dflt is tried before latn.
+      (should (equal "dflt"
+                     (alist-get 'tag
+                                (fontsloth-otf-typo-get-script-table
+                                 "GPOS" "tavt" font)))))
+    (aset scripts 0 (list (cons 'tag "tavt")))
+    (let ((font (fontsloth-otf-font-create :tables tables)))
+      ;; A script the font does register still wins.
+      (should (equal "tavt"
+                     (alist-get 'tag
+                                (fontsloth-otf-typo-get-script-table
+                                 "GPOS" "tavt" font)))))))
+
 (ert-deftest fontsloth-otf-typo-test-gsub-selection ()
   "Select GSUB liga/rlig lookups and default lookup order."
   (let* ((liga-lookup (list (cons 'lookup-type 4)
@@ -362,8 +398,10 @@ class array rather than as ranges, and the builder must handle them."
     (should (equal (list ccmp-single calt-chain)
                    (fontsloth-otf-typo-gsub-contextual-lookups
                     nil nil font)))
-    (should-not (fontsloth-otf-typo-gsub-contextual-lookups
-                 "arab" "DFLT" font))
+    ;; A script the font does not register falls back to DFLT.
+    (should (equal (list ccmp-single calt-chain)
+                   (fontsloth-otf-typo-gsub-contextual-lookups
+                    "arab" "DFLT" font)))
     (should-not (memq liga-lookup
                       (fontsloth-otf-typo-gsub-contextual-lookups
                        nil nil font)))))
