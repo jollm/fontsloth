@@ -386,6 +386,97 @@ already apply GPOS kerning."
                      (mapcar #'fontsloth-layout-glyph-position-logical-index
                              output))))))
 
+(ert-deftest fontsloth-layout-test-subpixel-positions ()
+  "Subpixel positions round the draw point and record the phase.
+At 15.6px Fira Code's `=>' pieces advance 9.6px rather than the rounded
+10px, and their fractional origin and ink top are stored as raster
+phases instead of being thrown away.  Drawing the resulting masks at the
+integer positions preserves the ligature's sub-pixel overlap.  The
+default mode still snaps each glyph and leaves both phases at zero."
+  (skip-unless (fontsloth-test--fixture-font-p "FiraCode-Regular-subset.ttf"))
+  (let* ((path (fontsloth-test--fixture-font "FiraCode-Regular-subset.ttf"))
+         (font (fontsloth-load-font path :cache 'bypass))
+         (layout (fontsloth-layout-create))
+         (positions nil))
+    (fontsloth-layout-reset
+     layout (fontsloth-layout-settings-create :subpixel-positions? t))
+    (fontsloth-layout-append
+     layout (list font)
+     (fontsloth-layout-text-style-create
+      :text "=>" :px 15.6 :font-index 0 :horizontal-kern? t))
+    (setq positions (fontsloth-layout-finalize layout))
+    (should (= 2 (length positions)))
+    (should (equal '(369 373)
+                   (mapcar (lambda (position)
+                             (fontsloth-layout-glyph-raster-config-glyph-id
+                              (fontsloth-layout-glyph-position-key position)))
+                           positions)))
+    (should (< (abs (- 9.6 (fontsloth-layout-glyph-position-advance
+                            (nth 0 positions))))
+               1e-9))
+    (should (< (abs (- 9.6 (fontsloth-layout-glyph-position-advance
+                            (nth 1 positions))))
+               1e-9))
+    ;; The draw positions stay on the pixel grid.
+    (should (equal '(1.0 9.0)
+                   (mapcar #'fontsloth-layout-glyph-position-x positions)))
+    (should (equal '(-13.0 -15.0)
+                   (mapcar #'fontsloth-layout-glyph-position-y positions)))
+    ;; The remainder moves into the raster config.
+    (should (equal '(0.0 0.625)
+                   (mapcar (lambda (position)
+                             (fontsloth-layout-glyph-raster-config-phase-x
+                              (fontsloth-layout-glyph-position-key position)))
+                           positions)))
+    (should (equal '(0.875 0.125)
+                   (mapcar (lambda (position)
+                             (fontsloth-layout-glyph-raster-config-phase-y
+                              (fontsloth-layout-glyph-position-key position)))
+                           positions)))
+    ;; The raster helper applies the phase, so the mask's ink lands at the
+    ;; continuous position when drawn at the integer x/y.
+    (cl-loop for position in positions
+             for expected-x in '(1.992 9.44)
+             do (let* ((config (fontsloth-layout-glyph-position-key position))
+                       (mp (fontsloth-layout-glyph-rasterize font position))
+                       (metrics (fontsloth-metrics+pixmap-metrics mp))
+                       (x (+ (fontsloth-layout-glyph-position-x position)
+                             (fontsloth-metrics-offset-x metrics))))
+                  (should (< (abs (- expected-x x)) (/ 1.0 16)))
+                  (should-not
+                   (equal (fontsloth-metrics+pixmap-pixmap mp)
+                          (fontsloth-metrics+pixmap-pixmap
+                           (fontsloth-font-rasterize
+                            font
+                            (fontsloth-layout-glyph-raster-config-glyph-id
+                             config)
+                            (fontsloth-layout-glyph-raster-config-px config)))))))
+    ;; The default rounds the same run and leaves the phases alone.
+    (let ((layout (fontsloth-layout-create)))
+      (fontsloth-layout-reset layout (fontsloth-layout-settings-create))
+      (fontsloth-layout-append
+       layout (list font)
+       (fontsloth-layout-text-style-create
+        :text "=>" :px 15.6 :font-index 0 :horizontal-kern? t))
+      (setq positions (fontsloth-layout-finalize layout))
+      (should (equal '(10 10)
+                     (mapcar #'fontsloth-layout-glyph-position-advance
+                             positions)))
+      (should (equal '(1.0 9.0)
+                     (mapcar #'fontsloth-layout-glyph-position-x positions)))
+      (should (equal '(-13.0 -15.0)
+                     (mapcar #'fontsloth-layout-glyph-position-y positions)))
+      (should (equal '(0.0 0.0)
+                     (mapcar (lambda (position)
+                               (fontsloth-layout-glyph-raster-config-phase-x
+                                (fontsloth-layout-glyph-position-key position)))
+                             positions)))
+      (should (equal '(0.0 0.0)
+                     (mapcar (lambda (position)
+                               (fontsloth-layout-glyph-raster-config-phase-y
+                                (fontsloth-layout-glyph-position-key position)))
+                             positions))))))
+
 (ert-deftest fontsloth-layout-test-missing-glyph-linebreak ()
   "A missing glyph must still advance the linebreak state."
   (skip-unless (f-exists-p fontsloth-layout-test--font))

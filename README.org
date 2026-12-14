@@ -322,6 +322,25 @@ raster request. To outline every mapped glyph during loading instead:
     (fontsloth-layout-finalize layout))
 #+end_src
 
+** Subpixel glyph positions
+By default layout rounds each glyph's position and advance to whole
+pixels.  For a renderer that can draw glyph masks at fractional
+positions, set `:subpixel-positions?` on the layout settings:
+
+#+begin_src emacs-lisp
+  (fontsloth-layout-reset
+   layout (fontsloth-layout-settings-create :subpixel-positions? t))
+#+end_src
+
+Layout then keeps the true fractional advances and records the remainder
+of each glyph's origin as a phase in its raster config.  Draw at the
+position's integer `x`/`y`.  Rasterize through
+`fontsloth-layout-glyph-rasterize`, which passes the phase to
+`fontsloth-font-rasterize`, and the mask's ink lands on the continuous
+position.  Phases are quantized to
+`fontsloth-layout-subpixel-phases` per pixel, so each glyph is cached per
+(glyph, size, phase) rather than per distinct fractional position.
+
 ** Shaping feature tags
 `fontsloth-shape-glyphs' and `fontsloth-layout-text-style-feature-tags'
 take an alist of `(TAG . VALUE)' overrides applied to GSUB and GPOS
