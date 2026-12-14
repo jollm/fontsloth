@@ -95,7 +95,6 @@ Y."
      font
      (fontsloth-layout-glyph-raster-config-glyph-id config)
      (fontsloth-layout-glyph-raster-config-px config)
-     nil
      (fontsloth-layout-glyph-raster-config-phase-x config)
      (fontsloth-layout-glyph-raster-config-phase-y config))))
 

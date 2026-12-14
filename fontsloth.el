@@ -586,11 +586,10 @@ the outline vertically by that many pixels before rasterization."
                                 glyph 0.0)))
 
 (cl-defun fontsloth-font-rasterize
-    (font glyph-id px &optional (subpixel? nil) (phase-x 0.0) (phase-y 0.0))
+    (font glyph-id px &optional (phase-x 0.0) (phase-y 0.0))
   "Rasterize FONT's glyph at GLYPH-ID in PX pixel size.
 Produces a greyscale pixmap suitable for PGM.  Returns
 `fontsloth-metrics+pixmap'.
-SUBPIXEL? optional t to produce a subpixel render suitable for PPM.
 PHASE-X and PHASE-Y are fractional pixel offsets applied before
 rasterization.  They are what `fontsloth-layout-glyph-raster-config'
 carries so a layout can round the draw position but keep the glyph's
@@ -601,10 +600,8 @@ subpixel origin."
                                                       phase-y))
                  ((cl-struct fontsloth-metrics
                              width height offset-x offset-y) metrics)
-                 (canvas (fontsloth-raster-create (* (if subpixel? 3 1) width)
-                                                  height)))
-      (fontsloth-raster-draw canvas glyph (* (if subpixel? 3.0 1.0) scale)
-                             scale
+                 (canvas (fontsloth-raster-create width height)))
+      (fontsloth-raster-draw canvas glyph scale scale
                              offset-x offset-y)
       (fontsloth:verbose* fontsloth-log "bitmap size is %sx%s"
                           (fontsloth-raster-width canvas)
