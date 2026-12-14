@@ -64,11 +64,13 @@ once per distinct fractional position.  Eight phases are a compromise
 between cache size and preserving ligature joins.  Skia uses four.")
 
 (defun fontsloth-layout--quantize-phase (value)
-  "Return VALUE's position within a pixel quantized to a raster phase."
-  (let ((phase (/ (round (* (mod value 1.0)
-                            fontsloth-layout-subpixel-phases))
-                  (float fontsloth-layout-subpixel-phases))))
-    (if (= phase 1.0) 0.0 phase)))
+  "Return VALUE's fractional part quantized down to a raster phase.
+Rounding is deliberate: a phase must stay within the pixel whose origin
+the layout reports, so it can never round up to 1.0 and shift the mask a
+whole pixel."
+  (let ((fraction (mod value 1.0)))
+    (/ (floor (* fraction fontsloth-layout-subpixel-phases))
+       (float fontsloth-layout-subpixel-phases))))
 
 (cl-defstruct (fontsloth-layout-glyph-raster-config
                (:constructor fontsloth-layout-glyph-raster-config-create)
@@ -77,12 +79,11 @@ between cache size and preserving ligature joins.  Skia uses four.")
   (glyph-id 0 :type 'fixed)
   (px 12.0 :type 'number)
   (font-identity "" :type 'string)
-  (phase-x 0.0 :type 'number
-           :documentation "Horizontal subpixel phase, in pixels in [0, 1).
-Set by a layout with `subpixel-positions?' enabled and used when the
-glyph is rasterized, so callers draw the mask at the integer position.")
-  (phase-y 0.0 :type 'number
-           :documentation "Vertical subpixel phase, in pixels in [0, 1)."))
+  (phase-x nil
+           :documentation "Fractional left edge of the glyph's ink, or nil.
+A layout with `subpixel-positions?' enabled records the fractional part
+of the continuous ink-left position here.  A renderer rasterizes with it
+and draws the mask at the integer position."))
 
 (defun fontsloth-layout-glyph-rasterize (font position)
   "Rasterize POSITION's glyph with FONT, honoring its subpixel phase.
@@ -95,8 +96,7 @@ Y."
      font
      (fontsloth-layout-glyph-raster-config-glyph-id config)
      (fontsloth-layout-glyph-raster-config-px config)
-     (fontsloth-layout-glyph-raster-config-phase-x config)
-     (fontsloth-layout-glyph-raster-config-phase-y config))))
+     (fontsloth-layout-glyph-raster-config-phase-x config))))
 
 (cl-defstruct (fontsloth-layout-glyph-position
                (:constructor fontsloth-layout-glyph-position-create)
@@ -388,11 +388,13 @@ FONT-INDICES is an ordered list of indices into FONTS."
                            (let* ((offset
                                    (fontsloth-layout-glyph-position-x-offset
                                     glyph))
-                                  (x (floor (+ cursor offset))))
+                                  (ink-left (+ cursor offset))
+                                  (x (floor ink-left)))
                              (when subpixel?
                                (setf (fontsloth-layout-glyph-raster-config-phase-x
                                       (fontsloth-layout-glyph-position-key glyph))
-                                     (fontsloth-layout--quantize-phase cursor)))
+                                     (fontsloth-layout--quantize-phase
+                                      ink-left)))
                              (setf (fontsloth-layout-glyph-position-x glyph) x))
                            (setq cursor
                                  (+ cursor
@@ -712,14 +714,11 @@ runs are split at font, bidi level, and non-real-glyph boundaries."
                                               (round value)))
                                         0))
                                 (dy (if (and unit selected-font)
-                                        (let ((value
-                                               (* (or (alist-get 'y-offset unit) 0)
-                                                  (/ px
-                                                     (fontsloth-font-units-per-em
-                                                      selected-font)))))
-                                          (if subpixel-positions?
-                                              value
-                                            (round value)))
+                                        (round
+                                         (* (or (alist-get 'y-offset unit) 0)
+                                            (/ px
+                                               (fontsloth-font-units-per-em
+                                                selected-font))))
                                       0))
                                 (should-kern? (and horizontal-kern?
                                                    (not line-start?) prev-glyph-id
@@ -734,23 +733,17 @@ runs are split at font, bidi level, and non-real-glyph boundaries."
                                            selected-font prev-glyph-id
                                            glyph-id px)
                                         0))
-                                (origin-x (+ (fontsloth-layout-current-pos layout)
-                                             kern dx))
-                                (x (floor (+ origin-x xmin)))
+                                (ink-left (+ (fontsloth-layout-current-pos layout)
+                                             kern dx xmin))
+                                (x (floor ink-left))
                                 (phase-x (if subpixel-positions?
                                              (fontsloth-layout--quantize-phase
-                                              origin-x)
-                                           0.0))
+                                              ink-left)
+                                           nil))
                                 (baseline-y (if flip
                                                 (- (* -1 bounds.height) ymin)
                                               ymin))
-                                (y (if subpixel-positions?
-                                       (floor (+ baseline-y dy))
-                                     (+ (floor baseline-y) dy)))
-                                (phase-y (if subpixel-positions?
-                                             (fontsloth-layout--quantize-phase
-                                              (+ baseline-y dy))
-                                           0.0)))
+                                (y (+ (floor baseline-y) dy)))
                      (when (/= 0 kern)
                        (fontsloth:verbose* fontsloth-log "kerning %s %s by %s"
                                            prev-glyph-id glyph-id kern))
@@ -761,8 +754,7 @@ runs are split at font, bidi level, and non-real-glyph boundaries."
                              :px px
                              :font-identity (fontsloth-font-identity
                                              selected-font)
-                             :phase-x phase-x
-                             :phase-y phase-y)
+                             :phase-x phase-x)
                        :parent character
                        :x x
                        :y y

@@ -332,12 +332,13 @@ positions, set `:subpixel-positions?` on the layout settings:
    layout (fontsloth-layout-settings-create :subpixel-positions? t))
 #+end_src
 
-Layout then keeps the true fractional advances and records the remainder
-of each glyph's origin as a phase in its raster config.  Draw at the
-position's integer `x`/`y`.  Rasterize through
+Layout then keeps the true fractional advances and records the
+fractional left edge of each glyph's ink as a phase in its raster config.
+Vertical positions and advances stay on the pixel grid.  Draw at the position's
+integer `x`/`y`. Rasterize through
 `fontsloth-layout-glyph-rasterize`, which passes the phase to
 `fontsloth-font-rasterize`, and the mask's ink lands on the continuous
-position.  Phases are quantized to
+horizontal position.  Phases are quantized down to
 `fontsloth-layout-subpixel-phases` per pixel, so each glyph is cached per
 (glyph, size, phase) rather than per distinct fractional position.
 

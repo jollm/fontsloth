@@ -550,20 +550,22 @@ RIGHT-CODE-POINT the char code point for the right hand side"
         (fontsloth-font-horizontal-kern-by-id font left right px))
       0))
 
-(defun fontsloth-font-metrics-raw (scale glyph offset &optional y-phase)
+(defun fontsloth-font-metrics-raw (scale glyph offset &optional phase-x)
   "Determine the expected metrics for a render of GLYPH at SCALE and OFFSET.
-OFFSET is the horizontal subpixel phase.  Y-PHASE, when non-nil, shifts
-the outline vertically by that many pixels before rasterization."
+OFFSET is an additional horizontal offset.  PHASE-X, when non-nil, is
+the fractional left edge of the ink and overrides the bearing-derived
+offset."
   (pcase-let* ((bounds (fontsloth-glyph-outline-bounds-scale
                         (fontsloth-glyph-bounds glyph) scale))
                ((cl-struct fontsloth-glyph-outline-bounds
                            xmin ymin width height)
                 bounds)
-               (offset-x (fontsloth-raster-fract (+ xmin offset)))
+               (offset-x (if phase-x
+                             (fontsloth-raster-fract phase-x)
+                           (fontsloth-raster-fract (+ xmin offset))))
                (offset-y (fontsloth-raster-fract
                           (- 1.0 (fontsloth-raster-fract height)
-                             (fontsloth-raster-fract ymin))))
-               (offset-y (+ offset-y (or y-phase 0.0))))
+                             (fontsloth-raster-fract ymin)))))
     (when (> 0 offset-x)
       (setf offset-x (1+ offset-x)))
     (when (> 0 offset-y)
@@ -585,19 +587,18 @@ the outline vertically by that many pixels before rasterization."
     (fontsloth-font-metrics-raw (fontsloth-font-scale-factor font px)
                                 glyph 0.0)))
 
-(cl-defun fontsloth-font-rasterize
-    (font glyph-id px &optional (phase-x 0.0) (phase-y 0.0))
+(cl-defun fontsloth-font-rasterize (font glyph-id px &optional phase-x)
   "Rasterize FONT's glyph at GLYPH-ID in PX pixel size.
 Produces a greyscale pixmap suitable for PGM.  Returns
 `fontsloth-metrics+pixmap'.
-PHASE-X and PHASE-Y are fractional pixel offsets applied before
-rasterization.  They are what `fontsloth-layout-glyph-raster-config'
-carries so a layout can round the draw position but keep the glyph's
-subpixel origin."
+PHASE-X is the fractional left edge of the glyph's ink.  It is what
+`fontsloth-layout-glyph-raster-config' carries so a layout can round the
+draw position but keep the glyph's horizontal subpixel origin.  Vertical
+positions stay on the pixel grid."
   (when-let* ((glyph (fontsloth-font-glyph font glyph-id)))
     (pcase-let* ((scale (fontsloth-font-scale-factor font px))
-                 (metrics (fontsloth-font-metrics-raw scale glyph phase-x
-                                                      phase-y))
+                 (metrics (fontsloth-font-metrics-raw scale glyph 0.0
+                                                      phase-x))
                  ((cl-struct fontsloth-metrics
                              width height offset-x offset-y) metrics)
                  (canvas (fontsloth-raster-create width height)))
