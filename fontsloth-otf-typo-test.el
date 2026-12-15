@@ -185,10 +185,7 @@ class array rather than as ranges, and the builder must handle them."
 (ert-deftest fontsloth-otf-typo-test-script-without-default-lang-sys ()
   "Skip a script whose default language-system offset is zero."
   (let* ((bytes [0 1 ?c ?y ?r ?l 0 8 0 0 0 0])
-         (list (bindat-unpack
-                (fontsloth-otf-typo--offset-spec
-                 0 fontsloth-otf-typo--script-list-spec)
-                bytes))
+         (list (fontsloth-otf-typo--parse-gsub-script-list bytes 0))
          (script (elt (alist-get 'scripts list) 0)))
     (should (equal (alist-get 'tag script) "cyrl"))
     (should-not (alist-get 'default-lang-sys script))))
@@ -736,8 +733,7 @@ requested script, or has both dflt and latn, keeps the closer match."
                         (unibyte-string 0 1   ; anchor format 1
                                         0 100 ; x
                                         0 200))) ; y
-         (result (bindat-unpack fontsloth-otf-typo--mark-array-spec
-                                bytes 0))
+         (result (fontsloth-otf-typo--parse-mark-array bytes 0))
          (anchors (alist-get 'anchors result)))
     (should (= 1 (alist-get 'mark-count result)))
     (should (= 1 (alist-get 'mark-class
@@ -753,8 +749,7 @@ requested script, or has both dflt and latn, keeps the closer match."
                         (unibyte-string 0 1 0 110 0 210)
                         (unibyte-string 0 1 0 120 0 220)
                         (unibyte-string 0 1 0 130 0 230)))
-         (result (bindat-unpack (fontsloth-otf-typo--make-base-array-spec 2)
-                                bytes 0))
+         (result (fontsloth-otf-typo--parse-base-array bytes 0 2))
          (anchors (alist-get 'anchors result)))
     (should (= 2 (alist-get 'base-count result)))
     (should (= 4 (length anchors)))
@@ -767,12 +762,11 @@ requested script, or has both dflt and latn, keeps the closer match."
 Format 2 has an anchor point.  Format 3 has device offsets *instead of*
 it.  Reading a point from format 3 shifts both device offsets by two
 bytes and the next table field lands in the wrong place."
-  (let ((format1 (bindat-unpack fontsloth-otf-typo--anchor-spec
-                                (unibyte-string 0 1 0 100 0 200) 0))
-        (format2 (bindat-unpack fontsloth-otf-typo--anchor-spec
-                                (unibyte-string 0 2 0 100 0 200 0 7) 0))
-        (format3 (bindat-unpack
-                  (fontsloth-otf-typo--make-anchor-spec 0)
+  (let ((format1 (fontsloth-otf-typo--parse-anchor
+         (unibyte-string 0 1 0 100 0 200) 0))
+        (format2 (fontsloth-otf-typo--parse-anchor
+         (unibyte-string 0 2 0 100 0 200 0 7) 0))
+        (format3 (fontsloth-otf-typo--parse-anchor
                   (unibyte-string
                    0 3 0 100 0 200      ; format 3, x, y
                    0 10 0 18            ; device offsets
@@ -797,12 +791,10 @@ bytes and the next table field lands in the wrong place."
   "Extract signed pixel deltas from hinting device tables.
 Format 1 packs eight 2-bit values per word and format 2 four 4-bit
 values.  Both sign-extend their deltas."
-  (let* ((format1 (bindat-unpack fontsloth-otf-typo--device-spec
-                                 (unibyte-string 0 10 0 17 0 1 30 107)
-                                 0))
-         (format2 (bindat-unpack fontsloth-otf-typo--device-spec
-                                 (unibyte-string 0 10 0 13 0 2 31 120)
-                                 0)))
+  (let* ((format1 (fontsloth-otf-typo--parse-device
+         (unibyte-string 0 10 0 17 0 1 30 107) 0))
+         (format2 (fontsloth-otf-typo--parse-device
+         (unibyte-string 0 10 0 13 0 2 31 120) 0)))
     (should (= 0 (fontsloth-otf-typo-device-pixel-delta format1 10)))
     (should (= 1 (fontsloth-otf-typo-device-pixel-delta format1 11)))
     (should (= -1 (fontsloth-otf-typo-device-pixel-delta format1 12)))
@@ -821,9 +813,7 @@ values.  Both sign-extend their deltas."
   "A value record resolves its device offsets against the subtable base."
   (let* ((bytes (unibyte-string 0 100 0 4 ; x placement, device offset
                                 0 10 0 10 0 3 5 0)) ; device
-         (value (bindat-unpack
-                 (fontsloth-otf-typo--make-value-record-spec (+ 1 16) 0)
-                 bytes 0))
+         (value (fontsloth-otf-typo--parse-value-record bytes 0 (+ 1 16) 0))
          (device (alist-get 'x-placement-device value)))
     (should (= 100 (alist-get 'x-placement value)))
     (should (= 4 (alist-get 'x-placement-device-offset value)))
@@ -859,14 +849,11 @@ The store is what a GPOS variation-index device reads."
   "Value records read only the fields their format selects.
 The device-table offsets are kept so the fields after them stay aligned.
 They are otherwise unused."
-  (let ((all (bindat-unpack (fontsloth-otf-typo--make-value-record-spec 255)
-                            (unibyte-string 0 1 0 2 0 3 0 4
-                                            0 5 0 6 0 7 0 8)
-                            0))
-        (advance (bindat-unpack (fontsloth-otf-typo--make-value-record-spec 4)
-                                (unibyte-string 0 40) 0))
-        (none (bindat-unpack (fontsloth-otf-typo--make-value-record-spec 0)
-                             (unibyte-string) 0)))
+  (let ((all (fontsloth-otf-typo--parse-value-record
+         (unibyte-string 0 1 0 2 0 3 0 4 0 5 0 6 0 7 0 8)
+         0 255))
+        (advance (fontsloth-otf-typo--parse-value-record (unibyte-string 0 40) 0 4))
+        (none (fontsloth-otf-typo--parse-value-record (unibyte-string) 0 0)))
     (should (= 1 (alist-get 'x-placement all)))
     (should (= 2 (alist-get 'y-placement all)))
     (should (= 3 (alist-get 'x-advance all)))
@@ -895,9 +882,7 @@ pulled the mark onto it."
                              (unibyte-string 0 1 0 120 0 220)))
          (base-anchors (alist-get
                         'anchors
-                        (bindat-unpack
-                         (fontsloth-otf-typo--make-base-array-spec 2)
-                         base-bytes 0))))
+                        (fontsloth-otf-typo--parse-base-array base-bytes 0 2))))
     (should (= 4 (length base-anchors)))
     (should (= 100 (alist-get 'x-coord (aref base-anchors 0))))
     (should (= 120 (alist-get 'x-coord (aref base-anchors 2))))
@@ -909,9 +894,7 @@ pulled the mark onto it."
                               (unibyte-string 0 1 0 120 0 220)))
          (mark2-anchors (alist-get
                          'anchors
-                         (bindat-unpack
-                          (fontsloth-otf-typo--make-mark2-array-spec 2)
-                          mark2-bytes 0))))
+                         (fontsloth-otf-typo--parse-mark2-array mark2-bytes 0 2))))
     (should (= 4 (length mark2-anchors)))
     (should (= 100 (alist-get 'x-coord (aref mark2-anchors 0))))
     (should (= 120 (alist-get 'x-coord (aref mark2-anchors 2))))
@@ -931,9 +914,7 @@ pulled the mark onto it."
                         (unibyte-string 0 1 0 110 0 210)
                         (unibyte-string 0 1 0 120 0 220)
                         (unibyte-string 0 1 0 130 0 230)))
-         (result (bindat-unpack
-                  (fontsloth-otf-typo--make-mark-to-ligature-spec)
-                  bytes 0))
+         (result (fontsloth-otf-typo--parse-mark-to-ligature bytes 0))
          (ligature-array (alist-get 'ligature-array result))
          (attach (aref (alist-get 'attachments ligature-array) 0))
          (anchors (alist-get 'anchors attach)))
@@ -963,9 +944,7 @@ pulled the mark onto it."
                         (unibyte-string 0 1 0 110 0 210)
                         (unibyte-string 0 1 0 120 0 220)
                         (unibyte-string 0 1 0 130 0 230)))
-         (result (bindat-unpack
-                  (fontsloth-otf-typo--make-mark-to-mark-spec)
-                  bytes 0))
+         (result (fontsloth-otf-typo--parse-mark-to-mark bytes 0))
          (mark2-array (alist-get 'mark2-array result))
          (anchors (alist-get 'anchors mark2-array)))
     (should (= 1 (alist-get 'format result)))
@@ -1048,6 +1027,132 @@ adjustments."
       (should (= 3 (alist-get 'format subtable)))
       (should (vectorp (alist-get 'input-coverages subtable)))
       (should (alist-get 'subst-lookup-records subtable)))))
+
+(ert-deftest fontsloth-otf-typo-test-gpos-single-pos ()
+  "Parse GPOS single adjustment subtables in formats 1 and 2."
+  (let* ((format1 (unibyte-string
+                   0 1 0 8 0 4      ; format, coverage offset, value format
+                   0 40             ; x placement
+                   0 1 0 1 0 5))    ; coverage: one glyph, 5
+         (format2 (unibyte-string
+                   0 2 0 12 0 4 0 2 ; format, coverage, value format, count
+                   0 40 0 50        ; two value records
+                   0 1 0 1 0 5))    ; coverage at offset 10
+         (one (fontsloth-otf-typo--parse-single-pos format1 0))
+         (two (fontsloth-otf-typo--parse-single-pos format2 0)))
+    (should (= 1 (alist-get 'single-pos-format one)))
+    (should (= 40 (alist-get 'x-advance (alist-get 'value one))))
+    (should (= 5 (aref (alist-get 'glyphs (alist-get 'coverage one)) 0)))
+    (should (= 2 (alist-get 'single-pos-format two)))
+    (should (= 2 (alist-get 'value-count two)))
+    (should (= 50 (alist-get 'x-advance
+                             (aref (alist-get 'values two) 1))))
+    (should (= 5 (aref (alist-get 'glyphs (alist-get 'coverage two)) 0)))))
+
+(ert-deftest fontsloth-otf-typo-test-gpos-cursive-pos ()
+  "Parse cursive entry/exit anchors without corrupting a later record.
+Two records catch a nested anchor parse that leaves the cursor on the
+anchor instead of restoring it before the next record."
+  (let* ((bytes (unibyte-string
+                 0 1 0 26 0 2          ; format 1, coverage, 2 records
+                 0 14 0 20             ; record 0: entry, exit
+                 0 14 0 20             ; record 1: entry, exit
+                 0 1 0 10 0 20         ; entry anchor: x 10, y 20
+                 0 1 0 30 0 40         ; exit anchor: x 30, y 40
+                 0 1 0 2 0 3 0 7))     ; coverage: glyphs 3, 7
+         (result (fontsloth-otf-typo--parse-cursive-pos bytes 0))
+         (records (alist-get 'entry-exit-records result)))
+    (should (= 2 (alist-get 'entry-exit-count result)))
+    (should (= 10 (alist-get 'x-coord
+                             (alist-get 'entry-anchor (aref records 1)))))
+    (should (= 40 (alist-get 'y-coord
+                             (alist-get 'exit-anchor (aref records 1)))))
+    (should (= 7 (aref (alist-get 'glyphs
+                                  (alist-get 'coverage result))
+                       1)))))
+
+(ert-deftest fontsloth-otf-typo-test-gpos-pair-pos-formats ()
+  "Parse PairPos formats 1 (explicit pairs) and 2 (class pairs)."
+  (let* ((format1 (unibyte-string
+                   0 1 0 18 0 4 0 0 ; format, coverage, vf1, vf2
+                   0 1 0 12         ; one pair set at offset 12
+                   0 1 0 9 255 226  ; one pair: glyph 9, x advance -30
+                   0 1 0 1 0 5))    ; coverage: glyph 5
+         (format2 (unibyte-string
+                   0 2 0 44 0 4 0 0 ; format, coverage, vf1, vf2
+                   0 24 0 34        ; class def 1 and 2 offsets
+                   0 2 0 2          ; 2 x 2 classes
+                   0 0 0 0 0 0 255 206 ; value records, last is -50
+                   0 1 0 1 0 2 0 1 0 0 ; class def 1: glyphs 1,2 -> 1,0
+                   0 1 0 5 0 2 0 1 0 0 ; class def 2: glyphs 5,6 -> 1,0
+                   0 1 0 2 0 1 0 2)) ; coverage: glyphs 1, 2
+         (one (fontsloth-otf-typo--parse-pair-pos format1 0))
+         (two (fontsloth-otf-typo--parse-pair-pos format2 0))
+         (pair (aref (alist-get 'pair-values
+                                (aref (alist-get 'pair-sets one) 0))
+                     0))
+         (classes (alist-get 'class-records two)))
+    (should (= 1 (alist-get 'pair-pos-format one)))
+    (should (= 9 (alist-get 'second-glyph-id pair)))
+    (should (= -30 (alist-get 'x-advance (alist-get 'value-1 pair))))
+    (should (= 2 (alist-get 'pair-pos-format two)))
+    (should (= 2 (alist-get 'glyph-count (alist-get 'class-def-1 two))))
+    (should (= -50 (alist-get 'x-advance
+                              (alist-get 'value-1 (aref (aref classes 1) 1)))))))
+
+(ert-deftest fontsloth-otf-typo-test-gpos-mark-to-base ()
+  "Parse a GPOS mark-to-base format-1 subtable."
+  (let* ((bytes (unibyte-string
+                 0 1 0 34 0 40 0 1 0 12 0 24 ; format and offsets
+                 0 1 0 0 0 6                 ; mark array: 1 record
+                 0 1 0 100 0 200             ; mark anchor
+                 0 1 0 4                     ; base array: 1 base, offset 4
+                 0 1 0 110 0 210             ; base anchor
+                 0 1 0 1 0 50                ; mark coverage: glyph 50
+                 0 1 0 1 0 60))              ; base coverage: glyph 60
+         (result (fontsloth-otf-typo--parse-mark-to-base bytes 0)))
+    (should (= 1 (alist-get 'format result)))
+    (should (= 1 (alist-get 'class-count result)))
+    (should (= 50 (aref (alist-get 'glyphs
+                                   (alist-get 'mark-coverage result))
+                        0)))
+    (should (= 200 (alist-get 'y-coord
+                              (aref (alist-get 'anchors
+                                               (alist-get 'mark-array result))
+                                    0))))
+    (should (= 110 (alist-get 'x-coord
+                              (aref (alist-get 'anchors
+                                               (alist-get 'base-array result))
+                                    0))))))
+
+(ert-deftest fontsloth-otf-typo-test-gpos-script-and-feature-list ()
+  "Parse GPOS script and feature lists with tags and offsets."
+  (let* ((bytes (unibyte-string
+                 0 1 0 0 0 10 0 30 0 44 ; GPOS header
+                 ;; script list at 10: one DFLT script at +8
+                 0 1 ?D ?F ?L ?T 0 8
+                 ;; script at 18: default lang sys at +4
+                 0 4 0 0
+                 ;; lang sys at 22: requeried feature 0
+                 0 0 255 255 0 1 0 0
+                 ;; feature list at 30: one kern feature at +8
+                 0 1 ?k ?e ?r ?n 0 8
+                 ;; feature at 38: params 0, one lookup 0
+                 0 0 0 1 0 0
+                 ;; lookup list at 44: empty
+                 0 0))
+         (gpos (fontsloth-otf-typo--parse-gpos bytes))
+         (script (aref (alist-get 'scripts
+                                  (alist-get 'script-list gpos))
+                       0))
+         (feature (aref (alist-get 'features
+                                   (alist-get 'feature-list gpos))
+                        0)))
+    (should (equal "DFLT" (alist-get 'tag script)))
+    (should (equal "kern" (alist-get 'tag feature)))
+    (should (equal [0] (alist-get 'feature-indices
+                                  (alist-get 'default-lang-sys script))))
+    (should (equal [0] (alist-get 'lookup-indices feature)))))
 
 (provide 'fontsloth-otf-typo-test)
 ;;; fontsloth-otf-typo-test.el ends here

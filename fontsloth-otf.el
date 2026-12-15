@@ -623,15 +623,15 @@ see URL https://docs.microsoft.com/en-us/typography/opentype/spec/cmap#format-0-
   "Bindat spec for the Format 6 section of the cmap table.
 see URL https://docs.microsoft.com/en-us/typography/opentype/spec/cmap#format-6-trimmed-table-mapping")
 
-(defun fontsloth-otf--calc-glyph-id-offset
+ (defun fontsloth-otf--calc-glyph-id-offset
     (bytes char-code segment start id-range-offset-start offset)
-  "Calculate the format 4 glyphid index for the given `char-code'.
+  "Calculate the format 4 glyphid index for the given CHAR-CODE.
 BYTES font with uncompressed cmap table
 CHAR-CODE a format 4 char code
 SEGMENT the format 4 segment
-START the start char code of the current `segment'
+START the start char code of the current SEGMENT
 ID-RANGE-OFFSET-START the absolute offset of the format 4 index data in cmap
-OFFSET the current id range offset for `segment'"
+OFFSET the current id range offset for SEGMENT"
   (if (= 0 offset)
       char-code
     (let* ((current-range-offset (* 2 segment))
@@ -639,15 +639,16 @@ OFFSET the current id range offset for `segment'"
             (+ id-range-offset-start
                current-range-offset
                offset
-               (* 2 (- char-code start))))
-           (glyph-id (bindat-unpack
-                      '((glyph-index u16)) bytes glyphid-offset)))
-      (alist-get 'glyph-index glyph-id))))
+               (* 2 (- char-code start)))))
+      (+ (ash (aref bytes glyphid-offset) 8)
+         (aref bytes (1+ glyphid-offset))))))
 
-(defun fontsloth-otf--glyph-index-map (end-code
-                         start-code
-                         id-delta id-range-offset-start id-range-offset)
+(defun fontsloth-otf--glyph-index-map (bytes end-code
+                                             start-code
+                                             id-delta id-range-offset-start
+                                             id-range-offset)
   "Compute the format 4 char -> glyph index mapping for each segment in cmap.
+BYTES font bytes with the cmap table uncompressed.
 END-CODE sequence of char end-codes from cmap
 START-CODE sequence of char start-codes from cmap
 ID-DELTA sequence of index deltas from cmap
@@ -658,39 +659,68 @@ ID-RANGE-OFFSET sequence of id range offsets from cmap"
            for delta across id-delta
            for offset across id-range-offset
            for i from 0
-           for bytes = (fontsloth-woff--maybe-decompress-table
-                        (gethash "cmap"
-                                 (gethash "table-directory" fontsloth-otf--current-tables))
-                        fontsloth-otf--current-font-bytes)
            append
            (cl-loop for c from start to end
                     collect
-                    `(,c . ,(let ((glyph-id-offset
-                                   (fontsloth-otf--calc-glyph-id-offset
-                                    bytes c i start id-range-offset-start offset)))
-                              (mod (+ glyph-id-offset delta) #x10000))))))
+                    (cons c
+                          (mod (+ (fontsloth-otf--calc-glyph-id-offset
+                                   bytes c i start id-range-offset-start
+                                   offset)
+                                  delta)
+                               #x10000)))))
 
-(defvar fontsloth-otf--format4-spec
-  (bindat-type
-    (length uint 16)
-    (language uint 16)
-    (seg-count-x2 uint 16)
-    (seg-count unit (ash seg-count-x2 -1))
-    (search-range uint 16)
-    (entry-selector uint 16)
-    (range-shift uint 16)
-    (end-code vec seg-count uint 16)
-    (reserved uint 16)
-    (start-code vec seg-count uint 16)
-    (id-delta vec seg-count sint 16 nil)
-    (id-range-offset-start unit bindat-idx)
-    (id-range-offset vec seg-count uint 16)
-    (glyph-index-map
-     unit (fontsloth-otf--glyph-index-map end-code start-code id-delta
-                                          id-range-offset-start
-                                          id-range-offset)))
-  "Bindat spec for the Format 4 section of the cmap table.
-see URL https://docs.microsoft.com/en-us/typography/opentype/spec/cmap#format-4-segment-mapping-to-delta-values")
+(defun fontsloth-otf--parse-format4-cmap (bytes offset)
+  "Parse the format 4 cmap section from BYTES at OFFSET.
+OFFSET points just past the format field, at the length field.
+Returns the historical alist fields without the leading `format' key."
+  (let* ((length (fontsloth-otf--read-u16 bytes offset))
+         (language (fontsloth-otf--read-u16 bytes (+ offset 2)))
+         (seg-count-x2 (fontsloth-otf--read-u16 bytes (+ offset 4)))
+         (seg-count (ash seg-count-x2 -1))
+         (search-range (fontsloth-otf--read-u16 bytes (+ offset 6)))
+         (entry-selector (fontsloth-otf--read-u16 bytes (+ offset 8)))
+         (range-shift (fontsloth-otf--read-u16 bytes (+ offset 10)))
+         (end-code
+          (make-vector seg-count 0))
+         (reserved-offset (+ offset 12 (* 2 seg-count)))
+         (start-code
+          (make-vector seg-count 0))
+         (id-delta (make-vector seg-count 0)))
+    (dotimes (i seg-count)
+      (aset end-code i
+            (fontsloth-otf--read-u16 bytes (+ offset 12 (* i 2)))))
+    (let* ((reserved (fontsloth-otf--read-u16 bytes reserved-offset))
+           (start-code-offset (+ reserved-offset 2))
+           (id-delta-offset (+ start-code-offset (* 2 seg-count))))
+      (dotimes (i seg-count)
+        (aset start-code i
+              (fontsloth-otf--read-u16 bytes (+ start-code-offset (* i 2))))
+        (let ((value (fontsloth-otf--read-u16
+                      bytes (+ id-delta-offset (* i 2)))))
+          (aset id-delta i (if (>= value #x8000) (- value #x10000) value))))
+      (let* ((id-range-offset-start (+ id-delta-offset (* 2 seg-count)))
+             (id-range-offset (make-vector seg-count 0)))
+        (dotimes (i seg-count)
+          (aset id-range-offset i
+                (fontsloth-otf--read-u16
+                 bytes (+ id-range-offset-start (* i 2)))))
+        (list (cons 'length length)
+              (cons 'language language)
+              (cons 'seg-count-x2 seg-count-x2)
+              (cons 'seg-count seg-count)
+              (cons 'search-range search-range)
+              (cons 'entry-selector entry-selector)
+              (cons 'range-shift range-shift)
+              (cons 'end-code end-code)
+              (cons 'reserved reserved)
+              (cons 'start-code start-code)
+              (cons 'id-delta id-delta)
+              (cons 'id-range-offset-start id-range-offset-start)
+              (cons 'id-range-offset id-range-offset)
+              (cons 'glyph-index-map
+                    (fontsloth-otf--glyph-index-map
+                     bytes end-code start-code id-delta
+                     id-range-offset-start id-range-offset)))))))
 
 (defvar fontsloth-otf--format12-spec
   (bindat-type
@@ -705,37 +735,59 @@ see URL https://docs.microsoft.com/en-us/typography/opentype/spec/cmap#format-4-
   "Bindat spec for the Format 12 section of the cmap table.
 see URL https://docs.microsoft.com/en-us/typography/opentype/spec/cmap#format-12-segmented-coverage")
 
-(defvar fontsloth-otf--cmap-spec
-  (bindat-type
-    (start unit bindat-idx)
-    (version uint 16)
-    (num-tables uint 16)
-    (encodings vec num-tables
-               type (bindat-type
-                      (platform-id uint 16)
-                      (encoding-id uint 16)
-                      (offset uint 32)))
-    (sub-tables
-     vec num-tables
-     type (let* ((te (elt encodings bindat--i))
-                 (offset (+ start (alist-get 'offset te)))
-                 (dup? (seq-find (lambda (e) (= (alist-get 'offset te)
-                                                (alist-get 'offset e)))
-                                 (seq-subseq encodings 0 bindat--i))))
-            (if dup? (bindat-type (duplicate unit dup?))
-              (fontsloth-otf--with-offset
-               offset nil
-               (bindat-type
-                 (format uint 16)
-                 (_ type
-                    (cl-case format
-                      (4 fontsloth-otf--format4-spec)
-                      (0 fontsloth-otf--format0-spec)
-                      (6 fontsloth-otf--format6-spec)
-                      (12 fontsloth-otf--format12-spec)
-                      (t (bindat-type (unknown-format fill 0)))))))))))
-  "Bindat spec for the OTF/TTF cmap table.
-see URL https://docs.microsoft.com/en-us/typography/opentype/spec/cmap")
+(defun fontsloth-otf--parse-cmap-subtable (bytes offset)
+  "Parse one cmap subtable from BYTES at OFFSET.
+Returns the historical alist shape with a leading `format' key."
+  (let ((format (fontsloth-otf--read-u16 bytes offset)))
+    (pcase format
+      (4 (cons (cons 'format 4)
+               (fontsloth-otf--parse-format4-cmap bytes (+ offset 2))))
+      (0 (cons (cons 'format 0)
+               (bindat-unpack fontsloth-otf--format0-spec bytes (+ offset 2))))
+      (6 (cons (cons 'format 6)
+               (bindat-unpack fontsloth-otf--format6-spec bytes (+ offset 2))))
+      (12 (cons (cons 'format 12)
+                (bindat-unpack fontsloth-otf--format12-spec
+                               bytes (+ offset 2))))
+      (_ (list (cons 'format format)
+               (cons 'unknown-format nil))))))
+
+(defun fontsloth-otf--parse-cmap (bytes offset)
+  "Parse the cmap table from BYTES at OFFSET.
+Returns the historical alist shape with `start' set to OFFSET."
+  (let* ((start offset)
+         (version (fontsloth-otf--read-u16 bytes offset))
+         (num-tables (fontsloth-otf--read-u16 bytes (+ offset 2)))
+         (encodings (make-vector num-tables nil)))
+    (dotimes (i num-tables)
+      (let ((record (+ offset 4 (* i 8))))
+        (aset encodings i
+              (list (cons 'platform-id
+                          (fontsloth-otf--read-u16 bytes record))
+                    (cons 'encoding-id
+                          (fontsloth-otf--read-u16 bytes (+ record 2)))
+                    (cons 'offset
+                          (fontsloth-otf--read-u32 bytes (+ record 4)))))))
+    (let ((sub-tables (make-vector num-tables nil)))
+      (dotimes (i num-tables)
+        (let* ((encoding (aref encodings i))
+               (subtable-offset (+ start (alist-get 'offset encoding)))
+               (duplicate
+                (cl-loop for j below i
+                         for earlier = (aref encodings j)
+                         when (= (alist-get 'offset encoding)
+                                 (alist-get 'offset earlier))
+                         return earlier)))
+          (aset sub-tables i
+                (if duplicate
+                    (list (cons 'duplicate duplicate))
+                  (fontsloth-otf--parse-cmap-subtable
+                   bytes subtable-offset)))))
+      (list (cons 'start start)
+            (cons 'version version)
+            (cons 'num-tables num-tables)
+            (cons 'encodings encodings)
+            (cons 'sub-tables sub-tables)))))
 
 (bindat-defmacro pascal-str ()
   "A pascal string, starts with non-inclusive length."
@@ -902,7 +954,12 @@ COLL-INDEX selects a face when BYTES is a font collection."
       (put-table "maxp" (unpack-table "maxp" fontsloth-otf--maxp-spec))
       (put-table "hhea" (unpack-table "hhea" fontsloth-otf--hhea-spec))
       (put-table "hmtx" (unpack-table "hmtx" fontsloth-otf--hmtx-spec))
-      (put-table "cmap" (unpack-table "cmap" fontsloth-otf--cmap-spec))
+      (let ((cmap-props (gethash "cmap" props)))
+        (put-table "cmap"
+                   (fontsloth-otf--parse-cmap
+                    (fontsloth-woff--maybe-decompress-table
+                     cmap-props fontsloth-otf--current-font-bytes)
+                    (alist-get 'offset cmap-props))))
       (put-table "post" (unpack-table "post" fontsloth-otf--post-spec))
       (when (gethash "fvar" props)
         (put-table "fvar"
@@ -933,7 +990,12 @@ COLL-INDEX selects a face when BYTES is a font collection."
                (fontsloth:info
                 fontsloth-log
                 "Fontsloth-otf: cannot yet fully handle OpenType CFF")
-               (put-table "CFF " (unpack-table "CFF " fontsloth-otf-cff--spec)))
+               (let ((cff-props (gethash "CFF " props)))
+                (put-table "CFF "
+                           (fontsloth-otf-cff--parse
+                            (fontsloth-woff--maybe-decompress-table
+                             cff-props fontsloth-otf--current-font-bytes)
+                            (alist-get 'offset cff-props)))))
               (t (error "Fontsloth-otf: no CFF/CFF2 table"))))
             (t (error "Fontsloth-otf: Unknown sfnt-ver %s" sfnt-ver)))
       (when (gethash "kern" props)
@@ -950,13 +1012,13 @@ COLL-INDEX selects a face when BYTES is a font collection."
                      (gethash "GDEF" props)
                      fontsloth-otf--current-font-bytes))))
       (when (gethash "GPOS" props)
-        (put-table "GPOS"
-                   (fontsloth-otf-typo--unwrap-gpos-extensions
-                    (fontsloth-otf-typo--parse-gpos-context-subtables
-                     (unpack-table "GPOS" fontsloth-otf-typo-gpos-spec)
-                     (fontsloth-woff--maybe-decompress-table
-                      (gethash "GPOS" props)
-                      fontsloth-otf--current-font-bytes)))))
+        (let ((gpos-bytes (fontsloth-otf--table-data
+                           "GPOS" props fontsloth-otf--current-font-bytes)))
+          (put-table "GPOS"
+                     (fontsloth-otf-typo--unwrap-gpos-extensions
+                      (fontsloth-otf-typo--parse-gpos-context-subtables
+                       (fontsloth-otf-typo--parse-gpos gpos-bytes)
+                       gpos-bytes)))))
       (when (gethash "GSUB" props)
         (put-table "GSUB"
                    (fontsloth-otf-typo--parse-gsub

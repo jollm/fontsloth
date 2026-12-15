@@ -44,7 +44,6 @@
 
 ;;; Code:
 
-(require 'bindat)
 (require 'cl-lib)
 (require 'map)
 
@@ -162,26 +161,6 @@ Defined in Adobe Technical Note #5176 Appendix C.")
                             if (and (>= sid first) (>= last sid))
                             return (+ glyph-id (- sid first))))))
 
-(defvar fontsloth-otf-cff--index-spec
-  (bindat-type
-    (index-start unit bindat-idx)
-    (count uint 16)
-    (offset-size uint 8)
-    (offset-array-start unit bindat-idx)
-    (offsets-len unit (* (1+ count) offset-size))
-    (offsets vec (1+ count) uint (ash offset-size 3)))
-  "A CFF index spec.")
-
-(defun fontsloth-otf-cff--stream-uint (s size)
-  "Consume an unsigned int of SIZE bytes from S."
-  (when (< 0 size)
-    `(,(cl-loop for b from (1- size) downto 0 while (<= 0 b)
-                   for ash = (ash b 3) then (- ash 8)
-                   for part = (fontsloth-otf-cff-reader-pop s)
-                   for val = (if (numberp part) (ash part ash)
-                               (error "Premature end of stream"))
-                   sum val) ,s)))
-
 (defun fontsloth-otf-cff--as-sint (bitlen n)
   "Interpret N as a signed int with BITLEN."
   (let* ((max (ash 1 (1- bitlen)))
@@ -215,61 +194,107 @@ If DATA is already a reader, return it unchanged."
     (prog1 (aref (fontsloth-otf-cff-reader-data reader) index)
       (setf (fontsloth-otf-cff-reader-index reader) (1+ index)))))
 
-(cl-defmacro fontsloth-otf-cff--make-dict-spec (s &optional rewind)
-  "Let S read dictionary data in a lexical context of the dict index.
+(defun fontsloth-otf-cff--stream-uint (s size)
+  "Consume an unsigned int of SIZE bytes from S."
+  (when (< 0 size)
+    `(,(cl-loop for b from (1- size) downto 0 while (<= 0 b)
+                   for ash = (ash b 3) then (- ash 8)
+                   for part = (fontsloth-otf-cff-reader-pop s)
+                   for val = (if (numberp part) (ash part ash)
+                               (error "Premature end of stream"))
+                   sum val) ,s)))
 
-This assumes that bindat-idx is already positioned at the index start.
+(defun fontsloth-otf-cff--read-uint (data offset size)
+  "Read an unsigned integer of SIZE bytes from DATA at OFFSET."
+  (let ((value 0))
+    (dotimes (i size)
+      (setq value (+ (ash value 8) (aref data (+ offset i)))))
+    value))
 
-REWIND is t if bindat-idx should be positioned back to start"
-  `(bindat-type
-     (index type fontsloth-otf-cff--index-spec)
-     (_ type (pcase-let (((map offset-array-start count
-                               offset-size offsets-len offsets) index))
-               ,(fontsloth-otf--with-offset-fn
-                 '(+ offset-array-start offsets-len) rewind s)))))
+(defun fontsloth-otf-cff--parse-index (data offset)
+  "Parse a CFF INDEX from DATA at OFFSET.
+Returns the historical alist shape with `offsets' as a vector."
+  (let* ((index-start offset)
+         (count (+ (ash (aref data offset) 8)
+                   (aref data (1+ offset)))))
+    (if (= count 0)
+        (list (cons 'index-start index-start)
+              (cons 'count 0)
+              (cons 'offset-size 0)
+              (cons 'offset-array-start (+ offset 2))
+              (cons 'offsets-len 0)
+              (cons 'offsets [1]))
+      (let* ((offset-size (aref data (+ offset 2)))
+             (offset-array-start (+ offset 3))
+             (offsets-len (* (1+ count) offset-size))
+             (offsets (make-vector (1+ count) 0)))
+        (dotimes (i (1+ count))
+          (aset offsets i
+                (fontsloth-otf-cff--read-uint
+                 data (+ offset-array-start (* i offset-size))
+                 offset-size)))
+        (list (cons 'index-start index-start)
+              (cons 'count count)
+              (cons 'offset-size offset-size)
+              (cons 'offset-array-start offset-array-start)
+              (cons 'offsets-len offsets-len)
+              (cons 'offsets offsets))))))
 
-(defvar fontsloth-otf-cff--name-dict-spec
-  (fontsloth-otf-cff--make-dict-spec
-   (bindat-type
-     (_ unit (ignore offset-array-start offset-size offsets-len))
-     (names vec count str (- (elt offsets (1+ bindat--i))
-                             (elt offsets bindat--i)))
-     (names-end unit bindat-idx)))
-  "A CFF name dict spec.")
+(defun fontsloth-otf-cff--index-data-start (index)
+  "Return the data start position of a parsed CFF INDEX."
+  (+ (alist-get 'offset-array-start index)
+     (alist-get 'offsets-len index)))
 
-(defvar fontsloth-otf-cff--top-dict-spec
-  (fontsloth-otf-cff--make-dict-spec
-   (bindat-type
-     (_ unit (ignore offset-array-start offset-size offsets-len))
-     (data vec count type
-           (bindat-type vec (- (elt offsets (1+ bindat--i))
-                               (elt offsets bindat--i)) uint 8))
-     (top-dict-end unit bindat-idx)))
-  "A CFF top dict spec.")
-
-(defun fontsloth-otf-cff--unpack-char-strings (count offsets)
-  "Slice COUNT char strings from the bytes at `bindat-idx'.
-OFFSETS is the CFF index offset vector.  The data starts at `bindat-idx'.
-Using strings avoids constructing a bindat type for every char string."
-  (let* ((start bindat-idx)
-         (last (elt offsets count))
-         (data (make-vector count nil)))
+(defun fontsloth-otf-cff--parse-name-dict (data offset)
+  "Parse a CFF Name or String INDEX from DATA at OFFSET."
+  (let* ((index (fontsloth-otf-cff--parse-index data offset))
+         (data-start (fontsloth-otf-cff--index-data-start index))
+         (count (alist-get 'count index))
+         (offsets (alist-get 'offsets index))
+         (names (make-vector count nil)))
     (dotimes (i count)
-      (let ((begin (elt offsets i))
-            (end (elt offsets (1+ i))))
-        ;; CFF INDEX offsets are 1-based relative to the data start.
-        (aset data i (substring bindat-raw (+ start begin -1)
-                                (+ start end -1)))))
-    (setq bindat-idx (+ start last -1))
-    data))
+      (aset names i
+            (substring data
+                       (+ data-start (aref offsets i) -1)
+                       (+ data-start (aref offsets (1+ i)) -1))))
+    (list (cons 'index index)
+          (cons 'names names)
+          (cons 'names-end (+ data-start (aref offsets count) -1)))))
 
-(defvar fontsloth-otf-cff--char-strings-spec
-  (fontsloth-otf-cff--make-dict-spec
-   (bindat-type
-     (_ unit (ignore offset-array-start offset-size offsets-len))
-     (data unit (fontsloth-otf-cff--unpack-char-strings count offsets))
-     (char-strings-end unit bindat-idx)) t)
-  "CFF char strings spec.")
+(defun fontsloth-otf-cff--parse-top-dict-data (data offset)
+  "Parse the CFF Top DICT INDEX from DATA at OFFSET."
+  (let* ((index (fontsloth-otf-cff--parse-index data offset))
+         (data-start (fontsloth-otf-cff--index-data-start index))
+         (count (alist-get 'count index))
+         (offsets (alist-get 'offsets index))
+         (dicts (make-vector count nil)))
+    (dotimes (i count)
+      (let* ((length (- (aref offsets (1+ i)) (aref offsets i)))
+             (start (+ data-start (aref offsets i) -1))
+             (bytes (make-vector length 0)))
+        (dotimes (j length)
+          (aset bytes j (aref data (+ start j))))
+        (aset dicts i bytes)))
+    (list (cons 'index index)
+          (cons 'data dicts)
+          (cons 'top-dict-end (+ data-start (aref offsets count) -1)))))
+
+(defun fontsloth-otf-cff--parse-char-strings (data offset)
+  "Parse a CFF CharStrings or Global Subr INDEX from DATA at OFFSET.
+Each character string is kept as a substring of DATA."
+  (let* ((index (fontsloth-otf-cff--parse-index data offset))
+         (data-start (fontsloth-otf-cff--index-data-start index))
+         (count (alist-get 'count index))
+         (offsets (alist-get 'offsets index))
+         (strings (make-vector count nil)))
+    (dotimes (i count)
+      (aset strings i
+            (substring data
+                       (+ data-start (aref offsets i) -1)
+                       (+ data-start (aref offsets (1+ i)) -1))))
+    (list (cons 'index index)
+          (cons 'data strings)
+          (cons 'char-strings-end (+ data-start (aref offsets count) -1)))))
 
 (defun fontsloth-otf-cff1--parse-top-dict (data)
   "Try to parse a CFF 1 top dict from DATA."
@@ -360,76 +385,97 @@ Using strings avoids constructing a bindat type for every char string."
                          (cl-incf count)
                          `(,sid . ,left)))))))))
 
-(defvar fontsloth-otf-cff--spec
-  (bindat-type
-    (table-start unit bindat-idx)
-    (major-version uint 8)
-    (minor-version uint 8)
-    (header-size uint 8)
-    (_ type (cl-case major-version
-              (1 (bindat-type
-                   (abs-offset uint 8)
-                   (_ fill (- header-size 4))
-                   (name-dict type fontsloth-otf-cff--name-dict-spec)
-                   (top-dict-data type fontsloth-otf-cff--top-dict-spec)
-                   (top-dict unit (fontsloth-otf-cff1--parse-top-dict
-                                   (alist-get 'data top-dict-data)))
-                   (strings type fontsloth-otf-cff--name-dict-spec)
-                   (global-subrs type fontsloth-otf-cff--char-strings-spec)
-                   (char-strings-offset
-                    unit
-                    (+ table-start
-                       (alist-get 'char-strings-offset top-dict)))
-                   (char-strings
-                    type (fontsloth-otf--with-offset
-                          (+ table-start
-                             (alist-get 'char-strings-offset top-dict))
-                          nil fontsloth-otf-cff--char-strings-spec))
-                   (num-glyphs unit (map-nested-elt char-strings '(index count)))
-                   (charset
-                    unit
-                    (pcase (alist-get 'charset-offset top-dict)
-                      ((pred (eq fontsloth-otf-cff-charset-iso-adobe))
-                       fontsloth-otf-cff-charset-iso-adobe)
-                      ((pred (eq fontsloth-otf-cff-charset-expert))
-                       fontsloth-otf-cff-charset-expert)
-                      ((pred (eq fontsloth-otf-cff-charset-expert-subset))
-                       fontsloth-otf-cff-charset-expert-subset)
-                      ((pred null) fontsloth-otf-cff-charset-iso-adobe)
-                      (offset
-                       (fontsloth-otf-cff-parse-charset
-                        num-glyphs bindat-raw (+ table-start offset)))))
-                   (private-dict-range
-                    unit (seq-map (lambda (i) (+ table-start i))
-                                  (alist-get 'private-dict-range top-dict)))
-                   (private-dict
-                    unit (when private-dict-range
-                           (pcase-let* ((`(,start ,end) private-dict-range)
-                                        (length (- end start))
-                                        (data (make-vector length 0)))
-                             (dotimes (i length)
-                               (aset data i (aref bindat-raw (+ start i))))
-                             (fontsloth-otf-cff1--parse-private-dict data))))
-                   (local-subrs-offset
-                    unit (when (and private-dict
-                                    (alist-get 'local-subrs-offset private-dict))
-                           ;; A Private DICT need not carry Subrs: the
-                           ;; offset is optional and its absence means the
-                           ;; font has no local subroutines.
-                           (+ (car private-dict-range)
-                              (alist-get 'local-subrs-offset private-dict))))
-                   (local-subrs type
-                                (if local-subrs-offset
-                                    (fontsloth-otf--with-offset
-                                     local-subrs-offset
-                                     nil fontsloth-otf-cff--char-strings-spec)
-                                  (bindat-type unit nil)))))
-              (2 (bindat-type
-                   (top-dict-length uint 16)
-                   (_ fill (- header-size 5))
-                   (top-dict-data vec top-dict-length uint 8)
-                   (top-dict unit (fontsloth-otf-cff2--parse-top-dict top-dict-data)))))))
-  "A spec for Adobe CFF1/2 tables.")
+(declare-function fontsloth-otf-cff2--parse-top-dict "fontsloth-otf-cff2" (data))
+
+(defun fontsloth-otf-cff--parse (data offset)
+  "Parse a CFF1/2 table from DATA at OFFSET into the historical alist shape.
+DATA is the complete font bytes and OFFSET is the absolute table start."
+  (let* ((table-start offset)
+         (major-version (aref data offset))
+         (minor-version (aref data (+ offset 1)))
+         (header-size (aref data (+ offset 2))))
+    (append
+     (list (cons 'table-start table-start)
+           (cons 'major-version major-version)
+           (cons 'minor-version minor-version)
+           (cons 'header-size header-size))
+     (pcase major-version
+       (1
+        (let* ((abs-offset (aref data (+ offset 3)))
+               (name-dict (fontsloth-otf-cff--parse-name-dict
+                           data (+ offset header-size)))
+               (top-dict-data (fontsloth-otf-cff--parse-top-dict-data
+                               data (alist-get 'names-end name-dict)))
+               (top-dict (fontsloth-otf-cff1--parse-top-dict
+                          (alist-get 'data top-dict-data)))
+               (strings (fontsloth-otf-cff--parse-name-dict
+                         data (alist-get 'top-dict-end top-dict-data)))
+               (global-subrs (fontsloth-otf-cff--parse-char-strings
+                               data (alist-get 'names-end strings)))
+               (char-strings-offset
+                (+ table-start (alist-get 'char-strings-offset top-dict)))
+               (char-strings (fontsloth-otf-cff--parse-char-strings
+                              data char-strings-offset))
+               (num-glyphs (alist-get 'count (alist-get 'index char-strings)))
+               (charset (pcase (alist-get 'charset-offset top-dict)
+                          ((pred (eq fontsloth-otf-cff-charset-iso-adobe))
+                           fontsloth-otf-cff-charset-iso-adobe)
+                          ((pred (eq fontsloth-otf-cff-charset-expert))
+                           fontsloth-otf-cff-charset-expert)
+                          ((pred (eq fontsloth-otf-cff-charset-expert-subset))
+                           fontsloth-otf-cff-charset-expert-subset)
+                          ((pred null) fontsloth-otf-cff-charset-iso-adobe)
+                          (charset-offset
+                           (fontsloth-otf-cff-parse-charset
+                            num-glyphs data (+ table-start charset-offset)))))
+               (private-dict-range
+                (when-let ((range (alist-get 'private-dict-range top-dict)))
+                  (seq-map (lambda (i) (+ table-start i)) range)))
+               (private-dict
+                (when private-dict-range
+                  (pcase-let* ((`(,start ,end) private-dict-range)
+                                (length (- end start))
+                                (dict-data (make-vector length 0)))
+                    (dotimes (i length)
+                      (aset dict-data i (aref data (+ start i))))
+                    (fontsloth-otf-cff1--parse-private-dict dict-data))))
+               (local-subrs-offset
+                (when (and private-dict
+                           (alist-get 'local-subrs-offset private-dict))
+                  (+ (car private-dict-range)
+                     (alist-get 'local-subrs-offset private-dict))))
+               (local-subrs
+                (when local-subrs-offset
+                  (fontsloth-otf-cff--parse-char-strings
+                   data local-subrs-offset))))
+          (list (cons 'abs-offset abs-offset)
+                (cons 'name-dict name-dict)
+                (cons 'top-dict-data top-dict-data)
+                (cons 'top-dict top-dict)
+                (cons 'strings strings)
+                (cons 'global-subrs global-subrs)
+                (cons 'char-strings-offset char-strings-offset)
+                (cons 'char-strings char-strings)
+                (cons 'num-glyphs num-glyphs)
+                (cons 'charset charset)
+                (cons 'private-dict-range private-dict-range)
+                (cons 'private-dict private-dict)
+                (cons 'local-subrs-offset local-subrs-offset)
+                (cons 'local-subrs local-subrs))))
+       (2
+        (let* ((cursor (+ offset 3))
+               (top-dict-length
+                (+ (ash (aref data cursor) 8) (aref data (1+ cursor))))
+               (dict-start (+ offset header-size))
+               (top-dict-data (make-vector top-dict-length 0)))
+          (dotimes (i top-dict-length)
+            (aset top-dict-data i (aref data (+ dict-start i))))
+          (list (cons 'top-dict-length top-dict-length)
+                (cons 'top-dict-data top-dict-data)
+                (cons 'top-dict
+                      (fontsloth-otf-cff2--parse-top-dict
+                       top-dict-data)))))
+       (_ nil)))))
 
 ;;; TODO this type will be used also for cff2
 (cl-defstruct

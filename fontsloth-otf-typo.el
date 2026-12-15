@@ -39,8 +39,10 @@
 
 ;; Part of fontsloth.
 
-;; fontsloth-otf-typo.el: uses bindat to parse the advanced typography
-;; portions of otf/ttf files.  if it appears to be bananas it kind of is
+;; fontsloth-otf-typo.el: parses the advanced typography portions of
+;; otf/ttf files.  GSUB and the hot GPOS paths are imperative.  GDEF and
+;; the small GSUB/GPOS helper tables still use bindat per the parser
+;; selection policy in README.org.
 
 
 ;;; Code:
@@ -174,281 +176,53 @@ table has none.  GPOS variation-index devices reference this store."
            data (+ (alist-get 'table-offset gdef) offset))))
   gdef)
 
-(defvar fontsloth-otf-typo--lang-sys-spec
-  (bindat-type
-    (lookup-order uint 16)
-    (req-feature-idx uint 16)
-    (feature-count uint 16)
-    (feature-indices vec feature-count uint 16))
-  "A spec for a GPOS script language.")
+(defsubst fontsloth-otf-typo--read-u16 (data offset)
+  "Read a big-endian uint16 from DATA at OFFSET."
+  (logior (ash (aref data offset) 8) (aref data (1+ offset))))
 
-(defvar fontsloth-otf-typo--script-list-spec
-  (bindat-type
-    (script-list-offset unit bindat-idx)
-    (count uint 16)
-    (script-offsets vec count type
-                    (bindat-type
-                      (tag str 4)
-                      (offset uint 16)))
-    (scripts vec count type
-             (progn (setf bindat-idx
-                          (+ script-list-offset
-                             (alist-get 'offset
-                                        (elt script-offsets bindat--i))))
-                    (bindat-type
-                      (tag unit
-                           (alist-get 'tag (elt script-offsets bindat--i)))
-                      (default-lang-sys-offset uint 16)
-                      (lang-sys-count uint 16)
-                      (default-lang-sys type
-                        (if (= 0 default-lang-sys-offset)
-                            (bindat-type unit nil)
-                          (fontsloth-otf-typo--offset-spec
-                           (+ default-lang-sys-offset
-                              (alist-get 'offset (elt script-offsets bindat--i))
-                              script-list-offset)
-                           fontsloth-otf-typo--lang-sys-spec)))
-                      ;; TODO: read all lang-sys
-                      ))))
-  "A spec for a GPOS script list.")
+(defsubst fontsloth-otf-typo--read-u32 (data offset)
+  "Read a big-endian uint32 from DATA at OFFSET."
+  (logior (ash (fontsloth-otf-typo--read-u16 data offset) 16)
+          (fontsloth-otf-typo--read-u16 data (+ offset 2))))
 
-(defvar fontsloth-otf-typo--feature-list-spec
-  (bindat-type
-    (feature-list-offset unit bindat-idx)
-    (count uint 16)
-    (feature-offsets vec count type (bindat-type (tag str 4) (offset uint 16)))
-    (features vec count type
-              (progn (setf bindat-idx
-                           (+ feature-list-offset
-                              (alist-get 'offset
-                                         (elt feature-offsets bindat--i))))
-                     (bindat-type
-                       (tag unit
-                            (alist-get 'tag (elt feature-offsets bindat--i)))
-                       (thing uint 16)
-                       (lookup-count uint 16)
-                       (lookup-indices vec lookup-count uint 16)))))
-  "A spec for a GPOS feature list.")
+(defsubst fontsloth-otf-typo--read-s16 (data offset)
+  "Read a big-endian signed 16-bit integer from DATA at OFFSET."
+  (let ((value (fontsloth-otf-typo--read-u16 data offset)))
+    (if (>= value #x8000) (- value #x10000) value)))
 
-(defvar fontsloth-otf-typo--value-record-specs (make-hash-table :test 'equal)
-  "Cache of GPOS value record specs by format.")
+(defun fontsloth-otf-typo--read-u16-vector (data offset count)
+  "Read COUNT uint16 values from DATA at OFFSET."
+  (let ((values (make-vector count 0)))
+    (dotimes (i count)
+      (aset values i (fontsloth-otf-typo--read-u16 data (+ offset (* i 2)))))
+    values))
 
-(defun fontsloth-otf-typo--make-value-record-spec (format &optional base-offset)
-  "Given FORMAT, return a GPOS value record spec.
-FORMAT is the value-format bit mask: 1 x-placement, 2 y-placement,
-4 x-advance, 8 y-advance, then 16-128 device-table offsets.  BASE-OFFSET
-is the absolute start of the enclosing subtable, which a device offset is
-relative to.  Without it the offsets are kept but no device is resolved.
-A resolved device table is stored under the same field without `-offset',
-for example `x-placement-device'.
-see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos
-#valueRecord'"
-  (let ((key (cons format base-offset)))
-    (or (gethash key fontsloth-otf-typo--value-record-specs)
-        (let* ((fields
-                (append
-                 (when (/= 0 (logand format 1))
-                   (list (list 'x-placement 'sint 16 nil)))
-                 (when (/= 0 (logand format 2))
-                   (list (list 'y-placement 'sint 16 nil)))
-                 (when (/= 0 (logand format 4))
-                   (list (list 'x-advance 'sint 16 nil)))
-                 (when (/= 0 (logand format 8))
-                   (list (list 'y-advance 'sint 16 nil)))
-                 (cl-loop for (bit field) in
-                          '((16 x-placement-device)
-                            (32 y-placement-device)
-                            (64 x-advance-device)
-                            (128 y-advance-device))
-                          when (/= 0 (logand format bit))
-                          append
-                          (let ((offset-field
-                                 (intern (format "%s-offset" field))))
-                            (list
-                             (list offset-field 'uint 16)
-                             (list field 'type
-                                   `(if (and ,base-offset
-                                             (/= 0 ,offset-field))
-                                        (fontsloth-otf-typo--offset-spec
-                                         (+ ,base-offset ,offset-field)
-                                         fontsloth-otf-typo--device-spec)
-                                      (bindat-type unit nil))))))))
-               (spec (if fields
-                         (eval (cons 'bindat-type fields) t)
-                       (bindat-type unit nil))))
-          (puthash key spec fontsloth-otf-typo--value-record-specs)
-          spec))))
-(defun fontsloth-otf-typo--make-single-pos-spec (offset format)
-  "Given single adjustment subtable OFFSET and FORMAT, return a spec.
-See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-type-1-single-adjustment-positioning-subtable'"
-  (cl-case format
-    (1 (bindat-type
-         ;; The caller consumed FORMAT, so `bindat-idx' is already two bytes
-         ;; past the subtable start that COVERAGE-OFFSET is measured from.
-         (offset-base unit offset)
-         (coverage-offset uint 16)
-         (value-format uint 16)
-         (value type (fontsloth-otf-typo--make-value-record-spec
-                      value-format offset))
-         (coverage type (fontsloth-otf-typo--offset-spec
-                         (+ offset-base coverage-offset)
-                         fontsloth-otf-typo--coverage-spec))))
-    (2 (bindat-type
-         (offset-base unit offset)
-         (coverage-offset uint 16)
-         (value-format uint 16)
-         (value-count uint 16)
-         (values vec value-count type
-                 (fontsloth-otf-typo--make-value-record-spec
-                  value-format offset))
-         (coverage type (fontsloth-otf-typo--offset-spec
-                         (+ offset-base coverage-offset)
-                         fontsloth-otf-typo--coverage-spec))))
-    (t (bindat-type unit nil))))
 
-(defvar fontsloth-otf-typo--single-pos-spec
-  (bindat-type
-    (offset unit bindat-idx)
-    (single-pos-format uint 16)
-    (_ type (fontsloth-otf-typo--make-single-pos-spec offset single-pos-format)))
-  "A spec for a GPOS single adjustment positioning lookup subtable.")
+;;; GPOS parsing.
+;;
+;; The GPOS tables are on the hot parse path: real fonts can have tens of
+;; thousands of pairs and anchors.  They are read imperatively so that no
+;; bindat type or temporary value-record spec is allocated per element.
 
-(defun fontsloth-otf-typo--make-cursive-pos-spec (offset format)
-  "Given cursive attachment subtable OFFSET and FORMAT, return a spec.
-See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-type-3-cursive-attachment-positioning-subtable'"
-  (cl-case format
-    (1 (bindat-type
-         ;; The caller consumed FORMAT, so `bindat-idx' is already two bytes
-         ;; past the subtable start that the coverage and anchor offsets are
-         ;; measured from.
-         (offset-base unit offset)
-         (coverage-offset uint 16)
-         (entry-exit-count uint 16)
-         (entry-exit-records
-          vec entry-exit-count type
-          (bindat-type
-            (entry-anchor-offset uint 16)
-            (entry-anchor type
-                          (if (= 0 entry-anchor-offset)
-                              (bindat-type unit nil)
-                            (fontsloth-otf-typo--offset-spec
-                             (+ offset-base entry-anchor-offset)
-                             (fontsloth-otf-typo--make-anchor-spec
-                              (+ offset-base entry-anchor-offset)))))
-            (exit-anchor-offset uint 16)
-            (exit-anchor type
-                         (if (= 0 exit-anchor-offset)
-                             (bindat-type unit nil)
-                           (fontsloth-otf-typo--offset-spec
-                            (+ offset-base exit-anchor-offset)
-                            (fontsloth-otf-typo--make-anchor-spec
-                             (+ offset-base exit-anchor-offset)))))))
-         (coverage type (fontsloth-otf-typo--offset-spec
-                         (+ offset-base coverage-offset)
-                         fontsloth-otf-typo--coverage-spec))))
-    (t (bindat-type unit nil))))
+(defsubst fontsloth-otf-typo--value-record-size (format)
+  "Return the byte size of a GPOS value record with FORMAT."
+  (* 2 (logcount (logand format 255))))
 
-(defvar fontsloth-otf-typo--cursive-pos-spec
-  (bindat-type
-    (offset unit bindat-idx)
-    (cursive-pos-format uint 16)
-    (_ type (fontsloth-otf-typo--make-cursive-pos-spec offset cursive-pos-format)))
-  "A spec for a GPOS cursive attachment positioning lookup subtable.")
-
-(defvar fontsloth-otf-typo--pair-set-specs (make-hash-table :test 'equal)
-  "Cache of GPOS pair set specs by value format pair.")
-
-(defun fontsloth-otf-typo--make-pair-set-spec (value-format-1 value-format-2
-                                                         base-offset)
-  "Given VALUE-FORMAT-1, VALUE-FORMAT-2, and BASE-OFFSET, return a pair set spec.
-BASE-OFFSET is the enclosing PairPos subtable start, which value-record
-device offsets are relative to.
-see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-type-2-pair-adjustment-positioning-subtable'"
-  (let ((key (list value-format-1 value-format-2 base-offset)))
-    (or (gethash key fontsloth-otf-typo--pair-set-specs)
-        (let ((spec
-               (bindat-type
-                 (count uint 16)
-                 (pair-values
-                  vec count type
-                  (bindat-type
-                    (second-glyph-id uint 16)
-                    (value-1 type
-                             (fontsloth-otf-typo--make-value-record-spec
-                              value-format-1 base-offset))
-                    (value-2 type
-                             (fontsloth-otf-typo--make-value-record-spec
-                              value-format-2 base-offset)))))))
-          (puthash key spec fontsloth-otf-typo--pair-set-specs)
-          spec))))
-
-(defun fontsloth-otf-typo--make-pair-pos-spec (offset format)
-  "Given pair pos table OFFSET and FORMAT, return a GPOS pair pos spec.
-see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-type-2-pair-adjustment-positioning-subtable"
-  (cl-case format
-    (1 (bindat-type
-         (coverage-offset uint 16)
-         (mark-offset unit bindat-idx)
-         (coverage type (fontsloth-otf-typo--offset-spec
-                         (+ offset coverage-offset)
-                         fontsloth-otf-typo--coverage-spec))
-         (_ unit (progn (setq bindat-idx mark-offset) nil))
-         (value-format-1 uint 16)
-         (value-format-2 uint 16)
-         (pair-set-count uint 16)
-         (pair-set-offsets
-          vec pair-set-count uint 16)
-         (pair-sets vec pair-set-count type
-                    (fontsloth-otf-typo--offset-spec
-                     (+ offset (elt pair-set-offsets bindat--i))
-                     (fontsloth-otf-typo--make-pair-set-spec
-                      value-format-1 value-format-2 offset)))))
-    (2 (bindat-type
-         (coverage-offset uint 16)
-         (mark-offset1 unit bindat-idx)
-         (coverage type (fontsloth-otf-typo--offset-spec
-                         (+ offset coverage-offset)
-                         fontsloth-otf-typo--coverage-spec))
-         (_ unit (progn (setq bindat-idx mark-offset1) nil))
-         (value-format-1 uint 16)
-         (value-format-2 uint 16)
-         (class-def-1-offset uint 16)
-         (mark-offset2 unit bindat-idx)
-         (class-def-1 type
-                      (fontsloth-otf-typo--offset-spec
-                       (+ offset class-def-1-offset)
-                       fontsloth-otf-typo--gdef-glyph-class-def-spec))
-         (_ unit (progn (setq bindat-idx mark-offset2) nil))
-         (class-def-2-offset uint 16)
-         (mark-offset3 unit bindat-idx)
-         (class-def-2 type
-                      (if (= 0 class-def-2-offset)
-                          (bindat-type unit nil)
-                        (fontsloth-otf-typo--offset-spec
-                         (+ offset class-def-2-offset)
-                         fontsloth-otf-typo--gdef-glyph-class-def-spec)))
-         (_ unit (progn (setq bindat-idx mark-offset3) nil))
-         (class1-count uint 16)
-         (class2-count uint 16)
-         (class-records
-          vec class1-count type
-          (bindat-type
-            vec class2-count type
-            (bindat-type
-              (value-1 type
-                       (fontsloth-otf-typo--make-value-record-spec
-                        value-format-1 offset))
-              (value-2 type
-                       (fontsloth-otf-typo--make-value-record-spec
-                        value-format-2 offset)))))))))
-
-(defvar fontsloth-otf-typo--pair-pos-spec
-  (bindat-type
-    (offset unit bindat-idx)
-    (pair-pos-format uint 16)
-    (_ type (fontsloth-otf-typo--make-pair-pos-spec offset pair-pos-format)))
-  "A spec for a GPOS pair positioning lookup subtable.
-see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#lookup-type-2-pair-adjustment-positioning-subtable")
+(defun fontsloth-otf-typo--parse-device (data offset)
+  "Parse a GPOS device table from DATA at OFFSET."
+  (let* ((start-size (fontsloth-otf-typo--read-u16 data offset))
+         (end-size (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+         (delta-format (fontsloth-otf-typo--read-u16 data (+ offset 4)))
+         (words (when (memq delta-format '(1 2 3))
+                  (let ((count (max 0 (1+ (ash (- end-size start-size)
+                                                (- delta-format 4))))))
+                    (list (cons 'values
+                                (fontsloth-otf-typo--read-u16-vector
+                                 data (+ offset 6) count)))))))
+    (list (cons 'start-size start-size)
+          (cons 'end-size end-size)
+          (cons 'delta-format delta-format)
+          (cons 'words words))))
 
 (defun fontsloth-otf-typo-device-pixel-delta (device ppem)
   "Return DEVICE's signed pixel delta at PPEM, or nil.
@@ -475,259 +249,550 @@ DEVICE is a parsed device table.  A hinting device stores packed
             (- value (ash 1 bits-per-value))
           value)))))
 
-(defvar fontsloth-otf-typo--device-spec
-  (bindat-type
-    (start-size uint 16)
-    (end-size uint 16)
-    (delta-format uint 16)
-    (words type
-           (if (memq delta-format '(1 2 3))
-               (bindat-type
-                 (values vec
-                         (1+ (ash (- end-size start-size)
-                                  (- delta-format 4)))
-                         uint 16))
-             (bindat-type unit nil))))
-  "A spec for a GPOS device table.
-The packed delta words are kept as-is.  `fontsloth-otf-typo-device-pixel-delta'
-extracts the signed value for a pixel size.  A variation-index device is
-signalled by `delta-format' 0x8000 and has no words.")
 
-(defun fontsloth-otf-typo--make-anchor-spec (base)
-  "Return an anchor spec for an anchor starting at BASE.
-BASE is the absolute anchor offset, used to resolve format-3 device
-tables, whose offsets are relative to the anchor."
-  (bindat-type
-    (anchor-format uint 16)
-    (x-coord sint 16 nil)
-    (y-coord sint 16 nil)
-    (anchor-point type (if (= 2 anchor-format)
-                           (bindat-type uint 16)
-                         (bindat-type unit nil)))
-    (x-device-offset type (if (= 3 anchor-format)
-                              (bindat-type uint 16)
-                            (bindat-type unit nil)))
-    (y-device-offset type (if (= 3 anchor-format)
-                              (bindat-type uint 16)
-                            (bindat-type unit nil)))
-    (x-device type (if (and (integerp x-device-offset)
-                            (/= 0 x-device-offset))
-                       (fontsloth-otf-typo--offset-spec
-                        (+ base x-device-offset)
-                        fontsloth-otf-typo--device-spec)
-                     (bindat-type unit nil)))
-    (y-device type (if (and (integerp y-device-offset)
-                            (/= 0 y-device-offset))
-                       (fontsloth-otf-typo--offset-spec
-                        (+ base y-device-offset)
-                        fontsloth-otf-typo--device-spec)
-                     (bindat-type unit nil)))))
+(defun fontsloth-otf-typo--parse-value-record (data offset format
+                                                    &optional base-offset)
+  "Parse a GPOS value record from DATA at OFFSET with FORMAT.
+BASE-OFFSET is the enclosing subtable start, which device offsets are
+relative to.  Without it the offsets are kept but no device is resolved.
+A resolved device table is stored under the same field without
+`-offset', for example `x-placement-device'."
+  (let ((pos offset)
+        (result nil))
+    (when (/= 0 (logand format 1))
+      (push (cons 'x-placement (fontsloth-otf-typo--read-s16 data pos))
+            result)
+      (setq pos (+ pos 2)))
+    (when (/= 0 (logand format 2))
+      (push (cons 'y-placement (fontsloth-otf-typo--read-s16 data pos))
+            result)
+      (setq pos (+ pos 2)))
+    (when (/= 0 (logand format 4))
+      (push (cons 'x-advance (fontsloth-otf-typo--read-s16 data pos))
+            result)
+      (setq pos (+ pos 2)))
+    (when (/= 0 (logand format 8))
+      (push (cons 'y-advance (fontsloth-otf-typo--read-s16 data pos))
+            result)
+      (setq pos (+ pos 2)))
+    (cl-loop for (bit field) in
+             '((16 x-placement-device)
+               (32 y-placement-device)
+               (64 x-advance-device)
+               (128 y-advance-device))
+             when (/= 0 (logand format bit))
+             do (let ((offset-field (intern (format "%s-offset" field)))
+                      (device-offset
+                       (fontsloth-otf-typo--read-u16 data pos)))
+                  (setq pos (+ pos 2))
+                  (push (cons offset-field device-offset) result)
+                  (push (cons field
+                              (when (and base-offset (/= 0 device-offset))
+                                (fontsloth-otf-typo--parse-device
+                                 data (+ base-offset device-offset))))
+                        result)))
+    (nreverse result)))
 
-(defvar fontsloth-otf-typo--anchor-spec
-  (fontsloth-otf-typo--make-anchor-spec 0)
-  "A spec for a GPOS anchor table with no base for device offsets.
-Use `fontsloth-otf-typo--make-anchor-spec' when the anchor can carry a
-format-3 device table.
-see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#anchor-tables'")
+(defun fontsloth-otf-typo--parse-anchor (data offset)
+  "Parse a GPOS anchor table from DATA at OFFSET.
+Format-3 device offsets are relative to the anchor itself."
+  (let* ((format (fontsloth-otf-typo--read-u16 data offset))
+         (x (fontsloth-otf-typo--read-s16 data (+ offset 2)))
+         (y (fontsloth-otf-typo--read-s16 data (+ offset 4)))
+         (anchor-point (when (= 2 format)
+                         (fontsloth-otf-typo--read-u16 data (+ offset 6))))
+         (x-device-offset (when (= 3 format)
+                            (fontsloth-otf-typo--read-u16 data (+ offset 6))))
+         (y-device-offset (when (= 3 format)
+                            (fontsloth-otf-typo--read-u16 data (+ offset 8)))))
+    (list (cons 'anchor-format format)
+          (cons 'x-coord x)
+          (cons 'y-coord y)
+          (cons 'anchor-point anchor-point)
+          (cons 'x-device-offset x-device-offset)
+          (cons 'y-device-offset y-device-offset)
+          (cons 'x-device
+                (when (and (integerp x-device-offset)
+                           (/= 0 x-device-offset))
+                  (fontsloth-otf-typo--parse-device
+                   data (+ offset x-device-offset))))
+          (cons 'y-device
+                (when (and (integerp y-device-offset)
+                           (/= 0 y-device-offset))
+                  (fontsloth-otf-typo--parse-device
+                   data (+ offset y-device-offset)))))))
 
-(defvar fontsloth-otf-typo--mark-array-spec
-  (bindat-type
-    (mark-base-offset unit bindat-idx)
-    (mark-count uint 16)
-    (mark-records vec mark-count type
-                  (bindat-type
-                    (mark-class uint 16)
-                    (anchor-offset uint 16)))
-    (anchors vec mark-count type
-             (let ((anchor-offset
-                    (alist-get 'anchor-offset (elt mark-records bindat--i))))
-               (if (zerop anchor-offset)
-                   (bindat-type unit nil)
-                 (fontsloth-otf-typo--offset-spec
-                  (+ mark-base-offset anchor-offset)
-                  (fontsloth-otf-typo--make-anchor-spec
-                   (+ mark-base-offset anchor-offset)))))))
-  "A spec for a GPOS mark array.
-The resolved `anchors' are parallel to `mark-records'.  A NULL anchor
-offset (zero, relative to the array) resolves to nil.
-see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos#markArrayTable'")
+(defun fontsloth-otf-typo--parse-mark-array (data offset)
+  "Parse a GPOS MarkArray table from DATA at OFFSET."
+  (let* ((base offset)
+         (count (fontsloth-otf-typo--read-u16 data offset))
+         (records (make-vector count nil))
+         (anchors (make-vector count nil)))
+    (dotimes (i count)
+      (let* ((record (+ offset 2 (* i 4)))
+             (mark-class (fontsloth-otf-typo--read-u16 data record))
+             (anchor-offset (fontsloth-otf-typo--read-u16 data (+ record 2))))
+        (aset records i
+              (list (cons 'mark-class mark-class)
+                    (cons 'anchor-offset anchor-offset)))
+        (aset anchors i
+              (when (/= 0 anchor-offset)
+                (fontsloth-otf-typo--parse-anchor
+                 data (+ base anchor-offset))))))
+    (list (cons 'mark-base-offset base)
+          (cons 'mark-count count)
+          (cons 'mark-records records)
+          (cons 'anchors anchors))))
 
-(defun fontsloth-otf-typo--make-base-array-spec (class-count)
-  "Return a spec for a GPOS base array with CLASS-COUNT mark classes.
-The `base-anchor-offsets' and resolved `anchors' arrays are flat, ordered
-by base index and then mark class.  A NULL anchor offset (zero) resolves
-to nil, which is how a base says it has no anchor for that class."
-  (bindat-type
-    (base-offset unit bindat-idx)
-    (base-count uint 16)
-    (base-anchor-offsets vec (* base-count class-count) uint 16)
-    (anchors vec (* base-count class-count) type
-             (let ((anchor-offset (elt base-anchor-offsets bindat--i)))
-               (if (zerop anchor-offset)
-                   (bindat-type unit nil)
-                 (fontsloth-otf-typo--offset-spec
-                  (+ base-offset anchor-offset)
-                  (fontsloth-otf-typo--make-anchor-spec
-                   (+ base-offset anchor-offset))))))))
+(defun fontsloth-otf-typo--parse-base-array (data offset class-count)
+  "Parse a GPOS BaseArray with CLASS-COUNT mark classes from DATA at OFFSET."
+  (let* ((base-count (fontsloth-otf-typo--read-u16 data offset))
+         (total (* base-count class-count))
+         (offsets (fontsloth-otf-typo--read-u16-vector
+                   data (+ offset 2) total))
+         (anchors (make-vector total nil)))
+    (dotimes (i total)
+      (let ((anchor-offset (aref offsets i)))
+        (aset anchors i
+              (when (/= 0 anchor-offset)
+                (fontsloth-otf-typo--parse-anchor
+                 data (+ offset anchor-offset))))))
+    (list (cons 'base-offset offset)
+          (cons 'base-count base-count)
+          (cons 'base-anchor-offsets offsets)
+          (cons 'anchors anchors))))
 
-(defun fontsloth-otf-typo--make-mark2-array-spec (class-count)
-  "Return a spec for a GPOS Mark2Array with CLASS-COUNT mark classes.
-A NULL anchor offset (zero) resolves to nil."
-  (bindat-type
-    (mark2-offset unit bindat-idx)
-    (mark2-count uint 16)
-    (mark2-anchor-offsets vec (* mark2-count class-count) uint 16)
-    (anchors vec (* mark2-count class-count) type
-             (let ((anchor-offset (elt mark2-anchor-offsets bindat--i)))
-               (if (zerop anchor-offset)
-                   (bindat-type unit nil)
-                 (fontsloth-otf-typo--offset-spec
-                  (+ mark2-offset anchor-offset)
-                  (fontsloth-otf-typo--make-anchor-spec
-                   (+ mark2-offset anchor-offset))))))))
+(defun fontsloth-otf-typo--parse-mark2-array (data offset class-count)
+  "Parse a GPOS Mark2Array with CLASS-COUNT mark classes from DATA at OFFSET."
+  (let* ((mark2-count (fontsloth-otf-typo--read-u16 data offset))
+         (total (* mark2-count class-count))
+         (offsets (fontsloth-otf-typo--read-u16-vector
+                   data (+ offset 2) total))
+         (anchors (make-vector total nil)))
+    (dotimes (i total)
+      (let ((anchor-offset (aref offsets i)))
+        (aset anchors i
+              (when (/= 0 anchor-offset)
+                (fontsloth-otf-typo--parse-anchor
+                 data (+ offset anchor-offset))))))
+    (list (cons 'mark2-offset offset)
+          (cons 'mark2-count mark2-count)
+          (cons 'mark2-anchor-offsets offsets)
+          (cons 'anchors anchors))))
 
-(defun fontsloth-otf-typo--make-ligature-attach-spec (class-count)
-  "Return a spec for a GPOS LigatureAttach with CLASS-COUNT mark classes.
-A NULL anchor offset (zero) resolves to nil."
-  (bindat-type
-    (attach-offset unit bindat-idx)
-    (component-count uint 16)
-    (component-anchor-offsets vec (* component-count class-count) uint 16)
-    (anchors vec (* component-count class-count) type
-             (let ((anchor-offset (elt component-anchor-offsets bindat--i)))
-               (if (zerop anchor-offset)
-                   (bindat-type unit nil)
-                 (fontsloth-otf-typo--offset-spec
-                  (+ attach-offset anchor-offset)
-                  (fontsloth-otf-typo--make-anchor-spec
-                   (+ attach-offset anchor-offset))))))))
+(defun fontsloth-otf-typo--parse-ligature-attach (data offset class-count)
+  "Parse a GPOS LigatureAttach with CLASS-COUNT classes from DATA at OFFSET."
+  (let* ((component-count (fontsloth-otf-typo--read-u16 data offset))
+         (total (* component-count class-count))
+         (offsets (fontsloth-otf-typo--read-u16-vector
+                   data (+ offset 2) total))
+         (anchors (make-vector total nil)))
+    (dotimes (i total)
+      (let ((anchor-offset (aref offsets i)))
+        (aset anchors i
+              (when (/= 0 anchor-offset)
+                (fontsloth-otf-typo--parse-anchor
+                 data (+ offset anchor-offset))))))
+    (list (cons 'attach-offset offset)
+          (cons 'component-count component-count)
+          (cons 'component-anchor-offsets offsets)
+          (cons 'anchors anchors))))
 
-(defun fontsloth-otf-typo--make-ligature-array-spec (class-count)
-  "Return a spec for a GPOS LigatureArray with CLASS-COUNT mark classes."
-  (let ((attach (fontsloth-otf-typo--make-ligature-attach-spec class-count)))
-    (bindat-type
-      (ligature-array-offset unit bindat-idx)
-      (ligature-count uint 16)
-      (ligature-attach-offsets vec ligature-count uint 16)
-      (attachments vec ligature-count type
-                   (fontsloth-otf-typo--offset-spec
-                    (+ ligature-array-offset
-                       (elt ligature-attach-offsets bindat--i))
-                    attach)))))
+(defun fontsloth-otf-typo--parse-ligature-array (data offset class-count)
+  "Parse a GPOS LigatureArray with CLASS-COUNT classes from DATA at OFFSET."
+  (let* ((count (fontsloth-otf-typo--read-u16 data offset))
+         (offsets (fontsloth-otf-typo--read-u16-vector
+                   data (+ offset 2) count))
+         (attachments (make-vector count nil)))
+    (dotimes (i count)
+      (aset attachments i
+            (fontsloth-otf-typo--parse-ligature-attach
+             data (+ offset (aref offsets i)) class-count)))
+    (list (cons 'ligature-array-offset offset)
+          (cons 'ligature-count count)
+          (cons 'ligature-attach-offsets offsets)
+          (cons 'attachments attachments))))
 
-(defun fontsloth-otf-typo--make-mark-to-ligature-spec ()
-  "Return a spec for a GPOS mark-to-ligature format-1 subtable."
-  (bindat-type
-    (offset-base unit bindat-idx)
-    (format uint 16)
-    (mark-coverage-offset uint 16)
-    (ligature-coverage-offset uint 16)
-    (class-count uint 16)
-    (mark-array-offset uint 16)
-    (ligature-array-offset uint 16)
-    (mark-coverage type
-                   (fontsloth-otf-typo--offset-spec
-                    (+ offset-base mark-coverage-offset)
-                    fontsloth-otf-typo--coverage-spec))
-    (ligature-coverage type
-                       (fontsloth-otf-typo--offset-spec
-                        (+ offset-base ligature-coverage-offset)
-                        fontsloth-otf-typo--coverage-spec))
-    (mark-array type
-                (fontsloth-otf-typo--offset-spec
-                 (+ offset-base mark-array-offset)
-                 fontsloth-otf-typo--mark-array-spec))
-    (ligature-array type
-                    (fontsloth-otf-typo--offset-spec
-                     (+ offset-base ligature-array-offset)
-                     (fontsloth-otf-typo--make-ligature-array-spec
-                      class-count)))))
+(defun fontsloth-otf-typo--parse-single-pos (data offset)
+  "Parse a GPOS single adjustment subtable from DATA at OFFSET."
+  (let ((format (fontsloth-otf-typo--read-u16 data offset)))
+    (append
+     (list (cons 'offset offset)
+           (cons 'single-pos-format format))
+     (pcase format
+       (1
+        (let* ((coverage-offset
+                (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+               (value-format
+                (fontsloth-otf-typo--read-u16 data (+ offset 4))))
+          (list (cons 'offset-base offset)
+                (cons 'coverage-offset coverage-offset)
+                (cons 'value-format value-format)
+                (cons 'value
+                      (fontsloth-otf-typo--parse-value-record
+                       data (+ offset 6) value-format offset))
+                (cons 'coverage
+                      (fontsloth-otf-typo--parse-gsub-coverage
+                       data (+ offset coverage-offset))))))
+       (2
+        (let* ((coverage-offset
+                (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+               (value-format
+                (fontsloth-otf-typo--read-u16 data (+ offset 4)))
+               (value-count
+                (fontsloth-otf-typo--read-u16 data (+ offset 6)))
+               (size (fontsloth-otf-typo--value-record-size value-format))
+               (values (make-vector value-count nil)))
+          (dotimes (i value-count)
+            (aset values i
+                  (fontsloth-otf-typo--parse-value-record
+                   data (+ offset 8 (* i size)) value-format offset)))
+          (list (cons 'offset-base offset)
+                (cons 'coverage-offset coverage-offset)
+                (cons 'value-format value-format)
+                (cons 'value-count value-count)
+                (cons 'values values)
+                (cons 'coverage
+                      (fontsloth-otf-typo--parse-gsub-coverage
+                       data (+ offset coverage-offset))))))
+       (_ nil)))))
 
-(defun fontsloth-otf-typo--make-mark-to-mark-spec ()
-  "Return a spec for a GPOS mark-to-mark format-1 subtable."
-  (bindat-type
-    (offset-base unit bindat-idx)
-    (format uint 16)
-    (mark1-coverage-offset uint 16)
-    (mark2-coverage-offset uint 16)
-    (class-count uint 16)
-    (mark1-array-offset uint 16)
-    (mark2-array-offset uint 16)
-    (mark1-coverage type
-                    (fontsloth-otf-typo--offset-spec
-                     (+ offset-base mark1-coverage-offset)
-                     fontsloth-otf-typo--coverage-spec))
-    (mark2-coverage type
-                    (fontsloth-otf-typo--offset-spec
-                     (+ offset-base mark2-coverage-offset)
-                     fontsloth-otf-typo--coverage-spec))
-    (mark1-array type
-                 (fontsloth-otf-typo--offset-spec
-                  (+ offset-base mark1-array-offset)
-                  fontsloth-otf-typo--mark-array-spec))
-    (mark2-array type
-                 (fontsloth-otf-typo--offset-spec
-                  (+ offset-base mark2-array-offset)
-                  (fontsloth-otf-typo--make-mark2-array-spec
-                   class-count)))))
+(defun fontsloth-otf-typo--parse-cursive-pos (data offset)
+  "Parse a GPOS cursive attachment subtable from DATA at OFFSET."
+  (let ((format (fontsloth-otf-typo--read-u16 data offset)))
+    (append
+     (list (cons 'offset offset)
+           (cons 'cursive-pos-format format))
+     (pcase format
+       (1
+        (let* ((coverage-offset
+                (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+               (count (fontsloth-otf-typo--read-u16 data (+ offset 4)))
+               (records (make-vector count nil)))
+          (dotimes (i count)
+            (let* ((record (+ offset 6 (* i 4)))
+                   (entry-offset
+                    (fontsloth-otf-typo--read-u16 data record))
+                   (exit-offset
+                    (fontsloth-otf-typo--read-u16 data (+ record 2))))
+              (aset records i
+                    (list (cons 'entry-anchor-offset entry-offset)
+                          (cons 'entry-anchor
+                                (when (/= 0 entry-offset)
+                                  (fontsloth-otf-typo--parse-anchor
+                                   data (+ offset entry-offset))))
+                          (cons 'exit-anchor-offset exit-offset)
+                          (cons 'exit-anchor
+                                (when (/= 0 exit-offset)
+                                  (fontsloth-otf-typo--parse-anchor
+                                   data (+ offset exit-offset))))))))
+          (list (cons 'offset-base offset)
+                (cons 'coverage-offset coverage-offset)
+                (cons 'entry-exit-count count)
+                (cons 'entry-exit-records records)
+                (cons 'coverage
+                      (fontsloth-otf-typo--parse-gsub-coverage
+                       data (+ offset coverage-offset))))))
+       (_ nil)))))
 
-(defvar fontsloth-otf-typo--lookup-subtable-specs (make-hash-table :test 'eq)
-  "Cache of GPOS lookup subtable specs by lookup type.")
+(defun fontsloth-otf-typo--parse-pair-set (data offset value-format-1
+                                                value-format-2 base-offset)
+  "Parse a GPOS PairSet from DATA at OFFSET.
+VALUE-FORMAT-1 and VALUE-FORMAT-2 describe the pair's value records, whose
+device offsets are relative to BASE-OFFSET."
+  (let* ((count (fontsloth-otf-typo--read-u16 data offset))
+         (size1 (fontsloth-otf-typo--value-record-size value-format-1))
+         (size2 (fontsloth-otf-typo--value-record-size value-format-2))
+         (record-size (+ 2 size1 size2))
+         (pos (+ offset 2))
+         (pairs (make-vector count nil)))
+    (dotimes (i count)
+      (let ((second-glyph-id (fontsloth-otf-typo--read-u16 data pos)))
+        (aset pairs i
+              (list (cons 'second-glyph-id second-glyph-id)
+                    (cons 'value-1
+                          (when (/= 0 value-format-1)
+                            (fontsloth-otf-typo--parse-value-record
+                             data (+ pos 2) value-format-1 base-offset)))
+                    (cons 'value-2
+                          (when (/= 0 value-format-2)
+                            (fontsloth-otf-typo--parse-value-record
+                             data (+ pos 2 size1) value-format-2
+                             base-offset)))))
+        (setq pos (+ pos record-size))))
+    (list (cons 'count count)
+          (cons 'pair-values pairs))))
 
-(defun fontsloth-otf-typo--make-lookup-subtable-spec (lookup-type)
-  "Given LOOKUP-TYPE, return a spec for a GSUB/GPOS lookup subtable.
-See URL `https://docs.microsoft.com/en-us/typography/opentype/spec/chapter2
-#lulTbl'
-GPOS types 1 (single adjustment), 2 (pair), 4 (mark-to-base), 5
-\\(mark-to-ligature), 6 (mark-to-mark) and 9 (extension) are supported.  An
-extension subtable is unwrapped to the type it wraps when GPOS is
-loaded.  GSUB lookups are parsed separately."
-  (or (gethash lookup-type fontsloth-otf-typo--lookup-subtable-specs)
-      (let ((spec
-             (cl-case lookup-type
-               (1 fontsloth-otf-typo--single-pos-spec)
-               (3 fontsloth-otf-typo--cursive-pos-spec)
-               (2 fontsloth-otf-typo--pair-pos-spec)
-               (5 (fontsloth-otf-typo--make-mark-to-ligature-spec))
-               (6 (fontsloth-otf-typo--make-mark-to-mark-spec))
-               (4 (bindat-type
-         (offset-base unit bindat-idx)
-         (format uint 16)
-         (mark-coverage-offset uint 16)
-         (base-coverage-offset uint 16)
-         (class-count uint 16)
-         (mark-array-offset uint 16)
-         (base-array-offset uint 16)
-         (mark-coverage type (fontsloth-otf-typo--offset-spec
-                              (+ offset-base mark-coverage-offset)
-                              fontsloth-otf-typo--coverage-spec))
-         (base-coverage type (fontsloth-otf-typo--offset-spec
-                              (+ offset-base base-coverage-offset)
-                              fontsloth-otf-typo--coverage-spec))
-         (mark-array type (fontsloth-otf-typo--offset-spec
-                           (+ offset-base mark-array-offset)
-                           fontsloth-otf-typo--mark-array-spec))
-         (base-array type (fontsloth-otf-typo--offset-spec
-                           (+ offset-base base-array-offset)
-                           (fontsloth-otf-typo--make-base-array-spec
-                            class-count)))))
-               (9 (bindat-type
-                     (offset-base unit bindat-idx)
-                     (format uint 16)
-                     (extension-lookup-type uint 16)
-                     (extension-offset uint 32)
-                     (extension-subtable-offset unit
-                                                (+ offset-base
-                                                   extension-offset))
-                     (extension-subtable
-                      type
-                      (fontsloth-otf-typo--offset-spec
-                       (+ offset-base extension-offset)
-                       (fontsloth-otf-typo--make-lookup-subtable-spec
-                        extension-lookup-type)))))
-               (t (bindat-type unit nil)))))
-        (puthash lookup-type spec fontsloth-otf-typo--lookup-subtable-specs)
-        spec)))
+(defun fontsloth-otf-typo--parse-pair-pos (data offset)
+  "Parse a GPOS pair adjustment subtable from DATA at OFFSET."
+  (let ((format (fontsloth-otf-typo--read-u16 data offset)))
+    (append
+     (list (cons 'offset offset)
+           (cons 'pair-pos-format format))
+     (pcase format
+       (1
+        (let* ((coverage-offset
+                (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+               (coverage
+                (fontsloth-otf-typo--parse-gsub-coverage
+                 data (+ offset coverage-offset)))
+               (value-format-1
+                (fontsloth-otf-typo--read-u16 data (+ offset 4)))
+               (value-format-2
+                (fontsloth-otf-typo--read-u16 data (+ offset 6)))
+               (pair-set-count
+                (fontsloth-otf-typo--read-u16 data (+ offset 8)))
+               (pair-set-offsets
+                (fontsloth-otf-typo--read-u16-vector
+                 data (+ offset 10) pair-set-count))
+               (pair-sets (make-vector pair-set-count nil)))
+          (dotimes (i pair-set-count)
+            (aset pair-sets i
+                  (fontsloth-otf-typo--parse-pair-set
+                   data (+ offset (aref pair-set-offsets i))
+                   value-format-1 value-format-2 offset)))
+          (list (cons 'coverage-offset coverage-offset)
+                (cons 'mark-offset (+ offset 4))
+                (cons 'coverage coverage)
+                (cons 'value-format-1 value-format-1)
+                (cons 'value-format-2 value-format-2)
+                (cons 'pair-set-count pair-set-count)
+                (cons 'pair-set-offsets pair-set-offsets)
+                (cons 'pair-sets pair-sets))))
+       (2
+        (let* ((coverage-offset
+                (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+               (coverage
+                (fontsloth-otf-typo--parse-gsub-coverage
+                 data (+ offset coverage-offset)))
+               (value-format-1
+                (fontsloth-otf-typo--read-u16 data (+ offset 4)))
+               (value-format-2
+                (fontsloth-otf-typo--read-u16 data (+ offset 6)))
+               (class-def-1-offset
+                (fontsloth-otf-typo--read-u16 data (+ offset 8)))
+               (class-def-1
+                (fontsloth-otf-typo--parse-gsub-class-def
+                 data (+ offset class-def-1-offset)))
+               (class-def-2-offset
+                (fontsloth-otf-typo--read-u16 data (+ offset 10)))
+               (class-def-2
+                (when (/= 0 class-def-2-offset)
+                  (fontsloth-otf-typo--parse-gsub-class-def
+                   data (+ offset class-def-2-offset))))
+               (class1-count
+                (fontsloth-otf-typo--read-u16 data (+ offset 12)))
+               (class2-count
+                (fontsloth-otf-typo--read-u16 data (+ offset 14)))
+               (size1 (fontsloth-otf-typo--value-record-size value-format-1))
+               (size2 (fontsloth-otf-typo--value-record-size value-format-2))
+               (record-size (+ size1 size2))
+               (pos (+ offset 16))
+               (class-records (make-vector class1-count nil)))
+          (dotimes (i class1-count)
+            (let ((row (make-vector class2-count nil)))
+              (dotimes (j class2-count)
+                (aset row j
+                      (list (cons 'value-1
+                                  (when (/= 0 value-format-1)
+                                    (fontsloth-otf-typo--parse-value-record
+                                     data pos value-format-1 offset)))
+                            (cons 'value-2
+                                  (when (/= 0 value-format-2)
+                                    (fontsloth-otf-typo--parse-value-record
+                                     data (+ pos size1) value-format-2
+                                     offset)))))
+                (setq pos (+ pos record-size)))
+              (aset class-records i row)))
+          (list (cons 'coverage-offset coverage-offset)
+                (cons 'mark-offset1 (+ offset 4))
+                (cons 'coverage coverage)
+                (cons 'value-format-1 value-format-1)
+                (cons 'value-format-2 value-format-2)
+                (cons 'class-def-1-offset class-def-1-offset)
+                (cons 'mark-offset2 (+ offset 10))
+                (cons 'class-def-1 class-def-1)
+                (cons 'class-def-2-offset class-def-2-offset)
+                (cons 'mark-offset3 (+ offset 12))
+                (cons 'class-def-2 class-def-2)
+                (cons 'class1-count class1-count)
+                (cons 'class2-count class2-count)
+                (cons 'class-records class-records))))
+       (_ nil)))))
+
+(defun fontsloth-otf-typo--parse-mark-to-base (data offset)
+  "Parse a GPOS mark-to-base format-1 subtable from DATA at OFFSET."
+  (let* ((offset-base offset)
+         (format (fontsloth-otf-typo--read-u16 data offset))
+         (mark-coverage-offset
+          (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+         (base-coverage-offset
+          (fontsloth-otf-typo--read-u16 data (+ offset 4)))
+         (class-count (fontsloth-otf-typo--read-u16 data (+ offset 6)))
+         (mark-array-offset
+          (fontsloth-otf-typo--read-u16 data (+ offset 8)))
+         (base-array-offset
+          (fontsloth-otf-typo--read-u16 data (+ offset 10))))
+    (list (cons 'offset-base offset-base)
+          (cons 'format format)
+          (cons 'mark-coverage-offset mark-coverage-offset)
+          (cons 'base-coverage-offset base-coverage-offset)
+          (cons 'class-count class-count)
+          (cons 'mark-array-offset mark-array-offset)
+          (cons 'base-array-offset base-array-offset)
+          (cons 'mark-coverage
+                (fontsloth-otf-typo--parse-gsub-coverage
+                 data (+ offset-base mark-coverage-offset)))
+          (cons 'base-coverage
+                (fontsloth-otf-typo--parse-gsub-coverage
+                 data (+ offset-base base-coverage-offset)))
+          (cons 'mark-array
+                (fontsloth-otf-typo--parse-mark-array
+                 data (+ offset-base mark-array-offset)))
+          (cons 'base-array
+                (fontsloth-otf-typo--parse-base-array
+                 data (+ offset-base base-array-offset) class-count)))))
+
+(defun fontsloth-otf-typo--parse-mark-to-ligature (data offset)
+  "Parse a GPOS mark-to-ligature format-1 subtable from DATA at OFFSET."
+  (let* ((offset-base offset)
+         (format (fontsloth-otf-typo--read-u16 data offset))
+         (mark-coverage-offset
+          (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+         (ligature-coverage-offset
+          (fontsloth-otf-typo--read-u16 data (+ offset 4)))
+         (class-count (fontsloth-otf-typo--read-u16 data (+ offset 6)))
+         (mark-array-offset
+          (fontsloth-otf-typo--read-u16 data (+ offset 8)))
+         (ligature-array-offset
+          (fontsloth-otf-typo--read-u16 data (+ offset 10))))
+    (list (cons 'offset-base offset-base)
+          (cons 'format format)
+          (cons 'mark-coverage-offset mark-coverage-offset)
+          (cons 'ligature-coverage-offset ligature-coverage-offset)
+          (cons 'class-count class-count)
+          (cons 'mark-array-offset mark-array-offset)
+          (cons 'ligature-array-offset ligature-array-offset)
+          (cons 'mark-coverage
+                (fontsloth-otf-typo--parse-gsub-coverage
+                 data (+ offset-base mark-coverage-offset)))
+          (cons 'ligature-coverage
+                (fontsloth-otf-typo--parse-gsub-coverage
+                 data (+ offset-base ligature-coverage-offset)))
+          (cons 'mark-array
+                (fontsloth-otf-typo--parse-mark-array
+                 data (+ offset-base mark-array-offset)))
+          (cons 'ligature-array
+                (fontsloth-otf-typo--parse-ligature-array
+                 data (+ offset-base ligature-array-offset) class-count)))))
+
+(defun fontsloth-otf-typo--parse-mark-to-mark (data offset)
+  "Parse a GPOS mark-to-mark format-1 subtable from DATA at OFFSET."
+  (let* ((offset-base offset)
+         (format (fontsloth-otf-typo--read-u16 data offset))
+         (mark1-coverage-offset
+          (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+         (mark2-coverage-offset
+          (fontsloth-otf-typo--read-u16 data (+ offset 4)))
+         (class-count (fontsloth-otf-typo--read-u16 data (+ offset 6)))
+         (mark1-array-offset
+          (fontsloth-otf-typo--read-u16 data (+ offset 8)))
+         (mark2-array-offset
+          (fontsloth-otf-typo--read-u16 data (+ offset 10))))
+    (list (cons 'offset-base offset-base)
+          (cons 'format format)
+          (cons 'mark1-coverage-offset mark1-coverage-offset)
+          (cons 'mark2-coverage-offset mark2-coverage-offset)
+          (cons 'class-count class-count)
+          (cons 'mark1-array-offset mark1-array-offset)
+          (cons 'mark2-array-offset mark2-array-offset)
+          (cons 'mark1-coverage
+                (fontsloth-otf-typo--parse-gsub-coverage
+                 data (+ offset-base mark1-coverage-offset)))
+          (cons 'mark2-coverage
+                (fontsloth-otf-typo--parse-gsub-coverage
+                 data (+ offset-base mark2-coverage-offset)))
+          (cons 'mark1-array
+                (fontsloth-otf-typo--parse-mark-array
+                 data (+ offset-base mark1-array-offset)))
+          (cons 'mark2-array
+                (fontsloth-otf-typo--parse-mark2-array
+                 data (+ offset-base mark2-array-offset) class-count)))))
+
+(defun fontsloth-otf-typo--parse-gpos-subtable (data offset lookup-type)
+  "Parse a GPOS lookup subtable of LOOKUP-TYPE from DATA at OFFSET.
+Context types 7 and 8 are left nil for
+`fontsloth-otf-typo--parse-gpos-context-subtables' to fill in."
+  (pcase lookup-type
+    (1 (fontsloth-otf-typo--parse-single-pos data offset))
+    (2 (fontsloth-otf-typo--parse-pair-pos data offset))
+    (3 (fontsloth-otf-typo--parse-cursive-pos data offset))
+    (4 (fontsloth-otf-typo--parse-mark-to-base data offset))
+    (5 (fontsloth-otf-typo--parse-mark-to-ligature data offset))
+    (6 (fontsloth-otf-typo--parse-mark-to-mark data offset))
+    (9 (let* ((format (fontsloth-otf-typo--read-u16 data offset))
+              (extension-lookup-type
+               (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+              (extension-offset
+               (fontsloth-otf-typo--read-u32 data (+ offset 4)))
+              (extension-subtable-offset (+ offset extension-offset)))
+         (list (cons 'offset-base offset)
+               (cons 'format format)
+               (cons 'extension-lookup-type extension-lookup-type)
+               (cons 'extension-offset extension-offset)
+               (cons 'extension-subtable-offset extension-subtable-offset)
+               (cons 'extension-subtable
+                     (fontsloth-otf-typo--parse-gpos-subtable
+                      data extension-subtable-offset
+                      extension-lookup-type)))))
+    (_ nil)))
+
+(defun fontsloth-otf-typo--parse-gpos-lookup-table (data offset)
+  "Parse a GPOS Lookup table from DATA at OFFSET."
+  (let* ((lookup-offset offset)
+         (lookup-type (fontsloth-otf-typo--read-u16 data offset))
+         (flag-word (fontsloth-otf-typo--read-u16 data (+ offset 2)))
+         (flag (fontsloth-otf-typo--decode-lookup-flag flag-word))
+         (range-count (fontsloth-otf-typo--read-u16 data (+ offset 4)))
+         (range-offsets
+          (fontsloth-otf-typo--read-u16-vector data (+ offset 6)
+                                               range-count))
+         (mark-filtering-set
+          (when (alist-get 'use-mark-filtering-set flag)
+            (fontsloth-otf-typo--read-u16
+             data (+ offset 6 (* range-count 2)))))
+         (subtables (make-vector range-count nil)))
+    (dotimes (i range-count)
+      (aset subtables i
+            (fontsloth-otf-typo--parse-gpos-subtable
+             data (+ offset (aref range-offsets i)) lookup-type)))
+    (list (cons 'lookup-offset lookup-offset)
+          (cons 'lookup-type lookup-type)
+          (cons 'flag flag)
+          (cons 'range-count range-count)
+          (cons 'range-offsets range-offsets)
+          (cons 'mark-filtering-set mark-filtering-set)
+          (cons 'subtables subtables))))
+
+(defun fontsloth-otf-typo--parse-gpos-lookup-list (data offset)
+  "Parse a GPOS LookupList from DATA at OFFSET."
+  (let* ((count (fontsloth-otf-typo--read-u16 data offset))
+         (lookup-offsets (make-vector count nil))
+         (lookups (make-vector count nil)))
+    (dotimes (i count)
+      (aset lookup-offsets i
+            (list (cons 'offset
+                        (fontsloth-otf-typo--read-u16
+                         data (+ offset 2 (* i 2)))))))
+    (dotimes (i count)
+      (aset lookups i
+            (fontsloth-otf-typo--parse-gpos-lookup-table
+             data (+ offset (alist-get 'offset
+                                       (aref lookup-offsets i))))))
+    (list (cons 'lookup-list-offset offset)
+          (cons 'count count)
+          (cons 'lookup-offsets lookup-offsets)
+          (cons 'lookups lookups))))
 
 (defun fontsloth-otf-typo--unwrap-gpos-lookup (lookup)
   "Return LOOKUP with a type-9 extension subtable replaced by its contents.
@@ -763,7 +828,7 @@ lookups."
 
 (defun fontsloth-otf-typo--parse-gpos-context-subtables (gpos data)
   "Fill in GPOS type-7 and type-8 subtables in GPOS from DATA.
-The bindat lookup spec leaves context subtables empty, because their
+The GPOS lookup parser leaves context subtables empty, because their
 nested rule sets are easier to read imperatively.  GPOS is mutated in
 place.  Extension wrappers of type 7 or 8 are filled in too, so the
 extension unwrapping that follows sees them."
@@ -804,102 +869,32 @@ same substitutions."
           (cl-map 'vector #'fontsloth-otf-typo--unwrap-gpos-lookup lookups)))
   gpos)
 
-(defvar fontsloth-otf-typo--lookup-flag-spec
-  (bindat-type
-    :pack-var f
-    (word uint 16 :pack-val f)           ; TODO pack properly
-    :unpack-val
-    `((right-to-left . ,(= 1 (logand 1 word)))
-      (ignore-base-glyphs . ,(= 2 (logand 2 word)))
-      (ignore-ligatures . ,(= 4 (logand 4 word)))
-      (ignore-marks . ,(= 8 (logand 8 word)))
-      (use-mark-filtering-set . ,(= 16 (logand 16 word)))
-      (mark-attachment-type . ,(ash (logand #xff00 word) -8))))
-  "A spec to unpack the GSUB/GPOS lookup flag.")
-
-(defvar fontsloth-otf-typo--lookup-table-spec
-  (bindat-type
-    (lookup-offset unit bindat-idx)
-    (lookup-type uint 16)
-    (flag type fontsloth-otf-typo--lookup-flag-spec)
-    (range-count uint 16)
-    (range-offsets vec range-count uint 16)
-    (mark-filtering-set
-     type
-     (if (alist-get 'use-mark-filtering-set flag)
-         (bindat-type uint 16)
-       (bindat-type unit nil)))
-    (subtables
-     type
-     (bindat-type
-       vec range-count type
-       (fontsloth-otf-typo--offset-spec
-        (+ lookup-offset
-           (elt range-offsets bindat--i))
-        (fontsloth-otf-typo--make-lookup-subtable-spec lookup-type)))))
-  "A spec for a GSUB/GPOS lookup table.
-see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/chapter2#lulTbl'")
-
-(defvar fontsloth-otf-typo--lookup-list-spec
-  (bindat-type
-    (lookup-list-offset unit bindat-idx)
-    (count uint 16)
-    (lookup-offsets vec count type (bindat-type (offset uint 16)))
-    (lookups vec count type
-             (fontsloth-otf-typo--offset-spec
-              (+ lookup-list-offset
-                 (alist-get 'offset
-                            (elt lookup-offsets bindat--i)))
-              fontsloth-otf-typo--lookup-table-spec)))
-  "A spec for a GPOS lookup-list.
-see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/chapter2#lookup-list-table'")
-
-(defvar fontsloth-otf-typo-gpos-spec
-  (bindat-type
-    (table-offset unit bindat-idx)
-    (major-version uint 16)
-    (minor-version uint 16)
-    (script-list-offset uint 16)
-    (feature-list-offset uint 16)
-    (lookup-list-offset uint 16)
-    (variations-offset type (if (<= 1 minor-version)
-                                (bindat-type uint 32)
-                              (bindat-type unit nil)))
-    (script-list
-     type (fontsloth-otf-typo--offset-spec
-           (+ table-offset script-list-offset)
-           fontsloth-otf-typo--script-list-spec))
-    (feature-list
-     type (fontsloth-otf-typo--offset-spec
-           (+ table-offset feature-list-offset)
-           fontsloth-otf-typo--feature-list-spec))
-    (lookup-list
-     type (fontsloth-otf-typo--offset-spec
-           (+ table-offset lookup-list-offset)
-           fontsloth-otf-typo--lookup-list-spec)))
-  "A spec for a GPOS table.
-see URL `https://docs.microsoft.com/en-us/typography/opentype/spec/gpos'")
-
-(defsubst fontsloth-otf-typo--read-u16 (data offset)
-  "Read a big-endian uint16 from DATA at OFFSET."
-  (logior (ash (aref data offset) 8) (aref data (1+ offset))))
-
-(defsubst fontsloth-otf-typo--read-u32 (data offset)
-  "Read a big-endian uint32 from DATA at OFFSET."
-  (logior (ash (fontsloth-otf-typo--read-u16 data offset) 16)
-          (fontsloth-otf-typo--read-u16 data (+ offset 2))))
-
-(defsubst fontsloth-otf-typo--read-s16 (data offset)
-  "Read a big-endian signed 16-bit integer from DATA at OFFSET."
-  (let ((value (fontsloth-otf-typo--read-u16 data offset)))
-    (if (>= value #x8000) (- value #x10000) value)))
-
-(defun fontsloth-otf-typo--read-u16-vector (data offset count)
-  "Read COUNT uint16 values from DATA at OFFSET."
-  (let ((values (make-vector count 0)))
-    (dotimes (i count)
-      (aset values i (fontsloth-otf-typo--read-u16 data (+ offset (* i 2)))))
-    values))
+(defun fontsloth-otf-typo--parse-gpos (data)
+  "Parse a GPOS table from DATA into the historical alist shape."
+  (let* ((major-version (fontsloth-otf-typo--read-u16 data 0))
+         (minor-version (fontsloth-otf-typo--read-u16 data 2))
+         (script-list-offset (fontsloth-otf-typo--read-u16 data 4))
+         (feature-list-offset (fontsloth-otf-typo--read-u16 data 6))
+         (lookup-list-offset (fontsloth-otf-typo--read-u16 data 8))
+         (variations-offset
+          (when (<= 1 minor-version)
+            (fontsloth-otf-typo--read-u32 data 10))))
+    (list (cons 'table-offset 0)
+          (cons 'major-version major-version)
+          (cons 'minor-version minor-version)
+          (cons 'script-list-offset script-list-offset)
+          (cons 'feature-list-offset feature-list-offset)
+          (cons 'lookup-list-offset lookup-list-offset)
+          (cons 'variations-offset variations-offset)
+          (cons 'script-list
+                (fontsloth-otf-typo--parse-gsub-script-list
+                 data script-list-offset))
+          (cons 'feature-list
+                (fontsloth-otf-typo--parse-gsub-feature-list
+                 data feature-list-offset))
+          (cons 'lookup-list
+                (fontsloth-otf-typo--parse-gpos-lookup-list
+                 data lookup-list-offset)))))
 
 (defun fontsloth-otf-typo--parse-gsub-class-def (data offset)
   "Parse a GSUB class definition table from DATA at OFFSET."

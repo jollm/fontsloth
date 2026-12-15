@@ -121,7 +121,7 @@
     (fontsloth-otf-test--with-cmap
      bytes
      (lambda ()
-       (let ((table (bindat-unpack fontsloth-otf--format4-spec bytes)))
+       (let ((table (fontsloth-otf--parse-format4-cmap bytes 0)))
          (should (= (alist-get 'seg-count table) 1))
          (should (equal (alist-get 'end-code table) [65]))
          (should (equal (alist-get 'start-code table) [65]))
@@ -134,7 +134,7 @@
     (fontsloth-otf-test--with-cmap
      bytes
      (lambda ()
-       (let ((table (bindat-unpack fontsloth-otf--format4-spec bytes)))
+       (let ((table (fontsloth-otf--parse-format4-cmap bytes 0)))
          (should (equal (alist-get 'id-range-offset table) [4]))
          (should (equal (alist-get 'glyph-index-map table)
                         '((65 . 7) (66 . 8)))))))))

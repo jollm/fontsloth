@@ -1,6 +1,25 @@
 #+TITLE: Changelog
 #+OPTIONS: toc:nil ^:{}
 
+* 0.23.1
+
+** Changed
+
+- Hot parser paths use imperative readers instead of bindat, following
+  the Parser selection policy in README.org.  GPOS tables, lookups,
+  positioning subtables, value records, anchors, device tables, and
+  arrays.  cmap tables including format 4 and CFF INDEX, Name, Top DICT,
+  and CharStrings tables are now read directly.  The parsed alist shapes
+  and behavior are unchanged, and cold/low-volume tables keep bindat.
+  Compiled parse benchmarks improve from 0.35s/104.4MB to
+  0.090s/22.2MB for SF Pro OTF, 0.044s/8.3MB to 0.023s/5.2MB for Fira
+  Code TTF, 0.084s/35.7MB to 0.035s/7.2MB for Fira Code WOFF, and
+  0.038s/12.0MB to 0.003s/0.7MB for the IBM Plex CFF subset.  See
+  benchmarks/parser-hotpaths.org for the full results.
+- Parser tests now cover GPOS single adjustment formats 1 and 2, cursive
+  attachment with multiple records, pair positioning formats 1 and 2,
+  mark-to-base, and GPOS script/feature lists.
+
 * 0.23.0
 
 ** Added

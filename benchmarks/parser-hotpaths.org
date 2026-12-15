@@ -1,0 +1,49 @@
+#+TITLE: Parser hot-path audit results (2026-12-14)
+#+OPTIONS: toc:nil ^:{} \n:t
+
+Audited declarative =bindat= use against the Parser selection policy in
+README.org and replaced the measured hot paths with imperative readers:
+
+- GPOS: removed the bindat table/subtable/value-record/anchor specs and
+  their per-element dynamically built specs and caches.  GPOS tables,
+  lookups, single/pair/cursive/mark/extension subtables, value records,
+  anchors, device tables, and arrays are now read directly into the same
+  historical alist shape.
+- =cmap=: replaced the cmap bindat spec with imperative table/subtable
+  readers.  Format 4 no longer builds a per-char bindat spec in
+  ~fontsloth-otf--calc-glyph-id-offset or re-reads WOFF table props while
+  building the glyph-index map.
+- CFF: replaced the CFF INDEX/Name/Top DICT/CharStrings bindat specs
+  with imperative readers.  CharStrings and Text strings are still sliced
+  as substrings with the same metadata shape.  Private DICT and charset
+  handling are unchanged.
+- Cold/low-volume bindat readers remain for the table directory, =head=,
+  =maxp=, =hhea=, =hmtx=, =post=, WOFF headers, GDEF, kern test specs, and
+  CFF2's small helpers, matching the policy.
+
+* Results
+
+Compiled parse-only measurements (byte-compiled sources, loading font data
+into =fontsloth-otf-load-font-data=.  Allocation is total bytes allocated
+during parse, retained is live parsed data):
+
+| Font | Before time / alloc | After time / alloc | Retained after |
+|------+---------------------+--------------------+----------------|
+| SF-Pro-Text-Regular.otf | 0.35s / 104.4 MB | **0.090s / 22.21 MB** | 15.10 MB |
+| FiraCode-Regular.ttf | 0.044s / 8.32 MB | **0.023s / 5.23 MB** | 4.65 MB |
+| FiraCode-VF.woff | 0.084s / 35.68 MB | **0.035s / 7.19 MB** | 4.59 MB |
+| IBMPlexSerif subset | 0.038s / 11.99 MB | **0.003s / 0.66 MB** | 0.60 MB |
+
+Retained parsed table size is unchanged for each font, as expected: the
+rewrite removes temporary bindat types and intermediate allocations, not
+the parsed data.
+
+* Verification
+
+- Full =maak all= compile plus ERT suite: 348/348 passing.
+- New synthetic GPOS tests cover single adjustment formats 1/2, cursive
+  (including two entry/exit records), pair positioning formats 1/2,
+  mark-to-base, and GPOS script/feature list parsing.  Existing CFF, GSUB,
+  cmap format 4, WOFF, shaping, and e2e golden tests exercise real fonts.
+- The existing =fontsloth-shape-gpos-test= and layout/raster goldens pass
+  unchanged.

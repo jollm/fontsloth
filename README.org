@@ -570,6 +570,12 @@ fixtures.  Set =FONTSLOTH_BENCH_FONT= to add a large font.  Shaping is not
 part of that benchmark yet: its correctness is audited with =maak
 gpos-survey=, but its speed is only measured ad hoc.
 
+Hot parsing paths (GPOS, cmap, and CFF) use imperative readers rather
+than bindat.  Cold or low-volume tables may still use declarative bindat
+schemas as described in the Parser selection policy above.  The
+parser hot-path audit results are recorded in
+[[file:benchmarks/parser-hotpaths.org][benchmarks/parser-hotpaths.org]].
+
 Anecdotally, on Thinkpad t440 with Emacs 28 native:
 - Glyph rasters for pixel sizes around 30.0 take on the order of a few milliseconds
 - To load a font and outline all of its glyphs at present takes longer

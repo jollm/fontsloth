@@ -938,8 +938,8 @@ before it dispatches a positioning lookup."
 A hinting device scales its pixel delta by units-per-em over ppem.  A
 variation-index device reads the GDEF ItemVariationStore at the run's
 normalized coordinates."
-  (let* ((hinting (bindat-unpack fontsloth-otf-typo--device-spec
-                                 (unibyte-string 0 10 0 10 0 3 5 0) 0))
+  (let* ((hinting (fontsloth-otf-typo--parse-device
+         (unibyte-string 0 10 0 10 0 3 5 0) 0))
          (variation (list (cons 'start-size 0)
                           (cons 'end-size 0)
                           (cons 'delta-format #x8000)))
