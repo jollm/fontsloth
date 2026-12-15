@@ -48,6 +48,8 @@
 (require 'fontsloth-geometry)
 (require 'fontsloth-test-util)
 
+(declare-function zlib-available-p "decompress.c")
+
 (defvar fontsloth-otf-font-test--path
   (fontsloth-test--fixture-font "fontsloth-test.ttf"))
 
@@ -85,9 +87,11 @@ run once a font has loaded."
                                 "\\.\\(ttf\\|otf\\|ttc\\|woff\\)\\'")))
     (should files)
     (dolist (file files)
-      (let ((font (fontsloth-otf-load-font-data file)))
-        (should (fontsloth-otf-font-p font))
-        (should (> (fontsloth-otf-num-glyphs font) 0))))))
+      (unless (and (equal "woff" (file-name-extension file))
+                   (not (fontsloth-test--zlib-available-p)))
+        (let ((font (fontsloth-otf-load-font-data file)))
+          (should (fontsloth-otf-font-p font))
+          (should (> (fontsloth-otf-num-glyphs font) 0)))))))
 
 (ert-deftest fontsloth-otf-font-test-outline-explicit ()
   "Check outlining with an explicit font argument."
