@@ -1,0 +1,46 @@
+#+TITLE: Persisting parser data in pcache results (2026-12-15)
+#+OPTIONS: toc:nil ^:{} \n:t
+
+Benchmarked the alternative of storing the parsed =fontsloth-otf-font=
+tables in the persisted pcache snapshot (so a cold cache load would avoid
+the lazy first-glyph reparse).  The prototype added an =otf-data= slot to
+=fontsloth-font= and populated it in both lazy snapshots and loaded fonts.
+Sources were byte-compiled and each scenario ran in a fresh batch Emacs
+with an isolated pcache directory.
+
+* Results
+
+| Font | Cache | Cache file | Save | Disk load | Load + first glyph |
+|------+-------+------------+------+-----------+--------------------|
+| SF Pro OTF | compact | 212 KB | 5.3 ms | 2.4 ms | 88.3 ms |
+| SF Pro OTF | with parse data | **13.9 MB** | **320 ms** | **232 ms** | failed CFF outline round-trip |
+| IBM Plex subset | compact | 2.7 KB | 0.42 ms | 0.35 ms | 3.3 ms |
+| IBM Plex subset | with parse data | **266 KB** | **6.3 ms** | **9.5 ms** | **9.6 ms** |
+| FiraCode TTF | compact | 23.5 KB | 0.76 ms | 0.61 ms | 36.5 ms |
+| FiraCode TTF | with parse data | **2.3 MB** | **60 ms** | **32.8 ms** | 29.8 ms |
+| FiraCode VF WOFF | compact | 23.4 KB | 0.99 ms | ~0.6 ms | 38.0 ms |
+| FiraCode VF WOFF | with parse data | **2.6 MB** | **62 ms** | **35.7 ms** | 33.6 ms |
+
+Retained memory after the cold persisted load also jumped: SF Pro went from
+0.21 MB to 29.4 MB, FiraCode TTF from 0.02 MB to 4.72 MB, and the Plex
+subset from 0.005 MB to 1.09 MB.
+
+The prototype's first glyph after a persisted parse-data load was fast
+(~0.09-0.22 ms, since parse data was already deserialized), but the
+deserialization cost simply moved into =load-disk= and dwarfed the saving.
+For CFF fonts, the serialized CharStrings also failed to outline after
+round-trip (invalid charstring argument stack), so the approach was not
+safe as-is.
+
+* Conclusion
+
+Keep compact lazy snapshots (empty glyph vector, no kern map, no parser
+data) and reparse from the source path when outlining is first needed.
+With imperative parsers, reparsing is cheaper than persisting the parse
+tables: SF Pro parse is under 100 ms, and the cache file stays 212 KB
+instead of 13.9 MB.
+
+The async loading path was introduced when parsing and outlining were
+expensive.  With child Emacs startup around 1.6 s and synchronous parse
+0.09 s for SF Pro (0.003-0.04 s for smaller fonts), the async path is now
+deprecated in favor of synchronous =fontsloth-load-font=.

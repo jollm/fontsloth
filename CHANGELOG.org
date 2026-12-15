@@ -19,6 +19,14 @@
 - Parser tests now cover GPOS single adjustment formats 1 and 2, cursive
   attachment with multiple records, pair positioning formats 1 and 2,
   mark-to-base, and GPOS script/feature lists.
+- `fontsloth-async-load-and-cache-fonts` is deprecated.  Child Emacs
+  startup (~1.6 s) dominates async loads once parsing is under 100 ms, so
+  synchronous `fontsloth-load-font` is preferred.  Persisting parser data
+  in pcache snapshots was benchmarked and rejected: the SF Pro cache grew
+  from 212 KB to 13.9 MB, disk load grew from 2.4 ms to 232 ms, and CFF
+  outlines failed to round-trip.  Fira Code caches grew from 23 KB to
+  2.3-2.6 MB.  Compact lazy snapshots remain the cache representation.
+  See benchmarks/cache-parse-data.org.
 
 * 0.23.0
 

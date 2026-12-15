@@ -179,7 +179,13 @@ Each font face has its own pcache repository, keyed by source path and
 collection index, so loading a font does not deserialize every other
 cached font. Lazy fonts are stored as compact snapshots: the glyph vector
 is empty and the kern map is unloaded, and outlines are rebuilt from the
-source path on demand after a cache hit.
+source path on demand after a cache hit. Parser data is deliberately not
+persisted.  Storing it makes the cache tens of MB and slower to load than
+reparsing (see benchmarks/cache-parse-data.org).
+
+`fontsloth-async-load-and-cache-fonts` is deprecated. Parsing is now fast
+enough that spawning a child Emacs (~1.6 s startup) costs far more than
+loading synchronously with `fontsloth-load-font`.
 
 ** Variation coordinates
 Normalized variation coordinates are part of `fontsloth-font-settings' and

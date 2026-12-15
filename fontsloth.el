@@ -399,11 +399,17 @@ regardless of whether they are already cached"
            t)))
      sources)))
 
+(make-obsolete 'fontsloth-async-load-and-cache-fonts
+               "Load fonts synchronously with `fontsloth-load-font'.  Parsing is fast enough now."
+               "0.23.1")
+
 (cl-defun fontsloth-async-load-and-cache-fonts
     (sources &key (font-settings (fontsloth-font-settings-create))
              finish-func
              force-reload?)
-  "Cache and save a sequence of font sources in an asynchronous process.
+  "Deprecated.  Cache and save font SOURCES in an asynchronous process.
+Parsing is now fast enough that spawning a child Emacs usually costs more
+than loading synchronously with `fontsloth-load-font'.
 SOURCES is a sequence of font paths or (PATH . FONT-SETTINGS) conses.
 Entries without per-source settings use FONT-SETTINGS.  Returns the
 process or nil if no process is started.

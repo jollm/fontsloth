@@ -429,7 +429,7 @@ DATA is the complete font bytes and OFFSET is the absolute table start."
                            (fontsloth-otf-cff-parse-charset
                             num-glyphs data (+ table-start charset-offset)))))
                (private-dict-range
-                (when-let ((range (alist-get 'private-dict-range top-dict)))
+                (when-let* ((range (alist-get 'private-dict-range top-dict)))
                   (seq-map (lambda (i) (+ table-start i)) range)))
                (private-dict
                 (when private-dict-range
