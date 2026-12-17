@@ -545,6 +545,12 @@ maak lint
 maak clean
 #+end_src
 
+=maak melpazoid= runs [[https://github.com/riscy/melpazoid][melpazoid]] against the MELPA
+recipe using this checkout, via a checkout at =../melpazoid= (set
+=MELPAZOID_DIR= to change it).  It builds a Docker container, so a working
+Docker daemon is required and the build can fail transiently.  Set
+=WARN_IS_ERROR=true= to make melpazoid warnings fail the task.
+
 ** Coverage
 #+begin_src shell
 # per-file coverage report, testcover cannot instrument every file yet

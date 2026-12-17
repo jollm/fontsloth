@@ -16,7 +16,7 @@
   #:use-module (srfi srfi-13)
   #:use-module (maak maak)
   #:export (default all compile test test-file coverage benchmark lint
-            checkdoc package-lint clean gpos-survey bidi-conformance))
+            checkdoc package-lint melpazoid clean gpos-survey bidi-conformance))
 
 (define emacs (or (getenv "EMACS") "emacs"))
 
@@ -148,6 +148,29 @@ FONTSLOTH_SURVEY_FILTER to limit the cases."
 Set FONTSLOTH_BIDI_TEST_FILE and/or FONTSLOTH_BIDI_CHARACTER_TEST_FILE."
   ($ (list (format #f "~a --batch -L . -l scripts/bidi-conformance.el"
                    emacs))))
+
+(define melpazoid-recipe
+  "(fontsloth :fetcher github :repo \"jollm/fontsloth\")")
+
+(define (melpazoid)
+  "Run melpazoid against the fontsloth MELPA recipe from this checkout.
+Requires a melpazoid checkout at ../melpazoid (override with MELPAZOID_DIR)
+and a working Docker daemon.  The container build can fail transiently.
+Set MELPAZOID_RECIPE to override the recipe, and WARN_IS_ERROR=true to make
+warnings fail the run."
+  (let* ((dir (or (getenv "MELPAZOID_DIR") "../melpazoid"))
+         (recipe (or (getenv "MELPAZOID_RECIPE") melpazoid-recipe))
+         (local-repo (or (getenv "LOCAL_REPO") (getcwd)))
+         (exist-ok (or (getenv "EXIST_OK") "true"))
+         (warn-is-error (or (getenv "WARN_IS_ERROR") "false")))
+    (unless (file-exists? (string-append dir "/melpazoid/melpazoid.py"))
+      (error "melpazoid checkout not found at ~a; set MELPAZOID_DIR" dir))
+    (with-env-vars `(("RECIPE" . ,recipe)
+                     ("LOCAL_REPO" . ,local-repo)
+                     ("EXIST_OK" . ,exist-ok)
+                     ("WARN_IS_ERROR" . ,warn-is-error))
+      (lambda ()
+        ($ (list (format #f "make -C ~a" (shell-quote dir))))))))
 
 (define (clean)
   "Remove byte-compiled files."

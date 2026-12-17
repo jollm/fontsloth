@@ -449,10 +449,10 @@ regardless of whether they are already cached"
            (when (seq-remove #'null result)
              (fontsloth-cache--load-repos
               t (mapcar
-                 #'(lambda (source)
-                     `(,(car source)
-                       . ,(fontsloth-font-settings-collection-index
-                           (cdr source))))
+                 (lambda (source)
+                   `(,(car source)
+                     . ,(fontsloth-font-settings-collection-index
+                         (cdr source))))
                  sources)))
            (when finish-func
              (apply finish-func result nil)))))

@@ -19,6 +19,13 @@
 - Parser tests now cover GPOS single adjustment formats 1 and 2, cursive
   attachment with multiple records, pair positioning formats 1 and 2,
   mark-to-base, and GPOS script/feature lists.
+- Added `maak melpazoid` to run melpazoid against the fontsloth MELPA
+  recipe from this checkout.  Fixed the MELPA hygiene issues it found:
+  the generated shape tables now carry GPL license boilerplate and keep
+  closing parens on the last range line, forward declarations use the
+  correct files/file-only form, `fontsloth-test-util.el` declares its
+  fontsloth dependency and docstring argument, and the recipe puts
+  `:fetcher` before `:repo`.
 - `fontsloth-async-load-and-cache-fonts` is deprecated.  Child Emacs
   startup (~1.6 s) dominates async loads once parsing is under 100 ms, so
   synchronous `fontsloth-load-font` is preferred.  Persisting parser data

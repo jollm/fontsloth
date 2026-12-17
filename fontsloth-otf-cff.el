@@ -385,8 +385,6 @@ Each character string is kept as a substring of DATA."
                          (cl-incf count)
                          `(,sid . ,left)))))))))
 
-(declare-function fontsloth-otf-cff2--parse-top-dict "fontsloth-otf-cff2" (data))
-
 (defun fontsloth-otf-cff--parse (data offset)
   "Parse a CFF1/2 table from DATA at OFFSET into the historical alist shape.
 DATA is the complete font bytes and OFFSET is the absolute table start."

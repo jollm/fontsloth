@@ -44,6 +44,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'fontsloth)
 
 
 (defvar fontsloth-test--font-directory
@@ -148,7 +149,7 @@ Tests should skip when the returned path does not exist."
                                                     units-per-em data))))))
 
 (defun fontsloth-test--raster-signature (font glyph-id px)
-  "Return a canonical raster signature for GLYPH-ID at PX."
+  "Return a canonical raster signature for FONT's GLYPH-ID at PX."
   (let* ((result (fontsloth-font-rasterize font glyph-id px))
          (metrics (fontsloth-metrics+pixmap-metrics result))
          (pixmap (fontsloth-metrics+pixmap-pixmap result)))

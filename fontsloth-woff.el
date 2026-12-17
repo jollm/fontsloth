@@ -77,8 +77,8 @@ see URL https://www.w3.org/TR/WOFF/#WOFFHeader")
   "Bindat spec for a single entry in the WOFF table directory.
 see URL https://www.w3.org/TR/WOFF/#TableDirectory")
 
-(declare-function zlib-available-p "decompress.c")
-(declare-function zlib-decompress-region "decompress.c")
+(declare-function zlib-available-p "ext:decompress.c")
+(declare-function zlib-decompress-region "ext:decompress.c")
 
 (defun fontsloth-woff--maybe-decompress-table (table-props bytes)
   "Return font BYTES with table referenced by TABLE-PROPS decompressed."

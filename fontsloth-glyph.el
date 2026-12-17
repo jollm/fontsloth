@@ -43,11 +43,11 @@
 
 ;;; Code:
 
-(declare-function fontsloth-glyph-outline-bounds-create "fontsloth-geometry")
-(declare-function fontsloth-glyph-outline-bounds-xmin "fontsloth-geometry")
-(declare-function fontsloth-glyph-outline-bounds-ymin "fontsloth-geometry")
-(declare-function fontsloth-glyph-outline-bounds-width "fontsloth-geometry")
-(declare-function fontsloth-glyph-outline-bounds-height "fontsloth-geometry")
+(declare-function fontsloth-glyph-outline-bounds-create "fontsloth-geometry" t t)
+(declare-function fontsloth-glyph-outline-bounds-xmin "fontsloth-geometry" t t)
+(declare-function fontsloth-glyph-outline-bounds-ymin "fontsloth-geometry" t t)
+(declare-function fontsloth-glyph-outline-bounds-width "fontsloth-geometry" t t)
+(declare-function fontsloth-glyph-outline-bounds-height "fontsloth-geometry" t t)
 
 (declare-function fontsloth-geometry-create "fontsloth-geometry")
 (declare-function fontsloth-geometry-finalize "fontsloth-geometry")

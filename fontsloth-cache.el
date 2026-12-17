@@ -131,7 +131,7 @@ FILTER a list of (PATH . COLLECTION-INDEX) to load if available"
         (setq fontsloth-cache--initialized? t)))))
 
 (declare-function fontsloth--font-cache-snapshot "fontsloth" (font))
-(declare-function fontsloth-font-p "fontsloth" (object))
+(declare-function fontsloth-font-p "fontsloth" t t)
 
 (defun fontsloth-cache-put (file-path font &optional collection-index)
   "Put `fontsloth-font' FONT in cache using lookup key FILE-PATH.

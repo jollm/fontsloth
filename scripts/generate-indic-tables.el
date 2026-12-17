@@ -96,6 +96,8 @@ before neighbours can be merged."
   (insert (format "(defconst %s\n  '(" name))
   (insert ";; LOW HIGH CATEGORY, in ascending code point order.\n")
   (generate-indic-tables--insert-ranges ranger)
+  ;; Keep the closing paren on the last range line (package-lint hygiene).
+  (when ranger (delete-char -1))
   (insert (format ")\n  \"%s\")\n\n" docstring)))
 
 (defun generate-indic-tables--write ()
@@ -112,6 +114,16 @@ before neighbours can be merged."
     (with-temp-file generate-indic-tables--output-file
       (insert ";;; fontsloth-shape-tables.el --- Indic category tables -*- lexical-binding: t -*-\n\n")
       (insert ";; This file is NOT part of GNU Emacs.\n\n")
+      (insert ";; This program is free software: you can redistribute it and/or modify it\n")
+      (insert ";; under the terms of the GNU General Public License as published by the Free\n")
+      (insert ";; Software Foundation, either version 3 of the License, or (at your option)\n")
+      (insert ";; any later version.\n;;\n")
+      (insert ";; This program is distributed in the hope that it will be useful, but WITHOUT\n")
+      (insert ";; ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or\n")
+      (insert ";; FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for\n")
+      (insert ";; more details.\n;;\n")
+      (insert ";; You should have received a copy of the GNU General Public License along with\n")
+      (insert ";; this program.  If not, see <http://www.gnu.org/licenses/>.\n\n")
       (insert ";;; Commentary:\n\n")
       (insert ";; Generated from the Unicode Character Database by\n")
       (insert ";; scripts/generate-indic-tables.el.  Do not edit by hand.\n\n")

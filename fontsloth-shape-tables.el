@@ -2,6 +2,19 @@
 
 ;; This file is NOT part of GNU Emacs.
 
+;; This program is free software: you can redistribute it and/or modify it
+;; under the terms of the GNU General Public License as published by the Free
+;; Software Foundation, either version 3 of the License, or (at your option)
+;; any later version.
+;;
+;; This program is distributed in the hope that it will be useful, but WITHOUT
+;; ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+;; FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for
+;; more details.
+;;
+;; You should have received a copy of the GNU General Public License along with
+;; this program.  If not, see <http://www.gnu.org/licenses/>.
+
 ;;; Commentary:
 
 ;; Generated from the Unicode Character Database by
@@ -821,8 +834,7 @@
     (#x16D43 #x16D62 Consonant)
     (#x16D63 #x16D6A Vowel_Dependent)
     (#x16D6B #x16D6C Pure_Killer)
-    (#x16D70 #x16D79 Number)
-)
+    (#x16D70 #x16D79 Number))
   "Indic_Syllabic_Category code point ranges.
 The shaper uses these to tell a stacker (Virama, Invisible_Stacker) from
 a killer or a reordering consonant without matching character names.")
@@ -1478,8 +1490,7 @@ a killer or a reordering consonant without matching character names.")
     (#x1612D #x1612D Top)
     (#x1612E #x1612F Bottom)
     (#x16D40 #x16D42 Right)
-    (#x16D63 #x16D6C Right)
-)
+    (#x16D63 #x16D6C Right))
   "Indic_Positional_Category code point ranges.
 A category whose name contains Left renders before its base, which is
 what the shaper reorders.")
